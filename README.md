@@ -30,3 +30,7 @@ Poi apri l'indirizzo che compare nel terminale (di solito http://localhost:5173)
 
 - **Blocco**: l'unica unità di contenuto. Anche le pagine degli argomenti sono blocchi, con un titolo. I blocchi fissati compaiono nella barra laterale.
 - **Collegamento**: unisce un blocco a un argomento e contiene la prospettiva del blocco per quell'argomento.
+
+## Licenza
+
+MIT: vedi il file [LICENSE](LICENSE).
