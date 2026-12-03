@@ -8,9 +8,13 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "desktop": "tauri dev",
+    "desktop:build": "tauri build",
+    "tauri": "tauri"
   },
   "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
     "@tiptap/extensions": "^3.35.1",
     "@tiptap/pm": "^3.35.1",
     "@tiptap/react": "^3.35.1",
@@ -20,6 +24,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

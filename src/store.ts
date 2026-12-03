@@ -1,12 +1,19 @@
 import type { JSONContent } from '@tiptap/react'
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
-import { demoData, type Data, type Id } from './model'
+import { backend } from './backend'
+import type { Data, Id } from './model'
 import * as ops from './operations'
 
 interface State extends Data {
+  loaded: boolean
+  /** Ultimo errore restituito dal backend, mostrato in cima alla pagina. */
+  error: string | null
+  /** Dove sono salvati i dati. */
+  location: string
   /** Blocco aperto come pagina. */
   currentId: Id | null
+  init: () => Promise<void>
+  dismissError: () => void
   open: (id: Id) => void
   createPage: (title: string) => void
   /** Crea un blocco vuoto collegato alla pagina indicata. */
@@ -22,42 +29,91 @@ interface State extends Data {
   resetDemo: () => void
 }
 
+const CURRENT_KEY = 'multidimensional-notes-current'
+
+function readCurrent(): Id | null {
+  try {
+    return localStorage.getItem(CURRENT_KEY)
+  } catch {
+    return null
+  }
+}
+
+function writeCurrent(id: Id | null) {
+  try {
+    if (id) localStorage.setItem(CURRENT_KEY, id)
+    else localStorage.removeItem(CURRENT_KEY)
+  } catch {
+    // La pagina aperta non viene ricordata, ma l'app funziona lo stesso.
+  }
+}
+
 const data = (s: State): Data => ({ blocks: s.blocks, links: s.links })
 
-export const useStore = create<State>()(
-  persist(
-    (set) => ({
-      ...demoData(),
-      currentId: 'python',
-      open: (id) => set({ currentId: id }),
-      createPage: (title) =>
-        set((s) => {
-          const r = ops.createBlock(data(s), { title, pinned: true })
-          return { ...r.data, currentId: r.id }
-        }),
-      createBlockIn: (topicId) =>
-        set((s) => {
-          const r = ops.createBlock(data(s))
-          return ops.link(r.data, r.id, topicId)
-        }),
-      setContent: (id, content) => set((s) => ops.setContent(data(s), id, content)),
-      setTitle: (id, title) => set((s) => ops.setTitle(data(s), id, title)),
-      setPinned: (id, pinned) => set((s) => ops.setPinned(data(s), id, pinned)),
-      link: (blockId, topicId) => set((s) => ops.link(data(s), blockId, topicId)),
-      unlink: (linkId) => set((s) => ops.unlink(data(s), linkId)),
-      setPerspective: (linkId, text) => set((s) => ops.setPerspective(data(s), linkId, text)),
-      move: (linkId, direction) => set((s) => ops.move(data(s), linkId, direction)),
-      deleteBlock: (id) =>
-        set((s) => ({
-          ...ops.deleteBlock(data(s), id),
-          currentId: s.currentId === id ? null : s.currentId,
-        })),
-      resetDemo: () => set({ ...demoData(), currentId: 'python' }),
-    }),
-    {
-      name: 'multidimensional-notes',
-      version: 1,
-      partialize: (s) => ({ blocks: s.blocks, links: s.links, currentId: s.currentId }),
+export const useStore = create<State>()((set, get) => {
+  const fail = (e: unknown) => set({ error: String(e) })
+
+  /** Operazione che cambia la struttura: i dati restituiti dal backend sostituiscono quelli locali. */
+  const structural = (p: Promise<Data>) => {
+    p.then((d) => set({ blocks: d.blocks, links: d.links })).catch(fail)
+  }
+
+  /** Modifica di testo: si applica subito in locale e poi si salva. */
+  const textEdit = (local: (d: Data) => Data, save: Promise<void>) => {
+    set(local(data(get())))
+    save.catch(fail)
+  }
+
+  return {
+    blocks: {},
+    links: {},
+    loaded: false,
+    error: null,
+    location: '',
+    currentId: null,
+
+    init: async () => {
+      try {
+        const [d, location] = await Promise.all([backend.load(), backend.location()])
+        const saved = readCurrent()
+        const currentId = saved && d.blocks[saved] ? saved : (Object.values(d.blocks).find((b) => b.pinned)?.id ?? null)
+        set({ blocks: d.blocks, links: d.links, location, currentId, loaded: true })
+      } catch (e) {
+        set({ error: String(e), loaded: true })
+      }
     },
-  ),
-)
+    dismissError: () => set({ error: null }),
+    open: (id) => {
+      writeCurrent(id)
+      set({ currentId: id })
+    },
+    createPage: (title) =>
+      backend
+        .createPage(title)
+        .then(({ data: d, id }) => {
+          writeCurrent(id)
+          set({ blocks: d.blocks, links: d.links, currentId: id })
+        })
+        .catch(fail),
+    createBlockIn: (topicId) => structural(backend.createBlockIn(topicId)),
+    setContent: (id, content) => textEdit((d) => ops.setContent(d, id, content), backend.setContent(id, content)),
+    setTitle: (id, title) => textEdit((d) => ops.setTitle(d, id, title), backend.setTitle(id, title)),
+    setPinned: (id, pinned) => structural(backend.setPinned(id, pinned)),
+    link: (blockId, topicId) => structural(backend.link(blockId, topicId)),
+    unlink: (linkId) => structural(backend.unlink(linkId)),
+    setPerspective: (linkId, text) =>
+      textEdit((d) => ops.setPerspective(d, linkId, text), backend.setPerspective(linkId, text)),
+    move: (linkId, direction) => structural(backend.move(linkId, direction)),
+    deleteBlock: (id) => {
+      if (get().currentId === id) get().open(Object.values(get().blocks).find((b) => b.pinned && b.id !== id)?.id ?? '')
+      structural(backend.deleteBlock(id))
+    },
+    resetDemo: () => {
+      writeCurrent(null)
+      backend
+        .resetDemo()
+        .then((d) => set({ blocks: d.blocks, links: d.links, currentId: 'python' }))
+        .catch(fail)
+    },
+  }
+})

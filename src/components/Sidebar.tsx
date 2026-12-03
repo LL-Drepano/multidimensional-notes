@@ -5,6 +5,7 @@ import { useStore } from '../store'
 export function Sidebar() {
   const blocks = useStore((s) => s.blocks)
   const currentId = useStore((s) => s.currentId)
+  const location = useStore((s) => s.location)
   const store = useStore.getState()
   const [newTitle, setNewTitle] = useState('')
 
@@ -60,6 +61,9 @@ export function Sidebar() {
       >
         Ripristina i dati di esempio
       </button>
+      <p className="sidebar__location" title={location}>
+        Dati salvati in: {location}
+      </p>
     </nav>
   )
 }

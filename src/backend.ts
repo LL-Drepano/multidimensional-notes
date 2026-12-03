@@ -1,0 +1,101 @@
+import { invoke, isTauri } from '@tauri-apps/api/core'
+import type { JSONContent } from '@tiptap/react'
+import { demoData, type Data, type Id } from './model'
+import * as ops from './operations'
+
+/**
+ * Dove stanno i dati. Nell'app desktop i dati sono nel database SQLite e le
+ * operazioni le esegue la libreria Rust `mdnotes-core`. Nel browser (solo per
+ * sviluppare l'interfaccia) i dati sono nel localStorage e le operazioni le
+ * esegue `operations.ts`.
+ *
+ * Le modifiche di testo non restituiscono i dati: l'interfaccia le applica
+ * subito da sola, così la scrittura non viene mai interrotta.
+ */
+export interface Backend {
+  kind: 'desktop' | 'browser'
+  /** Dove sono salvati i dati, da mostrare all'utente. */
+  location(): Promise<string>
+  load(): Promise<Data>
+  createPage(title: string): Promise<{ data: Data; id: Id }>
+  createBlockIn(topicId: Id): Promise<Data>
+  setContent(id: Id, content: JSONContent): Promise<void>
+  setTitle(id: Id, title: string): Promise<void>
+  setPinned(id: Id, pinned: boolean): Promise<Data>
+  link(blockId: Id, topicId: Id): Promise<Data>
+  unlink(linkId: Id): Promise<Data>
+  setPerspective(linkId: Id, perspective: string): Promise<void>
+  move(linkId: Id, direction: -1 | 1): Promise<Data>
+  deleteBlock(id: Id): Promise<Data>
+  resetDemo(): Promise<Data>
+}
+
+const desktopBackend: Backend = {
+  kind: 'desktop',
+  location: () => invoke('db_path'),
+  load: () => invoke('load'),
+  createPage: (title) => invoke('create_page', { title }),
+  createBlockIn: (topicId) => invoke('create_block_in', { topicId }),
+  setContent: (id, content) => invoke('set_content', { id, content }),
+  setTitle: (id, title) => invoke('set_title', { id, title }),
+  setPinned: (id, pinned) => invoke('set_pinned', { id, pinned }),
+  link: (blockId, topicId) => invoke('link', { blockId, topicId }),
+  unlink: (linkId) => invoke('unlink', { linkId }),
+  setPerspective: (linkId, perspective) => invoke('set_perspective', { linkId, perspective }),
+  move: (linkId, direction) => invoke('move_link', { linkId, direction }),
+  deleteBlock: (id) => invoke('delete_block', { id }),
+  resetDemo: () => invoke('reset_demo'),
+}
+
+const STORAGE_KEY = 'multidimensional-notes-data'
+
+function createBrowserBackend(): Backend {
+  let data: Data = readStorage() ?? demoData()
+
+  function readStorage(): Data | null {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY)
+      return raw ? (JSON.parse(raw) as Data) : null
+    } catch {
+      return null
+    }
+  }
+
+  function save(next: Data): Data {
+    data = next
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
+    } catch {
+      // Senza localStorage i dati restano solo in memoria.
+    }
+    return data
+  }
+
+  const apply = async (f: (d: Data) => Data) => save(f(data))
+
+  return {
+    kind: 'browser',
+    location: async () => 'localStorage del browser (solo per sviluppo)',
+    load: async () => data,
+    createPage: async (title) => {
+      const r = ops.createBlock(data, { title, pinned: true })
+      return { data: save(r.data), id: r.id }
+    },
+    createBlockIn: (topicId) =>
+      apply((d) => {
+        const r = ops.createBlock(d)
+        return ops.link(r.data, r.id, topicId)
+      }),
+    setContent: async (id, content) => void save(ops.setContent(data, id, content)),
+    setTitle: async (id, title) => void save(ops.setTitle(data, id, title)),
+    setPinned: (id, pinned) => apply((d) => ops.setPinned(d, id, pinned)),
+    link: (blockId, topicId) => apply((d) => ops.link(d, blockId, topicId)),
+    unlink: (linkId) => apply((d) => ops.unlink(d, linkId)),
+    setPerspective: async (linkId, text) => void save(ops.setPerspective(data, linkId, text)),
+    move: (linkId, direction) => apply((d) => ops.move(d, linkId, direction)),
+    deleteBlock: (id) => apply((d) => ops.deleteBlock(d, id)),
+    resetDemo: () => apply(() => demoData()),
+  }
+}
+
+export const backend: Backend = isTauri() ? desktopBackend : createBrowserBackend()

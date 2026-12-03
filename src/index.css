@@ -151,6 +151,30 @@ button:disabled {
   color: var(--muted);
 }
 
+.sidebar__location {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.loading {
+  padding: 2rem;
+  color: var(--muted);
+}
+
+.error {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin: 1rem 3rem 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--danger);
+  border-radius: 6px;
+  color: var(--danger);
+}
+
 /* Pagina */
 
 .page {

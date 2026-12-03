@@ -1,0 +1,541 @@
+//! Modello dati e operazioni di Multidimensional Notes.
+//!
+//! I dati stanno in un database SQLite. Tutte le modifiche passano da
+//! [`Store`], che applica gli stessi controlli per l'app desktop e per gli
+//! strumenti a riga di comando.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+pub type Id = String;
+
+/// Un blocco è l'unica unità di contenuto. Anche le pagine degli argomenti
+/// sono blocchi: hanno un titolo e contengono i blocchi collegati a loro.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Block {
+    pub id: Id,
+    /// Vuoto per i blocchi che non sono usati come pagina.
+    pub title: String,
+    /// Testo principale, uguale in tutte le pagine (documento Tiptap in JSON).
+    pub content: Value,
+    /// I blocchi fissati compaiono nella barra laterale.
+    pub pinned: bool,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// Collegamento da un blocco a un argomento (un altro blocco). Contiene la
+/// prospettiva del blocco per quell'argomento.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Link {
+    pub id: Id,
+    pub block_id: Id,
+    pub topic_id: Id,
+    /// Testo aggiuntivo che il blocco mostra nella prospettiva dell'argomento.
+    pub perspective: String,
+    /// Posizione del blocco nella pagina dell'argomento.
+    pub order: i64,
+}
+
+/// Tutti i dati, nella stessa forma usata dall'interfaccia.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Data {
+    pub blocks: BTreeMap<Id, Block>,
+    pub links: BTreeMap<Id, Link>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("errore del database: {0}")]
+    Db(#[from] rusqlite::Error),
+    #[error("errore JSON: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("errore del file system: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("blocco non trovato: {0}")]
+    BlockNotFound(Id),
+    #[error("collegamento non trovato: {0}")]
+    LinkNotFound(Id),
+    #[error("un blocco non può essere collegato a sé stesso")]
+    SelfLink,
+    #[error("cartella dei dati dell'utente non trovata")]
+    NoDataDir,
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// Percorso del database. La variabile d'ambiente `MDNOTES_DB` lo sostituisce
+/// (serve ai test e a chi vuole tenere le note altrove).
+pub fn default_db_path() -> Result<PathBuf> {
+    if let Some(path) = std::env::var_os("MDNOTES_DB") {
+        return Ok(PathBuf::from(path));
+    }
+    Ok(dirs::data_dir()
+        .ok_or(Error::NoDataDir)?
+        .join("multidimensional-notes")
+        .join("notes.db"))
+}
+
+/// Documento Tiptap con un solo paragrafo.
+pub fn text_to_doc(text: &str) -> Value {
+    if text.is_empty() {
+        json!({ "type": "doc", "content": [{ "type": "paragraph" }] })
+    } else {
+        json!({ "type": "doc", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": text }] }] })
+    }
+}
+
+/// Testo semplice di un documento Tiptap: un paragrafo per riga.
+pub fn doc_to_text(doc: &Value) -> String {
+    if let Some(text) = doc.get("text").and_then(Value::as_str) {
+        return text.to_string();
+    }
+    let children = doc.get("content").and_then(Value::as_array);
+    let parts: Vec<String> = children.into_iter().flatten().map(doc_to_text).collect();
+    let separator = if doc.get("type").and_then(Value::as_str) == Some("doc") { "\n" } else { "" };
+    parts.join(separator)
+}
+
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn new_id() -> Id {
+    uuid::Uuid::new_v4().to_string()
+}
+
+const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS blocks (
+    id          TEXT PRIMARY KEY,
+    title       TEXT NOT NULL DEFAULT '',
+    content     TEXT NOT NULL,
+    pinned      INTEGER NOT NULL DEFAULT 0,
+    created_at  INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS links (
+    id          TEXT PRIMARY KEY,
+    block_id    TEXT NOT NULL REFERENCES blocks(id) ON DELETE CASCADE,
+    topic_id    TEXT NOT NULL REFERENCES blocks(id) ON DELETE CASCADE,
+    perspective TEXT NOT NULL DEFAULT '',
+    ord         INTEGER NOT NULL,
+    UNIQUE (block_id, topic_id),
+    CHECK (block_id <> topic_id)
+);
+CREATE INDEX IF NOT EXISTS links_by_topic ON links(topic_id, ord);
+PRAGMA user_version = 1;
+";
+
+/// Accesso ai dati salvati in un database SQLite.
+pub struct Store {
+    conn: Connection,
+}
+
+impl Store {
+    /// Apre il database, lo crea se non esiste e, se è vuoto, inserisce i
+    /// dati di esempio.
+    pub fn open(path: &Path) -> Result<Self> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        Self::init(Connection::open(path)?)
+    }
+
+    /// Database in memoria, per i test.
+    pub fn open_in_memory() -> Result<Self> {
+        Self::init(Connection::open_in_memory()?)
+    }
+
+    fn init(conn: Connection) -> Result<Self> {
+        // WAL permette all'app e agli strumenti a riga di comando di usare il
+        // database nello stesso momento.
+        conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+        conn.execute_batch(SCHEMA)?;
+        let mut store = Store { conn };
+        let count: i64 = store.conn.query_row("SELECT COUNT(*) FROM blocks", [], |r| r.get(0))?;
+        if count == 0 {
+            store.insert_demo()?;
+        }
+        Ok(store)
+    }
+
+    // ---- Lettura -------------------------------------------------------
+
+    pub fn load(&self) -> Result<Data> {
+        let mut data = Data::default();
+        for block in self.query_blocks("SELECT id, title, content, pinned, created_at, updated_at FROM blocks", [])? {
+            data.blocks.insert(block.id.clone(), block);
+        }
+        for link in self.query_links("SELECT id, block_id, topic_id, perspective, ord FROM links", [])? {
+            data.links.insert(link.id.clone(), link);
+        }
+        Ok(data)
+    }
+
+    pub fn block(&self, id: &str) -> Result<Block> {
+        self.query_blocks(
+            "SELECT id, title, content, pinned, created_at, updated_at FROM blocks WHERE id = ?1",
+            [id],
+        )?
+        .pop()
+        .ok_or_else(|| Error::BlockNotFound(id.to_string()))
+    }
+
+    pub fn link_by_id(&self, id: &str) -> Result<Link> {
+        self.query_links("SELECT id, block_id, topic_id, perspective, ord FROM links WHERE id = ?1", [id])?
+            .pop()
+            .ok_or_else(|| Error::LinkNotFound(id.to_string()))
+    }
+
+    /// Collegamenti dei blocchi contenuti nella pagina di un argomento, in ordine.
+    pub fn links_of_topic(&self, topic_id: &str) -> Result<Vec<Link>> {
+        self.query_links(
+            "SELECT id, block_id, topic_id, perspective, ord FROM links WHERE topic_id = ?1 ORDER BY ord, id",
+            [topic_id],
+        )
+    }
+
+    /// Collegamenti di un blocco verso gli argomenti, in ordine di titolo dell'argomento.
+    pub fn links_of_block(&self, block_id: &str) -> Result<Vec<Link>> {
+        self.query_links(
+            "SELECT l.id, l.block_id, l.topic_id, l.perspective, l.ord
+             FROM links l JOIN blocks t ON t.id = l.topic_id
+             WHERE l.block_id = ?1 ORDER BY t.title, l.id",
+            [block_id],
+        )
+    }
+
+    fn query_blocks<P: rusqlite::Params>(&self, sql: &str, params: P) -> Result<Vec<Block>> {
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt.query_map(params, |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, bool>(3)?,
+                r.get::<_, i64>(4)?,
+                r.get::<_, i64>(5)?,
+            ))
+        })?;
+        let mut blocks = Vec::new();
+        for row in rows {
+            let (id, title, content, pinned, created_at, updated_at) = row?;
+            blocks.push(Block { id, title, content: serde_json::from_str(&content)?, pinned, created_at, updated_at });
+        }
+        Ok(blocks)
+    }
+
+    fn query_links<P: rusqlite::Params>(&self, sql: &str, params: P) -> Result<Vec<Link>> {
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt.query_map(params, |r| {
+            Ok(Link {
+                id: r.get(0)?,
+                block_id: r.get(1)?,
+                topic_id: r.get(2)?,
+                perspective: r.get(3)?,
+                order: r.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    fn require_block(&self, id: &str) -> Result<()> {
+        let found: Option<i64> =
+            self.conn.query_row("SELECT 1 FROM blocks WHERE id = ?1", [id], |r| r.get(0)).optional()?;
+        found.map(|_| ()).ok_or_else(|| Error::BlockNotFound(id.to_string()))
+    }
+
+    // ---- Blocchi -------------------------------------------------------
+
+    pub fn create_block(&mut self, title: &str, content: Option<Value>, pinned: bool) -> Result<Id> {
+        let id = new_id();
+        let content = content.unwrap_or_else(|| text_to_doc(""));
+        let t = now();
+        self.conn.execute(
+            "INSERT INTO blocks (id, title, content, pinned, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
+            params![id, title, serde_json::to_string(&content)?, pinned, t],
+        )?;
+        Ok(id)
+    }
+
+    /// Crea un blocco vuoto collegato in fondo alla pagina dell'argomento.
+    pub fn create_block_in(&mut self, topic_id: &str) -> Result<Id> {
+        self.require_block(topic_id)?;
+        let id = self.create_block("", None, false)?;
+        self.link(&id, topic_id, "")?;
+        Ok(id)
+    }
+
+    fn update_block(&self, id: &str, column: &str, value: &dyn rusqlite::ToSql) -> Result<()> {
+        let sql = format!("UPDATE blocks SET {column} = ?1, updated_at = ?2 WHERE id = ?3");
+        let changed = self.conn.execute(&sql, params![value, now(), id])?;
+        if changed == 0 {
+            return Err(Error::BlockNotFound(id.to_string()));
+        }
+        Ok(())
+    }
+
+    pub fn set_content(&self, id: &str, content: &Value) -> Result<()> {
+        self.update_block(id, "content", &serde_json::to_string(content)?)
+    }
+
+    pub fn set_title(&self, id: &str, title: &str) -> Result<()> {
+        self.update_block(id, "title", &title)
+    }
+
+    pub fn set_pinned(&self, id: &str, pinned: bool) -> Result<()> {
+        self.update_block(id, "pinned", &pinned)
+    }
+
+    /// Elimina un blocco e tutti i collegamenti in cui compare.
+    pub fn delete_block(&self, id: &str) -> Result<()> {
+        if self.conn.execute("DELETE FROM blocks WHERE id = ?1", [id])? == 0 {
+            return Err(Error::BlockNotFound(id.to_string()));
+        }
+        Ok(())
+    }
+
+    // ---- Collegamenti --------------------------------------------------
+
+    /// Collega un blocco a un argomento, in fondo alla pagina dell'argomento.
+    /// Restituisce `None` se il collegamento esiste già.
+    pub fn link(&mut self, block_id: &str, topic_id: &str, perspective: &str) -> Result<Option<Id>> {
+        if block_id == topic_id {
+            return Err(Error::SelfLink);
+        }
+        self.require_block(block_id)?;
+        self.require_block(topic_id)?;
+        let exists: Option<String> = self
+            .conn
+            .query_row("SELECT id FROM links WHERE block_id = ?1 AND topic_id = ?2", [block_id, topic_id], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        if exists.is_some() {
+            return Ok(None);
+        }
+        let order: i64 =
+            self.conn.query_row("SELECT COALESCE(MAX(ord) + 1, 0) FROM links WHERE topic_id = ?1", [topic_id], |r| {
+                r.get(0)
+            })?;
+        let id = new_id();
+        self.conn.execute(
+            "INSERT INTO links (id, block_id, topic_id, perspective, ord) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![id, block_id, topic_id, perspective, order],
+        )?;
+        Ok(Some(id))
+    }
+
+    pub fn unlink(&self, link_id: &str) -> Result<()> {
+        if self.conn.execute("DELETE FROM links WHERE id = ?1", [link_id])? == 0 {
+            return Err(Error::LinkNotFound(link_id.to_string()));
+        }
+        Ok(())
+    }
+
+    pub fn set_perspective(&self, link_id: &str, perspective: &str) -> Result<()> {
+        if self.conn.execute("UPDATE links SET perspective = ?1 WHERE id = ?2", params![perspective, link_id])? == 0 {
+            return Err(Error::LinkNotFound(link_id.to_string()));
+        }
+        Ok(())
+    }
+
+    /// Sposta un blocco di una posizione nella pagina dell'argomento
+    /// (`-1` verso l'alto, `1` verso il basso). Ai bordi non cambia nulla.
+    pub fn move_link(&mut self, link_id: &str, direction: i64) -> Result<()> {
+        let link = self.link_by_id(link_id)?;
+        let mut siblings = self.links_of_topic(&link.topic_id)?;
+        let Some(i) = siblings.iter().position(|l| l.id == link_id) else {
+            return Err(Error::LinkNotFound(link_id.to_string()));
+        };
+        let j = i as i64 + direction.signum();
+        if j < 0 || j >= siblings.len() as i64 {
+            return Ok(());
+        }
+        siblings.swap(i, j as usize);
+        let tx = self.conn.transaction()?;
+        for (order, l) in siblings.iter().enumerate() {
+            tx.execute("UPDATE links SET ord = ?1 WHERE id = ?2", params![order as i64, l.id])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    // ---- Dati di esempio -----------------------------------------------
+
+    /// Cancella tutti i dati e inserisce i dati di esempio.
+    pub fn reset_demo(&mut self) -> Result<()> {
+        self.conn.execute_batch("DELETE FROM links; DELETE FROM blocks;")?;
+        self.insert_demo()
+    }
+
+    /// L'esempio del Transformer della pagina Notion del progetto.
+    fn insert_demo(&mut self) -> Result<()> {
+        let t = now();
+        let tx = self.conn.transaction()?;
+        let pages = [
+            ("python", "Python"),
+            ("matematica", "Matematica"),
+            ("machine-learning", "Machine Learning"),
+            ("reti-neurali", "Reti neurali"),
+        ];
+        for (id, title) in pages {
+            tx.execute(
+                "INSERT INTO blocks (id, title, content, pinned, created_at, updated_at) VALUES (?1, ?2, ?3, 1, ?4, ?4)",
+                params![id, title, text_to_doc("").to_string(), t],
+            )?;
+        }
+        let transformer = text_to_doc(
+            "Un Transformer è un'architettura di deep learning basata sull'attenzione, formalizzata tramite operazioni matematiche e implementabile in Python.",
+        );
+        tx.execute(
+            "INSERT INTO blocks (id, title, content, pinned, created_at, updated_at) VALUES ('transformer', 'Transformer', ?1, 0, ?2, ?2)",
+            params![transformer.to_string(), t],
+        )?;
+        let perspectives = [
+            ("machine-learning", "Apprendimento di rappresentazioni dai dati."),
+            ("python", "Implementazione tramite PyTorch e tensori."),
+            ("reti-neurali", "Attenzione, strati feed-forward, connessioni residuali."),
+            ("matematica", "Prodotti scalari, algebra lineare, softmax."),
+        ];
+        for (topic, perspective) in perspectives {
+            tx.execute(
+                "INSERT INTO links (id, block_id, topic_id, perspective, ord) VALUES (?1, 'transformer', ?2, ?3, 0)",
+                params![format!("transformer-{topic}"), topic, perspective],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn store() -> Store {
+        Store::open_in_memory().unwrap()
+    }
+
+    fn blocks_in(store: &Store, topic: &str) -> Vec<Id> {
+        store.links_of_topic(topic).unwrap().into_iter().map(|l| l.block_id).collect()
+    }
+
+    #[test]
+    fn i_dati_di_esempio_collegano_il_transformer_alle_quattro_pagine() {
+        let s = store();
+        let mut topics: Vec<Id> = s.links_of_block("transformer").unwrap().into_iter().map(|l| l.topic_id).collect();
+        topics.sort();
+        assert_eq!(topics, ["machine-learning", "matematica", "python", "reti-neurali"]);
+    }
+
+    #[test]
+    fn una_modifica_del_testo_si_vede_in_tutte_le_pagine_senza_copie() {
+        let s = store();
+        s.set_content("transformer", &text_to_doc("Testo nuovo")).unwrap();
+        for page in ["python", "matematica", "machine-learning", "reti-neurali"] {
+            let link = &s.links_of_topic(page).unwrap()[0];
+            assert_eq!(doc_to_text(&s.block(&link.block_id).unwrap().content), "Testo nuovo");
+        }
+        let data = s.load().unwrap();
+        assert_eq!(data.blocks.values().filter(|b| b.title == "Transformer").count(), 1);
+    }
+
+    #[test]
+    fn ogni_argomento_ha_il_suo_testo_aggiuntivo() {
+        let s = store();
+        s.set_perspective("transformer-python", "Usa torch.nn.MultiheadAttention.").unwrap();
+        assert_eq!(s.link_by_id("transformer-python").unwrap().perspective, "Usa torch.nn.MultiheadAttention.");
+        assert_eq!(
+            s.link_by_id("transformer-matematica").unwrap().perspective,
+            "Prodotti scalari, algebra lineare, softmax."
+        );
+    }
+
+    #[test]
+    fn i_collegamenti_non_si_duplicano_e_non_collegano_un_blocco_a_se_stesso() {
+        let mut s = store();
+        assert_eq!(s.link("transformer", "python", "").unwrap(), None);
+        assert!(matches!(s.link("python", "python", ""), Err(Error::SelfLink)));
+        assert!(matches!(s.link("transformer", "inesistente", ""), Err(Error::BlockNotFound(_))));
+    }
+
+    #[test]
+    fn un_nuovo_blocco_va_in_fondo_alla_pagina_e_si_puo_spostare() {
+        let mut s = store();
+        let id = s.create_block_in("python").unwrap();
+        assert_eq!(blocks_in(&s, "python"), ["transformer".to_string(), id.clone()]);
+        let link = s.links_of_topic("python").unwrap()[1].clone();
+        s.move_link(&link.id, -1).unwrap();
+        assert_eq!(blocks_in(&s, "python"), [id.clone(), "transformer".to_string()]);
+        s.move_link(&link.id, -1).unwrap();
+        assert_eq!(blocks_in(&s, "python"), [id, "transformer".to_string()]);
+    }
+
+    #[test]
+    fn una_pagina_si_puo_collegare_a_un_altra_pagina() {
+        let mut s = store();
+        s.link("reti-neurali", "machine-learning", "").unwrap();
+        assert!(blocks_in(&s, "machine-learning").contains(&"reti-neurali".to_string()));
+    }
+
+    #[test]
+    fn eliminare_un_blocco_elimina_i_suoi_collegamenti() {
+        let s = store();
+        s.delete_block("transformer").unwrap();
+        let data = s.load().unwrap();
+        assert!(!data.blocks.contains_key("transformer"));
+        assert!(data.links.is_empty());
+    }
+
+    #[test]
+    fn i_dati_restano_salvati_nel_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sotto").join("notes.db");
+        {
+            let mut s = Store::open(&path).unwrap();
+            s.set_title("python", "Python 3").unwrap();
+            s.create_block("Nuova", None, true).unwrap();
+        }
+        let s = Store::open(&path).unwrap();
+        let data = s.load().unwrap();
+        assert_eq!(data.blocks["python"].title, "Python 3");
+        assert!(data.blocks.values().any(|b| b.title == "Nuova" && b.pinned));
+    }
+
+    #[test]
+    fn il_ripristino_rimette_i_dati_di_esempio() {
+        let mut s = store();
+        s.delete_block("transformer").unwrap();
+        s.reset_demo().unwrap();
+        assert_eq!(s.load().unwrap().links.len(), 4);
+    }
+
+    #[test]
+    fn errori_per_elementi_inesistenti() {
+        let mut s = store();
+        assert!(matches!(s.set_title("nessuno", "x"), Err(Error::BlockNotFound(_))));
+        assert!(matches!(s.unlink("nessuno"), Err(Error::LinkNotFound(_))));
+        assert!(matches!(s.move_link("nessuno", 1), Err(Error::LinkNotFound(_))));
+    }
+
+    #[test]
+    fn il_json_ha_la_forma_usata_dall_interfaccia() {
+        let s = store();
+        let v = serde_json::to_value(s.load().unwrap()).unwrap();
+        assert_eq!(v["links"]["transformer-python"]["topicId"], "python");
+        assert_eq!(v["blocks"]["python"]["pinned"], true);
+    }
+}
