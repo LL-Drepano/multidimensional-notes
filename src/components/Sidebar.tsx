@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { blockLabel } from '../model'
 import { useStore } from '../store'
+import { Search } from './Search'
 
 export function Sidebar() {
   const blocks = useStore((s) => s.blocks)
@@ -30,6 +31,8 @@ export function Sidebar() {
   return (
     <nav className="sidebar">
       <h1 className="sidebar__brand">Multidimensional Notes</h1>
+
+      <Search />
 
       <h2>Fissati</h2>
       <ul>{pinned.length ? pinned.map(item) : <li className="empty">Nessun blocco fissato.</li>}</ul>

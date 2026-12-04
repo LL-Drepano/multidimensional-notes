@@ -9,11 +9,12 @@ import { RichEditor } from './RichEditor'
 export function PageView({ id }: { id: Id }) {
   const blocks = useStore((s) => s.blocks)
   const links = useStore((s) => s.links)
+  const kinds = useStore((s) => s.kinds)
   const store = useStore.getState()
   const page = blocks[id]
 
-  const children = useMemo(() => linksOfTopic({ blocks, links }, id), [blocks, links, id])
-  const parents = useMemo(() => linksOfBlock({ blocks, links }, id), [blocks, links, id])
+  const children = useMemo(() => linksOfTopic({ blocks, links, kinds }, id), [blocks, links, kinds, id])
+  const parents = useMemo(() => linksOfBlock({ blocks, links, kinds }, id), [blocks, links, kinds, id])
   const addable = useMemo(
     () =>
       Object.values(blocks)

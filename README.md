@@ -2,7 +2,7 @@
 
 App per appunti in cui un blocco di testo compare in più pagine senza essere duplicato. Ogni pagina di argomento mostra il blocco con la sua prospettiva, cioè un testo aggiuntivo specifico per quell'argomento.
 
-Stato: Fase 2, passo 2.2. L'app desktop (Tauri) salva i dati in un database SQLite; lo strumento a riga di comando `mdnotes` permette anche a un'AI di leggere e modificare le note.
+Stato: Fase 2, passo 2.3. L'app desktop (Tauri) salva i dati in un database SQLite; lo strumento a riga di comando `mdnotes` permette anche a un'AI di leggere e modificare le note. I collegamenti hanno un tipo (per esempio «implementazione») e la barra laterale ha una ricerca che usa un indice di testo salvato nel database.
 
 ## Installazione
 

@@ -42,6 +42,8 @@ pub struct Link {
     pub perspective: String,
     /// Posizione del blocco nella pagina dell'argomento.
     pub order: i64,
+    /// Tipo del collegamento, per esempio «implementazione»; vuoto se non indicato.
+    pub kind: String,
 }
 
 /// Tutti i dati, nella stessa forma usata dall'interfaccia.
@@ -49,7 +51,23 @@ pub struct Link {
 pub struct Data {
     pub blocks: BTreeMap<Id, Block>,
     pub links: BTreeMap<Id, Link>,
+    /// Tipi di collegamento disponibili, nell'ordine in cui mostrarli.
+    pub kinds: Vec<String>,
 }
+
+/// Risultato di una ricerca: il blocco e un estratto del testo trovato, con
+/// le parole cercate tra [`MARK_START`] e [`MARK_END`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SearchHit {
+    pub block: Block,
+    pub snippet: String,
+}
+
+pub const MARK_START: char = '\u{E000}';
+pub const MARK_END: char = '\u{E001}';
+
+/// Tipi di collegamento proposti in un database nuovo. L'utente può aggiungerne altri.
+pub const DEFAULT_KINDS: [&str; 4] = ["implementazione", "fondamento matematico", "esempio", "parte di"];
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -144,8 +162,22 @@ CREATE TABLE IF NOT EXISTS links (
     CHECK (block_id <> topic_id)
 );
 CREATE INDEX IF NOT EXISTS links_by_topic ON links(topic_id, ord);
-PRAGMA user_version = 1;
 ";
+
+/// Versione 2: tipi di collegamento e indice per la ricerca.
+const MIGRATION_V2: &str = "
+ALTER TABLE links ADD COLUMN kind TEXT NOT NULL DEFAULT '';
+CREATE TABLE link_kinds (
+    name TEXT PRIMARY KEY,
+    ord  INTEGER NOT NULL
+);
+CREATE VIRTUAL TABLE search_index USING fts5(
+    block_id UNINDEXED, title, body, perspectives,
+    tokenize = 'unicode61 remove_diacritics 2'
+);
+";
+
+const LINK_COLUMNS: &str = "id, block_id, topic_id, perspective, ord, kind";
 
 /// Accesso ai dati salvati in un database SQLite.
 pub struct Store {
@@ -175,11 +207,28 @@ impl Store {
         conn.execute_batch("PRAGMA foreign_keys = ON;")?;
         conn.execute_batch(SCHEMA)?;
         let mut store = Store { conn };
+        store.migrate()?;
         let count: i64 = store.conn.query_row("SELECT COUNT(*) FROM blocks", [], |r| r.get(0))?;
         if count == 0 {
             store.insert_demo()?;
         }
         Ok(store)
+    }
+
+    /// Porta lo schema del database all'ultima versione.
+    fn migrate(&mut self) -> Result<()> {
+        let version: i64 = self.conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if version < 2 {
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(MIGRATION_V2)?;
+            for (i, kind) in DEFAULT_KINDS.iter().enumerate() {
+                tx.execute("INSERT INTO link_kinds (name, ord) VALUES (?1, ?2)", params![kind, i as i64])?;
+            }
+            tx.execute_batch("PRAGMA user_version = 2;")?;
+            tx.commit()?;
+            self.rebuild_index()?;
+        }
+        Ok(())
     }
 
     // ---- Lettura -------------------------------------------------------
@@ -189,9 +238,10 @@ impl Store {
         for block in self.query_blocks("SELECT id, title, content, pinned, created_at, updated_at FROM blocks", [])? {
             data.blocks.insert(block.id.clone(), block);
         }
-        for link in self.query_links("SELECT id, block_id, topic_id, perspective, ord FROM links", [])? {
+        for link in self.query_links(&format!("SELECT {LINK_COLUMNS} FROM links"), [])? {
             data.links.insert(link.id.clone(), link);
         }
+        data.kinds = self.kinds()?;
         Ok(data)
     }
 
@@ -205,7 +255,7 @@ impl Store {
     }
 
     pub fn link_by_id(&self, id: &str) -> Result<Link> {
-        self.query_links("SELECT id, block_id, topic_id, perspective, ord FROM links WHERE id = ?1", [id])?
+        self.query_links(&format!("SELECT {LINK_COLUMNS} FROM links WHERE id = ?1"), [id])?
             .pop()
             .ok_or_else(|| Error::LinkNotFound(id.to_string()))
     }
@@ -213,7 +263,7 @@ impl Store {
     /// Collegamenti dei blocchi contenuti nella pagina di un argomento, in ordine.
     pub fn links_of_topic(&self, topic_id: &str) -> Result<Vec<Link>> {
         self.query_links(
-            "SELECT id, block_id, topic_id, perspective, ord FROM links WHERE topic_id = ?1 ORDER BY ord, id",
+            &format!("SELECT {LINK_COLUMNS} FROM links WHERE topic_id = ?1 ORDER BY ord, id"),
             [topic_id],
         )
     }
@@ -221,7 +271,7 @@ impl Store {
     /// Collegamenti di un blocco verso gli argomenti, in ordine di titolo dell'argomento.
     pub fn links_of_block(&self, block_id: &str) -> Result<Vec<Link>> {
         self.query_links(
-            "SELECT l.id, l.block_id, l.topic_id, l.perspective, l.ord
+            "SELECT l.id, l.block_id, l.topic_id, l.perspective, l.ord, l.kind
              FROM links l JOIN blocks t ON t.id = l.topic_id
              WHERE l.block_id = ?1 ORDER BY t.title, l.id",
             [block_id],
@@ -249,34 +299,48 @@ impl Store {
     /// Collegamento tra un blocco e un argomento.
     pub fn link_between(&self, block_id: &str, topic_id: &str) -> Result<Link> {
         self.query_links(
-            "SELECT id, block_id, topic_id, perspective, ord FROM links WHERE block_id = ?1 AND topic_id = ?2",
+            &format!("SELECT {LINK_COLUMNS} FROM links WHERE block_id = ?1 AND topic_id = ?2"),
             [block_id, topic_id],
         )?
         .pop()
         .ok_or_else(|| Error::NotLinked { block: block_id.to_string(), topic: topic_id.to_string() })
     }
 
-    /// Blocchi che contengono il testo cercato nel titolo, nel testo
-    /// principale o in una delle loro prospettive (senza distinguere
-    /// maiuscole e minuscole), in ordine di titolo.
-    pub fn search(&self, query: &str) -> Result<Vec<Block>> {
-        let needle = query.trim().to_lowercase();
-        let data = self.load()?;
-        let mut hits: Vec<Block> = data
-            .blocks
-            .values()
-            .filter(|b| {
-                b.title.to_lowercase().contains(&needle)
-                    || doc_to_text(&b.content).to_lowercase().contains(&needle)
-                    || data
-                        .links
-                        .values()
-                        .any(|l| l.block_id == b.id && l.perspective.to_lowercase().contains(&needle))
-            })
-            .cloned()
+    /// Cerca le parole indicate nei titoli, nei testi principali e nelle
+    /// prospettive, usando l'indice del database. Ogni parola può essere
+    /// l'inizio di una parola del testo; maiuscole e accenti sono
+    /// indifferenti. I risultati più pertinenti vengono prima.
+    pub fn search(&self, query: &str) -> Result<Vec<SearchHit>> {
+        let terms: Vec<String> = query
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(|w| format!("\"{w}\"*"))
             .collect();
-        hits.sort_by(|a, b| a.title.cmp(&b.title).then(a.id.cmp(&b.id)));
+        if terms.is_empty() {
+            return Ok(Vec::new());
+        }
+        let sql = format!(
+            "SELECT block_id, snippet(search_index, -1, '{MARK_START}', '{MARK_END}', '…', 16)
+             FROM search_index WHERE search_index MATCH ?1 ORDER BY rank LIMIT 50"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows: Vec<(String, String)> = stmt
+            .query_map([terms.join(" ")], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut hits = Vec::new();
+        for (id, snippet) in rows {
+            if let Ok(block) = self.block(&id) {
+                hits.push(SearchHit { block, snippet });
+            }
+        }
         Ok(hits)
+    }
+
+    /// Tipi di collegamento disponibili, in ordine.
+    pub fn kinds(&self) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare("SELECT name FROM link_kinds ORDER BY ord, name")?;
+        let kinds = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        Ok(kinds)
     }
 
     /// Numero che cambia quando un altro programma modifica il database.
@@ -314,6 +378,7 @@ impl Store {
                 topic_id: r.get(2)?,
                 perspective: r.get(3)?,
                 order: r.get(4)?,
+                kind: r.get(5)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -335,6 +400,7 @@ impl Store {
             "INSERT INTO blocks (id, title, content, pinned, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
             params![id, title, serde_json::to_string(&content)?, pinned, t],
         )?;
+        self.reindex_block(&id)?;
         Ok(id)
     }
 
@@ -356,11 +422,13 @@ impl Store {
     }
 
     pub fn set_content(&self, id: &str, content: &Value) -> Result<()> {
-        self.update_block(id, "content", &serde_json::to_string(content)?)
+        self.update_block(id, "content", &serde_json::to_string(content)?)?;
+        self.reindex_block(id)
     }
 
     pub fn set_title(&self, id: &str, title: &str) -> Result<()> {
-        self.update_block(id, "title", &title)
+        self.update_block(id, "title", &title)?;
+        self.reindex_block(id)
     }
 
     pub fn set_pinned(&self, id: &str, pinned: bool) -> Result<()> {
@@ -369,8 +437,14 @@ impl Store {
 
     /// Elimina un blocco e tutti i collegamenti in cui compare.
     pub fn delete_block(&self, id: &str) -> Result<()> {
+        // I blocchi collegati a questo perdono la prospettiva: il loro indice va aggiornato.
+        let affected: Vec<String> = self.links_of_topic(id)?.into_iter().map(|l| l.block_id).collect();
         if self.conn.execute("DELETE FROM blocks WHERE id = ?1", [id])? == 0 {
             return Err(Error::BlockNotFound(id.to_string()));
+        }
+        self.conn.execute("DELETE FROM search_index WHERE block_id = ?1", [id])?;
+        for block_id in affected {
+            self.reindex_block(&block_id)?;
         }
         Ok(())
     }
@@ -403,20 +477,45 @@ impl Store {
             "INSERT INTO links (id, block_id, topic_id, perspective, ord) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![id, block_id, topic_id, perspective, order],
         )?;
+        self.reindex_block(block_id)?;
         Ok(Some(id))
     }
 
     pub fn unlink(&self, link_id: &str) -> Result<()> {
-        if self.conn.execute("DELETE FROM links WHERE id = ?1", [link_id])? == 0 {
+        let link = self.link_by_id(link_id)?;
+        self.conn.execute("DELETE FROM links WHERE id = ?1", [link_id])?;
+        self.reindex_block(&link.block_id)
+    }
+
+    pub fn set_perspective(&self, link_id: &str, perspective: &str) -> Result<()> {
+        let link = self.link_by_id(link_id)?;
+        self.conn.execute("UPDATE links SET perspective = ?1 WHERE id = ?2", params![perspective, link_id])?;
+        self.reindex_block(&link.block_id)
+    }
+
+    /// Assegna un tipo al collegamento; un tipo nuovo viene aggiunto
+    /// all'elenco dei tipi. Il tipo vuoto toglie il tipo.
+    pub fn set_link_kind(&self, link_id: &str, kind: &str) -> Result<()> {
+        let kind = kind.trim();
+        if self.conn.execute("UPDATE links SET kind = ?1 WHERE id = ?2", params![kind, link_id])? == 0 {
             return Err(Error::LinkNotFound(link_id.to_string()));
+        }
+        if !kind.is_empty() {
+            self.add_kind(kind)?;
         }
         Ok(())
     }
 
-    pub fn set_perspective(&self, link_id: &str, perspective: &str) -> Result<()> {
-        if self.conn.execute("UPDATE links SET perspective = ?1 WHERE id = ?2", params![perspective, link_id])? == 0 {
-            return Err(Error::LinkNotFound(link_id.to_string()));
+    /// Aggiunge un tipo in fondo all'elenco, se non c'è già.
+    pub fn add_kind(&self, kind: &str) -> Result<()> {
+        let kind = kind.trim();
+        if kind.is_empty() {
+            return Ok(());
         }
+        self.conn.execute(
+            "INSERT OR IGNORE INTO link_kinds (name, ord) SELECT ?1, COALESCE(MAX(ord) + 1, 0) FROM link_kinds",
+            [kind],
+        )?;
         Ok(())
     }
 
@@ -438,6 +537,41 @@ impl Store {
             tx.execute("UPDATE links SET ord = ?1 WHERE id = ?2", params![order as i64, l.id])?;
         }
         tx.commit()?;
+        Ok(())
+    }
+
+    // ---- Indice per la ricerca -----------------------------------------
+
+    /// Aggiorna la riga dell'indice di un blocco: titolo, testo principale e
+    /// testi delle sue prospettive.
+    fn reindex_block(&self, id: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM search_index WHERE block_id = ?1", [id])?;
+        let Ok(block) = self.block(id) else {
+            return Ok(());
+        };
+        let perspectives: Vec<String> = self
+            .query_links(&format!("SELECT {LINK_COLUMNS} FROM links WHERE block_id = ?1"), [id])?
+            .into_iter()
+            .map(|l| l.perspective)
+            .filter(|p| !p.is_empty())
+            .collect();
+        self.conn.execute(
+            "INSERT INTO search_index (block_id, title, body, perspectives) VALUES (?1, ?2, ?3, ?4)",
+            params![id, block.title, doc_to_text(&block.content), perspectives.join("\n")],
+        )?;
+        Ok(())
+    }
+
+    /// Ricostruisce l'indice di tutti i blocchi.
+    fn rebuild_index(&self) -> Result<()> {
+        self.conn.execute("DELETE FROM search_index", [])?;
+        let ids: Vec<String> = {
+            let mut stmt = self.conn.prepare("SELECT id FROM blocks")?;
+            stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+        };
+        for id in ids {
+            self.reindex_block(&id)?;
+        }
         Ok(())
     }
 
@@ -473,19 +607,22 @@ impl Store {
             params![transformer.to_string(), t],
         )?;
         let perspectives = [
-            ("machine-learning", "Apprendimento di rappresentazioni dai dati."),
-            ("python", "Implementazione tramite PyTorch e tensori."),
-            ("reti-neurali", "Attenzione, strati feed-forward, connessioni residuali."),
-            ("matematica", "Prodotti scalari, algebra lineare, softmax."),
+            ("machine-learning", "Apprendimento di rappresentazioni dai dati.", "esempio"),
+            ("python", "Implementazione tramite PyTorch e tensori.", "implementazione"),
+            ("reti-neurali", "Attenzione, strati feed-forward, connessioni residuali.", "esempio"),
+            ("matematica", "Prodotti scalari, algebra lineare, softmax.", "fondamento matematico"),
         ];
-        for (topic, perspective) in perspectives {
+        for (topic, perspective, kind) in perspectives {
             tx.execute(
-                "INSERT INTO links (id, block_id, topic_id, perspective, ord) VALUES (?1, 'transformer', ?2, ?3, 0)",
-                params![format!("transformer-{topic}"), topic, perspective],
+                "INSERT INTO links (id, block_id, topic_id, perspective, ord, kind) VALUES (?1, 'transformer', ?2, ?3, 0, ?4)",
+                params![format!("transformer-{topic}"), topic, perspective, kind],
             )?;
         }
         tx.commit()?;
-        Ok(())
+        for kind in DEFAULT_KINDS {
+            self.add_kind(kind)?;
+        }
+        self.rebuild_index()
     }
 }
 
@@ -609,14 +746,82 @@ mod tests {
         assert!(matches!(s.resolve("python "), Err(Error::Ambiguous { count: 2, .. })));
     }
 
+    fn found(s: &Store, q: &str) -> Vec<Id> {
+        let mut ids: Vec<Id> = s.search(q).unwrap().into_iter().map(|h| h.block.id).collect();
+        ids.sort();
+        ids
+    }
+
     #[test]
     fn la_ricerca_guarda_titolo_testo_e_prospettive() {
         let s = store();
-        let ids = |q: &str| s.search(q).unwrap().into_iter().map(|b| b.id).collect::<Vec<_>>();
-        assert_eq!(ids("pytorch"), ["transformer"]);
-        assert_eq!(ids("ATTENZIONE"), ["transformer"]);
-        assert_eq!(ids("matemat"), ["matematica", "transformer"]);
-        assert!(ids("nessun risultato").is_empty());
+        assert_eq!(found(&s, "pytorch"), ["transformer"]);
+        assert_eq!(found(&s, "ATTENZIONE"), ["transformer"]);
+        assert_eq!(found(&s, "matemat"), ["matematica", "transformer"]);
+        assert_eq!(found(&s, "deep attenzione"), ["transformer"]);
+        assert!(found(&s, "nessun risultato").is_empty());
+        assert!(found(&s, "  \"*()  ").is_empty());
+    }
+
+    #[test]
+    fn la_ricerca_ignora_gli_accenti_e_segue_le_modifiche() {
+        let mut s = store();
+        let id = s.create_block("Attività", Some(text_to_doc("Perché funziona")), false).unwrap();
+        assert_eq!(found(&s, "attivita"), [id.clone()]);
+        assert_eq!(found(&s, "perche"), [id.clone()]);
+        s.set_content(&id, &text_to_doc("Testo nuovo")).unwrap();
+        assert!(found(&s, "perche").is_empty());
+        s.link(&id, "python", "prospettiva speciale").unwrap();
+        assert_eq!(found(&s, "speciale"), [id.clone()]);
+        s.delete_block("python").unwrap();
+        assert!(found(&s, "speciale").is_empty());
+        s.delete_block(&id).unwrap();
+        assert!(found(&s, "attivita").is_empty());
+    }
+
+    #[test]
+    fn la_ricerca_segna_le_parole_trovate() {
+        let s = store();
+        let hit = &s.search("pytorch").unwrap()[0];
+        assert!(hit.snippet.contains(&format!("{MARK_START}PyTorch{MARK_END}")), "{}", hit.snippet);
+    }
+
+    #[test]
+    fn i_collegamenti_hanno_un_tipo_scelto_da_un_elenco_ampliabile() {
+        let s = store();
+        assert_eq!(s.kinds().unwrap(), DEFAULT_KINDS);
+        assert_eq!(s.link_by_id("transformer-python").unwrap().kind, "implementazione");
+        s.set_link_kind("transformer-python", "  libreria ").unwrap();
+        assert_eq!(s.link_by_id("transformer-python").unwrap().kind, "libreria");
+        assert_eq!(s.kinds().unwrap().last().unwrap(), "libreria");
+        s.set_link_kind("transformer-python", "").unwrap();
+        assert_eq!(s.link_by_id("transformer-python").unwrap().kind, "");
+        assert_eq!(s.load().unwrap().kinds.len(), 5);
+        assert!(matches!(s.set_link_kind("nessuno", "x"), Err(Error::LinkNotFound(_))));
+    }
+
+    #[test]
+    fn un_database_della_versione_precedente_viene_aggiornato() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vecchio.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(SCHEMA).unwrap();
+            conn.execute_batch(
+                "PRAGMA user_version = 1;
+                 INSERT INTO blocks VALUES ('a', 'Pagina', '{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\"}]}', 1, 0, 0);
+                 INSERT INTO blocks VALUES ('b', '', '{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"Vecchio testo\"}]}]}', 0, 0, 0);
+                 INSERT INTO links VALUES ('l', 'b', 'a', 'vecchia prospettiva', 0);",
+            )
+            .unwrap();
+        }
+        let s = Store::open(&path).unwrap();
+        assert_eq!(s.link_by_id("l").unwrap().kind, "");
+        assert_eq!(found(&s, "vecchio"), ["b"]);
+        assert_eq!(found(&s, "prospettiva"), ["b"]);
+        assert_eq!(s.kinds().unwrap(), DEFAULT_KINDS);
+        let version: i64 = s.conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(version, 2);
     }
 
     #[test]

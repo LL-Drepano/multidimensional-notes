@@ -24,6 +24,7 @@ interface State extends Data {
   link: (blockId: Id, topicId: Id) => void
   unlink: (linkId: Id) => void
   setPerspective: (linkId: Id, text: string) => void
+  setLinkKind: (linkId: Id, kind: string) => void
   move: (linkId: Id, direction: -1 | 1) => void
   deleteBlock: (id: Id) => void
   resetDemo: () => void
@@ -48,14 +49,14 @@ function writeCurrent(id: Id | null) {
   }
 }
 
-const data = (s: State): Data => ({ blocks: s.blocks, links: s.links })
+const data = (s: State): Data => ({ blocks: s.blocks, links: s.links, kinds: s.kinds })
 
 export const useStore = create<State>()((set, get) => {
   const fail = (e: unknown) => set({ error: String(e) })
 
   /** Operazione che cambia la struttura: i dati restituiti dal backend sostituiscono quelli locali. */
   const structural = (p: Promise<Data>) => {
-    p.then((d) => set({ blocks: d.blocks, links: d.links })).catch(fail)
+    p.then((d) => set({ blocks: d.blocks, links: d.links, kinds: d.kinds })).catch(fail)
   }
 
   /** Modifica di testo: si applica subito in locale e poi si salva. */
@@ -67,6 +68,7 @@ export const useStore = create<State>()((set, get) => {
   return {
     blocks: {},
     links: {},
+    kinds: [],
     loaded: false,
     error: null,
     location: '',
@@ -77,7 +79,7 @@ export const useStore = create<State>()((set, get) => {
         const [d, location] = await Promise.all([backend.load(), backend.location()])
         const saved = readCurrent()
         const currentId = saved && d.blocks[saved] ? saved : (Object.values(d.blocks).find((b) => b.pinned)?.id ?? null)
-        set({ blocks: d.blocks, links: d.links, location, currentId, loaded: true })
+        set({ blocks: d.blocks, links: d.links, kinds: d.kinds, location, currentId, loaded: true })
         // Modifiche fatte da altri programmi, per esempio dallo strumento mdnotes.
         backend.onExternalChange(() => {
           backend
@@ -87,6 +89,7 @@ export const useStore = create<State>()((set, get) => {
               set({
                 blocks: fresh.blocks,
                 links: fresh.links,
+                kinds: fresh.kinds,
                 currentId: current && fresh.blocks[current] ? current : null,
               })
             })
@@ -106,7 +109,7 @@ export const useStore = create<State>()((set, get) => {
         .createPage(title)
         .then(({ data: d, id }) => {
           writeCurrent(id)
-          set({ blocks: d.blocks, links: d.links, currentId: id })
+          set({ blocks: d.blocks, links: d.links, kinds: d.kinds, currentId: id })
         })
         .catch(fail),
     createBlockIn: (topicId) => structural(backend.createBlockIn(topicId)),
@@ -117,6 +120,7 @@ export const useStore = create<State>()((set, get) => {
     unlink: (linkId) => structural(backend.unlink(linkId)),
     setPerspective: (linkId, text) =>
       textEdit((d) => ops.setPerspective(d, linkId, text), backend.setPerspective(linkId, text)),
+    setLinkKind: (linkId, kind) => structural(backend.setLinkKind(linkId, kind)),
     move: (linkId, direction) => structural(backend.move(linkId, direction)),
     deleteBlock: (id) => {
       if (get().currentId === id) get().open(Object.values(get().blocks).find((b) => b.pinned && b.id !== id)?.id ?? '')
@@ -126,7 +130,7 @@ export const useStore = create<State>()((set, get) => {
       writeCurrent(null)
       backend
         .resetDemo()
-        .then((d) => set({ blocks: d.blocks, links: d.links, currentId: 'python' }))
+        .then((d) => set({ blocks: d.blocks, links: d.links, kinds: d.kinds, currentId: 'python' }))
         .catch(fail)
     },
   }

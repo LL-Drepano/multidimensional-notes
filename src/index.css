@@ -151,6 +151,74 @@ button:disabled {
   color: var(--muted);
 }
 
+.search input {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.3rem 0.5rem;
+  background: var(--card);
+}
+
+.search__results {
+  margin-top: 0.4rem !important;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.search__hit {
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: none;
+  padding: 0.3rem 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.search__hit:hover {
+  background: var(--accent-soft);
+}
+
+.search__label {
+  font-weight: 600;
+}
+
+.search__snippet {
+  font-size: 0.8rem;
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.search__snippet mark {
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 600;
+  border-radius: 2px;
+}
+
+.chip__kind {
+  font-weight: 400;
+  color: var(--muted);
+  font-style: italic;
+}
+
+.perspective__kind {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin-bottom: 0.4rem;
+}
+
+.perspective__kind select {
+  font-size: 0.85rem;
+  padding: 0.1rem 0.4rem;
+}
+
 .sidebar__location {
   margin: 0;
   font-size: 0.75rem;

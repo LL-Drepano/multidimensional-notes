@@ -1,5 +1,5 @@
 import type { JSONContent } from '@tiptap/react'
-import { newId, textToDoc, type Block, type Data, type Id, type Link } from './model'
+import { docToText, MARK_END, MARK_START, newId, textToDoc, type Block, type Data, type Id, type Link, type SearchHit } from './model'
 
 /*
  * Operazioni sui dati. Sono funzioni pure: ricevono i dati e restituiscono
@@ -69,7 +69,7 @@ export function link(data: Data, blockId: Id, topicId: Id, perspective = ''): Da
     return data
   }
   const order = Math.max(-1, ...linksOfTopic(data, topicId).map((l) => l.order)) + 1
-  const l: Link = { id: newId(), blockId, topicId, perspective, order }
+  const l: Link = { id: newId(), blockId, topicId, perspective, order, kind: '' }
   return { ...data, links: { ...data.links, [l.id]: l } }
 }
 
@@ -84,6 +84,38 @@ export function setPerspective(data: Data, linkId: Id, perspective: string): Dat
   const l = data.links[linkId]
   if (!l) return data
   return { ...data, links: { ...data.links, [linkId]: { ...l, perspective } } }
+}
+
+/** Assegna un tipo al collegamento; un tipo nuovo si aggiunge all'elenco. */
+export function setLinkKind(data: Data, linkId: Id, kind: string): Data {
+  const l = data.links[linkId]
+  if (!l) return data
+  const k = kind.trim()
+  const kinds = k && !data.kinds.includes(k) ? [...data.kinds, k] : data.kinds
+  return { ...data, kinds, links: { ...data.links, [linkId]: { ...l, kind: k } } }
+}
+
+/**
+ * Ricerca semplice per la modalità browser: tutte le parole devono comparire
+ * (anche come inizio di parola) nel titolo, nel testo o nelle prospettive.
+ */
+export function search(data: Data, query: string): SearchHit[] {
+  const fold = (t: string) => t.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
+  const words = fold(query).split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+  if (!words.length) return []
+  return Object.values(data.blocks).flatMap((block) => {
+    const perspectives = Object.values(data.links)
+      .filter((l) => l.blockId === block.id)
+      .map((l) => l.perspective)
+    const text = [block.title, docToText(block.content), ...perspectives].join('\n')
+    const folded = fold(text)
+    const startsWord = (w: string) => new RegExp('(^|[^\\p{L}\\p{N}])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'u')
+    if (!words.every((w) => startsWord(w).test(folded))) return []
+    const at = folded.indexOf(words[0])
+    const start = Math.max(0, at - 40)
+    const raw = text.slice(start, at) + MARK_START + text.slice(at, at + words[0].length) + MARK_END + text.slice(at + words[0].length, at + 80)
+    return [{ block, snippet: (start > 0 ? '…' : '') + raw }]
+  })
 }
 
 /** Sposta un blocco di una posizione nella pagina dell'argomento (-1 su, +1 giù). */
@@ -109,5 +141,5 @@ export function deleteBlock(data: Data, id: Id): Data {
   const links = Object.fromEntries(
     Object.entries(data.links).filter(([, l]) => l.blockId !== id && l.topicId !== id),
   )
-  return { blocks, links }
+  return { ...data, blocks, links }
 }

@@ -18,6 +18,7 @@ When the environment variable `CLAUDE_CONFIG_DIR` is set, the skill folder is `$
 - **Block**: the only unit of content. It has a main text, the same on every page where it appears, and an optional title.
 - **Page (topic)**: a block with a title. A page contains the blocks linked to it, in order. Pages can be linked to other pages.
 - **Link**: connects a block to a topic. It holds the block's **perspective** for that topic: an additional text that explains the block from that topic's point of view. The main text is never copied: change it once and every page shows the change.
+- **Link type** (kind): an optional label of a link, such as «implementazione», «fondamento matematico», «esempio» or «parte di». `mdnotes kinds` lists the available types; a new type is added to the list when you first use it. Prefer an existing type when one fits.
 - **Pinned** blocks appear in the app's sidebar.
 
 ## Commands
@@ -29,13 +30,15 @@ Every BLOCK or TOPIC argument is a block id or a block title (case is ignored). 
 | `mdnotes pages` | List the pages; `*` marks pinned ones. |
 | `mdnotes list` | List all blocks. |
 | `mdnotes show BLOCK` | Main text, perspectives (topics the block is linked to) and blocks in its page. |
-| `mdnotes search TEXT` | Find blocks whose title, main text or perspectives contain TEXT. |
+| `mdnotes search WORDS` | Find blocks whose title, main text or perspectives contain all the words (a word may be the start of a longer word; case and accents are ignored). Best matches first, with an excerpt where found words are in `[brackets]`. |
+| `mdnotes kinds` | List the link types. |
 | `mdnotes new-page TITLE [--unpinned]` | Create a page (pinned unless `--unpinned`). |
-| `mdnotes new-block --in TOPIC [--title T] [--text TEXT] [--perspective P]` | Create a block at the end of TOPIC's page. |
+| `mdnotes new-block --in TOPIC [--title T] [--text TEXT] [--perspective P] [--kind K]` | Create a block at the end of TOPIC's page. |
 | `mdnotes set-text BLOCK TEXT` | Replace the main text. |
 | `mdnotes set-title BLOCK TITLE` | Change the title. |
-| `mdnotes link BLOCK TOPIC [--perspective P]` | Link a block to another topic. |
+| `mdnotes link BLOCK TOPIC [--perspective P] [--kind K]` | Link a block to another topic. |
 | `mdnotes perspective BLOCK TOPIC TEXT` | Replace the perspective of BLOCK for TOPIC. |
+| `mdnotes set-kind BLOCK TOPIC KIND` | Set the type of the link between BLOCK and TOPIC (`""` removes it). |
 | `mdnotes unlink BLOCK TOPIC` | Remove a block from TOPIC's page (the block stays on its other pages). |
 | `mdnotes move BLOCK TOPIC up\|down` | Move a block one place in TOPIC's page. |
 | `mdnotes pin BLOCK` / `mdnotes unpin BLOCK` | Add to or remove from the sidebar. |

@@ -30,12 +30,28 @@ export interface Link {
   perspective: string
   /** Posizione del blocco nella pagina dell'argomento. */
   order: number
+  /** Tipo del collegamento, per esempio «implementazione»; vuoto se non indicato. */
+  kind: string
 }
 
 export interface Data {
   blocks: Record<Id, Block>
   links: Record<Id, Link>
+  /** Tipi di collegamento disponibili, nell'ordine in cui mostrarli. */
+  kinds: string[]
 }
+
+/** Tipi di collegamento proposti all'inizio. L'utente può aggiungerne altri. */
+export const DEFAULT_KINDS = ['implementazione', 'fondamento matematico', 'esempio', 'parte di']
+
+/** Risultato di una ricerca: le parole trovate nell'estratto sono tra MARK_START e MARK_END. */
+export interface SearchHit {
+  block: Block
+  snippet: string
+}
+
+export const MARK_START = '\uE000'
+export const MARK_END = '\uE001'
 
 export function newId(): Id {
   return crypto.randomUUID()
@@ -91,21 +107,23 @@ export function demoData(): Data {
       updatedAt: now,
     },
   ]
-  const perspectives: [Id, string][] = [
-    ['machine-learning', 'Apprendimento di rappresentazioni dai dati.'],
-    ['python', 'Implementazione tramite PyTorch e tensori.'],
-    ['reti-neurali', 'Attenzione, strati feed-forward, connessioni residuali.'],
-    ['matematica', 'Prodotti scalari, algebra lineare, softmax.'],
+  const perspectives: [Id, string, string][] = [
+    ['machine-learning', 'Apprendimento di rappresentazioni dai dati.', 'esempio'],
+    ['python', 'Implementazione tramite PyTorch e tensori.', 'implementazione'],
+    ['reti-neurali', 'Attenzione, strati feed-forward, connessioni residuali.', 'esempio'],
+    ['matematica', 'Prodotti scalari, algebra lineare, softmax.', 'fondamento matematico'],
   ]
-  const links: Link[] = perspectives.map(([topicId, perspective]) => ({
+  const links: Link[] = perspectives.map(([topicId, perspective, kind]) => ({
     id: `transformer-${topicId}`,
     blockId: 'transformer',
     topicId,
     perspective,
     order: 0,
+    kind,
   }))
   return {
     blocks: Object.fromEntries(blocks.map((b) => [b.id, b])),
     links: Object.fromEntries(links.map((l) => [l.id, l])),
+    kinds: [...DEFAULT_KINDS],
   }
 }

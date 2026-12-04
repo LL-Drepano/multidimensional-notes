@@ -1,7 +1,7 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import type { JSONContent } from '@tiptap/react'
-import { demoData, type Data, type Id } from './model'
+import { DEFAULT_KINDS, demoData, type Data, type Id, type SearchHit } from './model'
 import * as ops from './operations'
 
 /**
@@ -26,6 +26,8 @@ export interface Backend {
   link(blockId: Id, topicId: Id): Promise<Data>
   unlink(linkId: Id): Promise<Data>
   setPerspective(linkId: Id, perspective: string): Promise<void>
+  setLinkKind(linkId: Id, kind: string): Promise<Data>
+  search(query: string): Promise<SearchHit[]>
   move(linkId: Id, direction: -1 | 1): Promise<Data>
   deleteBlock(id: Id): Promise<Data>
   resetDemo(): Promise<Data>
@@ -45,6 +47,8 @@ const desktopBackend: Backend = {
   link: (blockId, topicId) => invoke('link', { blockId, topicId }),
   unlink: (linkId) => invoke('unlink', { linkId }),
   setPerspective: (linkId, perspective) => invoke('set_perspective', { linkId, perspective }),
+  setLinkKind: (linkId, kind) => invoke('set_link_kind', { linkId, kind }),
+  search: (query) => invoke('search', { query }),
   move: (linkId, direction) => invoke('move_link', { linkId, direction }),
   deleteBlock: (id) => invoke('delete_block', { id }),
   resetDemo: () => invoke('reset_demo'),
@@ -59,7 +63,11 @@ function createBrowserBackend(): Backend {
   function readStorage(): Data | null {
     try {
       const raw = localStorage.getItem(STORAGE_KEY)
-      return raw ? (JSON.parse(raw) as Data) : null
+      if (!raw) return null
+      // I dati salvati prima del passo 2.3 non hanno i tipi di collegamento.
+      const saved = JSON.parse(raw) as Data
+      const links = Object.fromEntries(Object.entries(saved.links).map(([id, l]) => [id, { ...l, kind: l.kind ?? '' }]))
+      return { ...saved, links, kinds: saved.kinds ?? [...DEFAULT_KINDS] }
     } catch {
       return null
     }
@@ -96,6 +104,8 @@ function createBrowserBackend(): Backend {
     link: (blockId, topicId) => apply((d) => ops.link(d, blockId, topicId)),
     unlink: (linkId) => apply((d) => ops.unlink(d, linkId)),
     setPerspective: async (linkId, text) => void save(ops.setPerspective(data, linkId, text)),
+    setLinkKind: (linkId, kind) => apply((d) => ops.setLinkKind(d, linkId, kind)),
+    search: async (query) => ops.search(data, query),
     move: (linkId, direction) => apply((d) => ops.move(d, linkId, direction)),
     deleteBlock: (id) => apply((d) => ops.deleteBlock(d, id)),
     resetDemo: () => apply(() => demoData()),

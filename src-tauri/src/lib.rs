@@ -6,7 +6,7 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
-use mdnotes_core::{Data, Store, default_db_path};
+use mdnotes_core::{Data, SearchHit, Store, default_db_path};
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -91,6 +91,16 @@ fn set_perspective(state: State<AppState>, link_id: String, perspective: String)
 }
 
 #[tauri::command]
+fn set_link_kind(state: State<AppState>, link_id: String, kind: String) -> CmdResult<Data> {
+    change(&state, |s| s.set_link_kind(&link_id, &kind))
+}
+
+#[tauri::command]
+fn search(state: State<AppState>, query: String) -> CmdResult<Vec<SearchHit>> {
+    with(&state, |s| s.search(&query))
+}
+
+#[tauri::command]
 fn move_link(state: State<AppState>, link_id: String, direction: i64) -> CmdResult<Data> {
     change(&state, |s| s.move_link(&link_id, direction))
 }
@@ -148,6 +158,8 @@ pub fn run() {
             link,
             unlink,
             set_perspective,
+            set_link_kind,
+            search,
             move_link,
             delete_block,
             reset_demo,

@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use mdnotes_core::{Block, Store, default_db_path, doc_to_text, text_to_doc};
+use mdnotes_core::{Block, MARK_END, MARK_START, Store, default_db_path, doc_to_text, text_to_doc};
 use serde_json::{Value, json};
 
 /// Legge e modifica le note di Multidimensional Notes.
@@ -40,8 +40,15 @@ enum Command {
     List,
     /// Mostra un blocco: testo, prospettive e blocchi che contiene.
     Show { block: String },
-    /// Cerca un testo nei titoli, nei testi principali e nelle prospettive.
+    /// Cerca parole nei titoli, nei testi principali e nelle prospettive.
+    /// Ogni parola può essere l'inizio di una parola; maiuscole e accenti
+    /// sono indifferenti; i risultati più pertinenti vengono prima.
     Search { text: String },
+    /// Elenca i tipi di collegamento disponibili.
+    Kinds,
+    /// Assegna un tipo al collegamento tra un blocco e un argomento ("" lo
+    /// toglie). Un tipo nuovo viene aggiunto all'elenco.
+    SetKind { block: String, topic: String, kind: String },
     /// Crea una pagina fissata nella barra laterale.
     NewPage {
         title: String,
@@ -62,6 +69,9 @@ enum Command {
         /// Testo aggiuntivo per la prospettiva dell'argomento.
         #[arg(long)]
         perspective: Option<String>,
+        /// Tipo del collegamento con l'argomento.
+        #[arg(long)]
+        kind: Option<String>,
     },
     /// Sostituisce il testo principale di un blocco.
     SetText { block: String, text: String },
@@ -73,6 +83,9 @@ enum Command {
         topic: String,
         #[arg(long)]
         perspective: Option<String>,
+        /// Tipo del collegamento.
+        #[arg(long)]
+        kind: Option<String>,
     },
     /// Toglie un blocco dalla pagina di un argomento.
     Unlink { block: String, topic: String },
@@ -203,7 +216,7 @@ fn run(cli: Cli) -> AnyResult<()> {
             let perspectives: Vec<Value> = store
                 .links_of_block(&b.id)?
                 .iter()
-                .map(|l| json!({ "topicId": l.topic_id, "topic": title_of(&l.topic_id), "perspective": l.perspective }))
+                .map(|l| json!({ "topicId": l.topic_id, "topic": title_of(&l.topic_id), "kind": l.kind, "perspective": l.perspective }))
                 .collect();
             let children: Vec<Value> = store
                 .links_of_topic(&b.id)?
@@ -226,7 +239,14 @@ fn run(cli: Cli) -> AnyResult<()> {
                     s += "  nessuna\n";
                 }
                 for p in &perspectives {
-                    s += &format!("  - {} [{}]: {}\n", p["topic"].as_str().unwrap_or(""), p["topicId"].as_str().unwrap_or(""), p["perspective"].as_str().unwrap_or(""));
+                    let kind = p["kind"].as_str().unwrap_or("");
+                    let kind = if kind.is_empty() { String::new() } else { format!(" ({kind})") };
+                    s += &format!(
+                        "  - {}{kind} [{}]: {}\n",
+                        p["topic"].as_str().unwrap_or(""),
+                        p["topicId"].as_str().unwrap_or(""),
+                        p["perspective"].as_str().unwrap_or("")
+                    );
                 }
                 s += "\nBlocchi in questa pagina:\n";
                 if children.is_empty() {
@@ -240,23 +260,55 @@ fn run(cli: Cli) -> AnyResult<()> {
         }
         Command::Search { text } => {
             let hits = store.search(&text)?;
-            out.print(Value::Array(hits.iter().map(summary).collect()), || {
+            let plain = |snippet: &str| snippet.replace(MARK_START, "[").replace(MARK_END, "]");
+            let value = hits
+                .iter()
+                .map(|h| {
+                    let mut v = summary(&h.block);
+                    v["snippet"] = json!(plain(&h.snippet));
+                    v
+                })
+                .collect();
+            out.print(Value::Array(value), || {
                 if hits.is_empty() {
                     return format!("Nessun blocco contiene «{text}».");
                 }
-                hits.iter().map(|b| format!("{}  [{}]", label(b), b.id)).collect::<Vec<_>>().join("\n")
+                hits.iter()
+                    .map(|h| format!("{}  [{}]\n    {}", label(&h.block), h.block.id, plain(&h.snippet).replace('\n', " ")))
+                    .collect::<Vec<_>>()
+                    .join("\n")
             });
+        }
+        Command::Kinds => {
+            let kinds = store.kinds()?;
+            out.print(json!(kinds), || kinds.join("\n"));
+        }
+        Command::SetKind { block, topic, kind } => {
+            let b = store.resolve(&block)?;
+            let t = store.resolve(&topic)?;
+            let link = linked(&store, &b, &t)?;
+            store.set_link_kind(&link.id, &kind)?;
+            let message = if kind.trim().is_empty() {
+                format!("Tolto il tipo del collegamento tra «{}» e «{}».", label(&b), label(&t))
+            } else {
+                format!("Il collegamento tra «{}» e «{}» è di tipo «{}».", label(&b), label(&t), kind.trim())
+            };
+            out.done(&message, Value::Null);
         }
         Command::NewPage { title, unpinned } => {
             let id = store.create_block(&title, None, !unpinned)?;
             out.done(&format!("Pagina «{title}» creata [{id}]."), json!({ "id": id }));
         }
-        Command::NewBlock { topic, title, text, perspective } => {
+        Command::NewBlock { topic, title, text, perspective, kind } => {
             let topic = store.resolve(&topic)?;
             let content = text.as_deref().map(read_text).transpose()?.map(|t| text_to_doc(&t));
             let id = store.create_block(title.as_deref().unwrap_or(""), content, false)?;
             let perspective = perspective.as_deref().map(read_text).transpose()?.unwrap_or_default();
-            store.link(&id, &topic.id, &perspective)?;
+            if let Some(link_id) = store.link(&id, &topic.id, &perspective)?
+                && let Some(kind) = &kind
+            {
+                store.set_link_kind(&link_id, kind)?;
+            }
             out.done(&format!("Blocco creato [{id}] nella pagina «{}».", label(&topic)), json!({ "id": id }));
         }
         Command::SetText { block, text } => {
@@ -269,12 +321,17 @@ fn run(cli: Cli) -> AnyResult<()> {
             store.set_title(&b.id, &title)?;
             out.done(&format!("Titolo aggiornato: «{title}»."), json!({ "id": b.id }));
         }
-        Command::Link { block, topic, perspective } => {
+        Command::Link { block, topic, perspective, kind } => {
             let b = store.resolve(&block)?;
             let t = store.resolve(&topic)?;
             let perspective = perspective.as_deref().map(read_text).transpose()?.unwrap_or_default();
             match store.link(&b.id, &t.id, &perspective)? {
-                Some(id) => out.done(&format!("«{}» collegato a «{}».", label(&b), label(&t)), json!({ "linkId": id })),
+                Some(id) => {
+                    if let Some(kind) = &kind {
+                        store.set_link_kind(&id, kind)?;
+                    }
+                    out.done(&format!("«{}» collegato a «{}».", label(&b), label(&t)), json!({ "linkId": id }))
+                }
                 None => out.done(&format!("«{}» era già collegato a «{}».", label(&b), label(&t)), Value::Null),
             }
         }

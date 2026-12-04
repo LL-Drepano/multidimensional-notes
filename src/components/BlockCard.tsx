@@ -4,6 +4,9 @@ import { linksOfBlock } from '../operations'
 import { useStore } from '../store'
 import { RichEditor } from './RichEditor'
 
+/** Valore della voce «+ Nuovo tipo…»: non può coincidere con il nome di un tipo. */
+const NEW_KIND = '\u0000nuovo'
+
 interface Props {
   /** Collegamento del blocco alla pagina aperta. */
   link: Link
@@ -18,11 +21,12 @@ interface Props {
 export function BlockCard({ link, isFirst, isLast }: Props) {
   const blocks = useStore((s) => s.blocks)
   const links = useStore((s) => s.links)
+  const kinds = useStore((s) => s.kinds)
   const store = useStore.getState()
   const block = blocks[link.blockId]
   const pageId = link.topicId
 
-  const blockLinks = useMemo(() => linksOfBlock({ blocks, links }, link.blockId), [blocks, links, link.blockId])
+  const blockLinks = useMemo(() => linksOfBlock({ blocks, links, kinds }, link.blockId), [blocks, links, kinds, link.blockId])
   // La prospettiva scelta è indipendente dalla pagina aperta: all'inizio è quella della pagina.
   const [selectedTopic, setSelectedTopic] = useState<Id>(pageId)
   const selected = blockLinks.find((l) => l.topicId === selectedTopic) ?? link
@@ -87,6 +91,7 @@ export function BlockCard({ link, isFirst, isLast }: Props) {
               onClick={() => setSelectedTopic(l.topicId)}
             >
               {blocks[l.topicId]?.title || blockLabel(blocks[l.topicId])}
+              {l.kind && <span className="chip__kind"> · {l.kind}</span>}
               {l.topicId === pageId && <span className="chip__here"> · questa pagina</span>}
             </button>
           ))}
@@ -110,6 +115,29 @@ export function BlockCard({ link, isFirst, isLast }: Props) {
             </select>
           )}
         </div>
+        <label className="perspective__kind">
+          Tipo del collegamento con {blocks[selected.topicId]?.title ?? ''}:{' '}
+          <select
+            value={selected.kind}
+            onChange={(e) => {
+              let kind = e.target.value
+              if (kind === NEW_KIND) {
+                kind = prompt('Nome del nuovo tipo di collegamento:')?.trim() ?? ''
+                if (!kind) return
+              }
+              store.setLinkKind(selected.id, kind)
+            }}
+          >
+            <option value="">nessun tipo</option>
+            {kinds.map((k) => (
+              <option key={k} value={k}>
+                {k}
+              </option>
+            ))}
+            {selected.kind && !kinds.includes(selected.kind) && <option value={selected.kind}>{selected.kind}</option>}
+            <option value={NEW_KIND}>+ Nuovo tipo…</option>
+          </select>
+        </label>
         <textarea
           className="perspective__text"
           rows={2}
