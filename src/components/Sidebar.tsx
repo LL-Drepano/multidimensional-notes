@@ -8,6 +8,7 @@ export function Sidebar() {
   const currentId = useStore((s) => s.currentId)
   const location = useStore((s) => s.location)
   const exportLocation = useStore((s) => s.exportLocation)
+  const view = useStore((s) => s.view)
   const store = useStore.getState()
   const [newTitle, setNewTitle] = useState('')
 
@@ -21,7 +22,7 @@ export function Sidebar() {
     <li key={b.id}>
       <button
         type="button"
-        className={b.id === currentId ? 'nav-item nav-item--active' : 'nav-item'}
+        className={view === 'page' && b.id === currentId ? 'nav-item nav-item--active' : 'nav-item'}
         onClick={() => store.open(b.id)}
       >
         {blockLabel(b)}
@@ -34,6 +35,14 @@ export function Sidebar() {
       <h1 className="sidebar__brand">Multidimensional Notes</h1>
 
       <Search />
+
+      <button
+        type="button"
+        className={view === 'graph' ? 'nav-item nav-item--active' : 'nav-item'}
+        onClick={() => store.showGraph()}
+      >
+        Grafo di tutti i blocchi
+      </button>
 
       <h2>Fissati</h2>
       <ul>{pinned.length ? pinned.map(item) : <li className="empty">Nessun blocco fissato.</li>}</ul>

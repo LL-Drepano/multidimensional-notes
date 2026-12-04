@@ -2,7 +2,7 @@
 
 App per appunti in cui un blocco di testo compare in più pagine senza essere duplicato. Ogni pagina di argomento mostra il blocco con la sua prospettiva, cioè un testo aggiuntivo specifico per quell'argomento.
 
-Stato: Fase 2 completata, comprese le evidenziazioni: ogni prospettiva può evidenziare un passaggio del testo principale, e l'app avvisa quando lo si modifica. L'app desktop (Tauri) salva i dati in un database SQLite; lo strumento a riga di comando `mdnotes` permette anche a un'AI di leggere e modificare le note. I collegamenti hanno un tipo (per esempio «implementazione») e la barra laterale ha una ricerca che usa un indice di testo salvato nel database.
+Stato: Fase 2 completata, comprese le evidenziazioni: ogni prospettiva può evidenziare un passaggio del testo principale, e l'app avvisa quando lo si modifica. Fase 3, passo 3.1: vista «Grafo» di tutti i blocchi e grafo della pagina, disegnati con Cytoscape.js. L'app desktop (Tauri) salva i dati in un database SQLite; lo strumento a riga di comando `mdnotes` permette anche a un'AI di leggere e modificare le note. I collegamenti hanno un tipo (per esempio «implementazione») e la barra laterale ha una ricerca che usa un indice di testo salvato nel database.
 
 ## Esportazione
 

@@ -253,6 +253,57 @@ button:disabled {
   color: var(--warning);
 }
 
+.graph {
+  height: 280px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  margin-top: 0.5rem;
+}
+
+.graph--full {
+  height: calc(100vh - 230px);
+  min-height: 360px;
+}
+
+.page--wide {
+  max-width: none;
+}
+
+.page__graph {
+  margin-top: 1.5rem;
+}
+
+.page__graph summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.graph-view__title {
+  font-size: 2rem;
+  margin: 0;
+}
+
+.graph-view__help {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.graph-view__filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 0.9rem;
+}
+
+.graph-view__filter legend {
+  color: var(--muted);
+  padding: 0 0.3rem;
+}
+
 .chip__kind {
   font-weight: 400;
   color: var(--muted);

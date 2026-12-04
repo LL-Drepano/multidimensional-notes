@@ -14,6 +14,9 @@ interface State extends Data {
   exportLocation: string
   /** Blocco aperto come pagina. */
   currentId: Id | null
+  /** Vista mostrata: una pagina oppure il grafo di tutti i blocchi. */
+  view: 'page' | 'graph'
+  showGraph: () => void
   init: () => Promise<void>
   dismissError: () => void
   open: (id: Id) => void
@@ -77,6 +80,7 @@ export const useStore = create<State>()((set, get) => {
     location: '',
     exportLocation: '',
     currentId: null,
+    view: 'page',
 
     init: async () => {
       try {
@@ -113,8 +117,9 @@ export const useStore = create<State>()((set, get) => {
     dismissError: () => set({ error: null }),
     open: (id) => {
       writeCurrent(id)
-      set({ currentId: id })
+      set({ currentId: id, view: 'page' })
     },
+    showGraph: () => set({ view: 'graph' }),
     createPage: (title) =>
       backend
         .createPage(title)

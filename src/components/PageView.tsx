@@ -2,7 +2,9 @@ import { useMemo } from 'react'
 import { blockLabel, type Id } from '../model'
 import { linksOfBlock, linksOfTopic } from '../operations'
 import { useStore } from '../store'
+import { localGraph } from '../graph'
 import { BlockCard } from './BlockCard'
+import { GraphCanvas } from './GraphCanvas'
 import { RichEditor } from './RichEditor'
 
 /** Un blocco aperto come pagina, con i blocchi collegati a lui. */
@@ -15,6 +17,7 @@ export function PageView({ id }: { id: Id }) {
 
   const children = useMemo(() => linksOfTopic({ blocks, links, kinds }, id), [blocks, links, kinds, id])
   const parents = useMemo(() => linksOfBlock({ blocks, links, kinds }, id), [blocks, links, kinds, id])
+  const graph = useMemo(() => localGraph({ blocks, links, kinds }, id), [blocks, links, kinds, id])
   const addable = useMemo(
     () =>
       Object.values(blocks)
@@ -57,6 +60,13 @@ export function PageView({ id }: { id: Id }) {
         onChange={(c) => store.setContent(id, c)}
         placeholder="Testo della pagina (facoltativo)"
       />
+
+      {graph.edges.length > 0 && (
+        <details className="page__graph" open>
+          <summary>Grafo della pagina</summary>
+          <GraphCanvas graph={graph} focusId={id} onOpen={(target) => store.open(target)} />
+        </details>
+      )}
 
       <section className="page__blocks">
         <h2>Blocchi in questa pagina</h2>

@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { GraphView } from './components/GraphView'
 import { PageView } from './components/PageView'
 import { Sidebar } from './components/Sidebar'
 import { useStore } from './store'
@@ -7,6 +8,7 @@ export default function App() {
   const currentId = useStore((s) => s.currentId)
   const loaded = useStore((s) => s.loaded)
   const error = useStore((s) => s.error)
+  const view = useStore((s) => s.view)
 
   useEffect(() => {
     void useStore.getState().init()
@@ -26,7 +28,9 @@ export default function App() {
             </button>
           </div>
         )}
-        {currentId ? (
+        {view === 'graph' ? (
+          <GraphView />
+        ) : currentId ? (
           <PageView key={currentId} id={currentId} />
         ) : (
           <main className="page">
