@@ -47,6 +47,22 @@ enum Command {
     Search { text: String },
     /// Elenca i tipi di collegamento disponibili.
     Kinds,
+    /// Aggiunge uno o più tag a un blocco («#Da Studiare» diventa «da-studiare»).
+    Tag {
+        block: String,
+        #[arg(required = true)]
+        tags: Vec<String>,
+    },
+    /// Toglie uno o più tag da un blocco.
+    Untag {
+        block: String,
+        #[arg(required = true)]
+        tags: Vec<String>,
+    },
+    /// Elenca i tag usati, con il numero di blocchi che li hanno.
+    Tags,
+    /// Elenca i blocchi che hanno un tag.
+    Tagged { tag: String },
     /// Evidenzia, nella prospettiva di un argomento, un passaggio del testo
     /// principale del blocco: TEXT deve comparire nel testo ("" toglie
     /// l'evidenziazione).
@@ -218,6 +234,8 @@ fn run(cli: Cli) -> AnyResult<()> {
             | Command::Show { .. }
             | Command::Search { .. }
             | Command::Kinds
+            | Command::Tags
+            | Command::Tagged { .. }
             | Command::Export { .. }
     );
 
@@ -262,11 +280,14 @@ fn run(cli: Cli) -> AnyResult<()> {
                 .collect();
             let text = doc_to_text(&b.content);
             let value = json!({
-                "id": b.id, "title": b.title, "pinned": b.pinned, "text": text,
+                "id": b.id, "title": b.title, "pinned": b.pinned, "tags": b.tags, "text": text,
                 "perspectives": perspectives, "blocks": children,
             });
             out.print(value, || {
                 let mut s = format!("{}  [{}]{}\n", label(&b), b.id, if b.pinned { "  (fissato)" } else { "" });
+                if !b.tags.is_empty() {
+                    s += &format!("Tag: {}\n", b.tags.iter().map(|t| format!("#{t}")).collect::<Vec<_>>().join(" "));
+                }
                 s += "\nTesto principale:\n";
                 for line in text.lines() {
                     s += &format!("  {line}\n");
@@ -337,6 +358,37 @@ fn run(cli: Cli) -> AnyResult<()> {
                 format!("Nella prospettiva «{}» di «{}» è evidenziato «{text}».", label(&t), label(&b))
             };
             out.done(&message, Value::Null);
+        }
+        Command::Tag { block, tags } => {
+            let b = store.resolve(&block)?;
+            let saved = tags.iter().map(|t| store.add_tag(&b.id, t)).collect::<Result<Vec<_>, _>>()?;
+            let shown: Vec<String> = saved.iter().map(|t| format!("#{t}")).collect();
+            out.done(&format!("Tag di «{}»: aggiunti {}.", label(&b), shown.join(" ")), json!({ "tags": saved }));
+        }
+        Command::Untag { block, tags } => {
+            let b = store.resolve(&block)?;
+            for t in &tags {
+                store.remove_tag(&b.id, t)?;
+            }
+            out.done(&format!("Tag di «{}»: tolti {}.", label(&b), tags.join(" ")), Value::Null);
+        }
+        Command::Tags => {
+            let tags = store.tags()?;
+            out.print(json!(tags.iter().map(|(t, n)| json!({ "tag": t, "blocks": n })).collect::<Vec<_>>()), || {
+                if tags.is_empty() {
+                    return "Nessun tag.".to_string();
+                }
+                tags.iter().map(|(t, n)| format!("#{t}  ({n})")).collect::<Vec<_>>().join("\n")
+            });
+        }
+        Command::Tagged { tag } => {
+            let blocks = store.blocks_with_tag(&tag)?;
+            out.print(Value::Array(blocks.iter().map(summary).collect()), || {
+                if blocks.is_empty() {
+                    return format!("Nessun blocco ha il tag «{tag}».");
+                }
+                blocks.iter().map(|b| format!("{}  [{}]", label(b), b.id)).collect::<Vec<_>>().join("\n")
+            });
         }
         Command::Kinds => {
             let kinds = store.kinds()?;

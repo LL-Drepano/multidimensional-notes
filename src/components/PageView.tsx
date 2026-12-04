@@ -6,6 +6,7 @@ import { localGraph } from '../graph'
 import { BlockCard } from './BlockCard'
 import { GraphCanvas } from './GraphCanvas'
 import { RichEditor } from './RichEditor'
+import { TagEditor } from './TagEditor'
 
 /** Un blocco aperto come pagina, con i blocchi collegati a lui. */
 export function PageView({ id }: { id: Id }) {
@@ -42,6 +43,7 @@ export function PageView({ id }: { id: Id }) {
           Fissata nella barra laterale
         </label>
       </header>
+      <TagEditor block={page} />
 
       {parents.length > 0 && (
         <p className="page__parents">

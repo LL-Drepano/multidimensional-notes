@@ -21,6 +21,7 @@ When the environment variable `CLAUDE_CONFIG_DIR` is set, the skill folder is `$
 - **Page (topic)**: a block with a title. A page contains the blocks linked to it, in order. Pages can be linked to other pages.
 - **Link**: connects a block to a topic. It holds the block's **perspective** for that topic: an additional text that explains the block from that topic's point of view. The main text is never copied: change it once and every page shows the change.
 - **Highlight**: a link may highlight one passage of the block's main text, the part most relevant to that topic. It is stored as the exact text of the passage. If the main text no longer contains it (for example after `set-text`), `show` marks it «da rivedere»: choose the new passage with `highlight`, or remove it with `highlight BLOCK TOPIC ""`. When you rewrite a main text with `set-text`, keep highlighted passages unchanged when you can.
+- **Tags**: free labels on a block, stored in a normal form (lowercase, no leading `#`, hyphens instead of spaces: «#Da Studiare» becomes `da-studiare`). Reuse existing tags (`mdnotes tags`) instead of creating near-duplicates.
 - **Link type** (kind): an optional label of a link, such as «implementazione», «fondamento matematico», «esempio» or «parte di». `mdnotes kinds` lists the available types; a new type is added to the list when you first use it. Prefer an existing type when one fits.
 - **Pinned** blocks appear in the app's sidebar.
 
@@ -35,6 +36,9 @@ Every BLOCK or TOPIC argument is a block id or a block title (case is ignored). 
 | `mdnotes show BLOCK` | Main text, perspectives (topics the block is linked to) and blocks in its page. |
 | `mdnotes search WORDS` | Find blocks whose title, main text or perspectives contain all the words (a word may be the start of a longer word; case and accents are ignored). Best matches first, with an excerpt where found words are in `[brackets]`. |
 | `mdnotes kinds` | List the link types. |
+| `mdnotes tags` | List the tags with the number of blocks that have them. |
+| `mdnotes tagged TAG` | List the blocks that have TAG. |
+| `mdnotes tag BLOCK TAG...` / `mdnotes untag BLOCK TAG...` | Add tags to or remove tags from a block. |
 | `mdnotes new-page TITLE [--unpinned]` | Create a page (pinned unless `--unpinned`). |
 | `mdnotes new-block --in TOPIC [--title T] [--text TEXT] [--perspective P] [--kind K]` | Create a block at the end of TOPIC's page. |
 | `mdnotes set-text BLOCK TEXT` | Replace the main text. |

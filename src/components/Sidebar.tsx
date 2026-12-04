@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { blockLabel } from '../model'
+import { allTags } from '../operations'
 import { useStore } from '../store'
 import { Search } from './Search'
 
@@ -9,6 +10,7 @@ export function Sidebar() {
   const location = useStore((s) => s.location)
   const exportLocation = useStore((s) => s.exportLocation)
   const view = useStore((s) => s.view)
+  const currentTag = useStore((s) => s.currentTag)
   const store = useStore.getState()
   const [newTitle, setNewTitle] = useState('')
 
@@ -17,6 +19,7 @@ export function Sidebar() {
     [blocks],
   )
   const pinned = all.filter((b) => b.pinned)
+  const tags = useMemo(() => allTags({ blocks, links: {}, kinds: [] }), [blocks])
 
   const item = (b: (typeof all)[number]) => (
     <li key={b.id}>
@@ -59,6 +62,25 @@ export function Sidebar() {
         <input value={newTitle} placeholder="Nuova pagina…" onChange={(e) => setNewTitle(e.target.value)} />
         <button type="submit">Crea</button>
       </form>
+
+      {tags.length > 0 && (
+        <>
+          <h2>Tag</h2>
+          <ul className="sidebar__tags">
+            {tags.map(([t, n]) => (
+              <li key={t}>
+                <button
+                  type="button"
+                  className={view === 'tag' && currentTag === t ? 'nav-item nav-item--active' : 'nav-item'}
+                  onClick={() => store.showTag(t)}
+                >
+                  #{t} <span className="sidebar__count">{n}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
 
       <details className="sidebar__all">
         <summary>Tutti i blocchi ({all.length})</summary>

@@ -16,6 +16,16 @@ export interface Block {
   pinned: boolean
   createdAt: number
   updatedAt: number
+  /** Etichette libere del blocco, in ordine alfabetico (vedi normalizeTag). */
+  tags: string[]
+}
+
+/**
+ * Forma unica di un tag: senza «#» iniziale e spazi ai lati, in minuscolo,
+ * con i trattini al posto degli spazi interni. Stringa vuota se non resta niente.
+ */
+export function normalizeTag(tag: string): string {
+  return tag.trim().replace(/^#+/, '').trim().toLowerCase().split(/\s+/).filter(Boolean).join('-')
 }
 
 /**
@@ -100,6 +110,7 @@ export function demoData(): Data {
     pinned: true,
     createdAt: now,
     updatedAt: now,
+    tags: [],
   })
   const blocks: Block[] = [
     page('python', 'Python'),
@@ -115,6 +126,7 @@ export function demoData(): Data {
       pinned: false,
       createdAt: now,
       updatedAt: now,
+      tags: [],
     },
   ]
   const perspectives: [Id, string, string, string][] = [

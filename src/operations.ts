@@ -1,5 +1,5 @@
 import type { JSONContent } from '@tiptap/react'
-import { docToText, MARK_END, MARK_START, newId, textToDoc, type Block, type Data, type Id, type Link, type SearchHit } from './model'
+import { docToText, MARK_END, MARK_START, newId, normalizeTag, textToDoc, type Block, type Data, type Id, type Link, type SearchHit } from './model'
 
 /*
  * Operazioni sui dati. Sono funzioni pure: ricevono i dati e restituiscono
@@ -34,6 +34,7 @@ export function createBlock(
     pinned: fields.pinned ?? false,
     createdAt: now,
     updatedAt: now,
+    tags: [],
   }
   return { data: { ...data, blocks: { ...data.blocks, [block.id]: block } }, id: block.id }
 }
@@ -99,6 +100,27 @@ export function setHighlight(data: Data, linkId: Id, highlight: string): Data {
     throw new Error(`il testo principale del blocco non contiene «${highlight}»`)
   }
   return { ...data, links: { ...data.links, [linkId]: { ...l, highlight } } }
+}
+
+export function addTag(data: Data, id: Id, tag: string): Data {
+  const block = data.blocks[id]
+  const t = normalizeTag(tag)
+  if (!block || !t || block.tags.includes(t)) return data
+  return { ...data, blocks: { ...data.blocks, [id]: { ...block, tags: [...block.tags, t].sort() } } }
+}
+
+export function removeTag(data: Data, id: Id, tag: string): Data {
+  const block = data.blocks[id]
+  const t = normalizeTag(tag)
+  if (!block || !block.tags.includes(t)) return data
+  return { ...data, blocks: { ...data.blocks, [id]: { ...block, tags: block.tags.filter((x) => x !== t) } } }
+}
+
+/** Tutti i tag usati, con il numero di blocchi che li hanno, in ordine alfabetico. */
+export function allTags(data: Data): [string, number][] {
+  const counts = new Map<string, number>()
+  for (const b of Object.values(data.blocks)) for (const t of b.tags) counts.set(t, (counts.get(t) ?? 0) + 1)
+  return [...counts.entries()].sort(([a], [b]) => a.localeCompare(b))
 }
 
 /** Assegna un tipo al collegamento; un tipo nuovo si aggiunge all'elenco. */

@@ -30,6 +30,18 @@ pub struct Block {
     pub pinned: bool,
     pub created_at: i64,
     pub updated_at: i64,
+    /// Etichette libere del blocco, in ordine alfabetico (vedi [`normalize_tag`]).
+    #[serde(default)]
+    pub tags: Vec<String>,
+}
+
+/// Forma unica di un tag: senza «#» iniziale e spazi ai lati, in minuscolo,
+/// con i trattini al posto degli spazi interni. Restituisce `None` se non
+/// resta niente.
+pub fn normalize_tag(tag: &str) -> Option<String> {
+    let tag = tag.trim().trim_start_matches('#').trim().to_lowercase();
+    let tag = tag.split_whitespace().collect::<Vec<_>>().join("-");
+    if tag.is_empty() { None } else { Some(tag) }
 }
 
 /// Collegamento da un blocco a un argomento (un altro blocco). Contiene la
@@ -100,6 +112,8 @@ pub enum Error {
     NotLinked { block: String, topic: String },
     #[error("il testo principale del blocco non contiene «{0}»")]
     HighlightNotInText(String),
+    #[error("il tag è vuoto")]
+    EmptyTag,
     #[error("ci sono {count} blocchi con il titolo «{reference}»: usa l'identificativo")]
     Ambiguous { reference: String, count: usize },
     #[error("cartella dei dati dell'utente non trovata")]
@@ -248,6 +262,17 @@ impl Store {
                  PRAGMA user_version = 3;",
             )?;
         }
+        if version < 4 {
+            self.conn.execute_batch(
+                "CREATE TABLE block_tags (
+                     block_id TEXT NOT NULL REFERENCES blocks(id) ON DELETE CASCADE,
+                     tag      TEXT NOT NULL,
+                     PRIMARY KEY (block_id, tag)
+                 );
+                 CREATE INDEX block_tags_by_tag ON block_tags(tag);
+                 PRAGMA user_version = 4;",
+            )?;
+        }
         // L'indice si costruisce quando lo schema è completo.
         if version < 2 {
             self.rebuild_index()?;
@@ -367,6 +392,24 @@ impl Store {
         Ok(kinds)
     }
 
+    /// Tutti i tag usati, con il numero di blocchi che li hanno, in ordine alfabetico.
+    pub fn tags(&self) -> Result<Vec<(String, i64)>> {
+        let mut stmt = self.conn.prepare("SELECT tag, COUNT(*) FROM block_tags GROUP BY tag ORDER BY tag")?;
+        let tags = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        Ok(tags)
+    }
+
+    /// Blocchi che hanno il tag indicato, in ordine di titolo.
+    pub fn blocks_with_tag(&self, tag: &str) -> Result<Vec<Block>> {
+        let Some(tag) = normalize_tag(tag) else { return Ok(Vec::new()) };
+        self.query_blocks(
+            "SELECT b.id, b.title, b.content, b.pinned, b.created_at, b.updated_at
+             FROM blocks b JOIN block_tags t ON t.block_id = b.id
+             WHERE t.tag = ?1 ORDER BY b.title, b.id",
+            [tag],
+        )
+    }
+
     /// Numero che cambia quando un altro programma modifica il database.
     /// Le modifiche fatte da questo stesso `Store` non lo cambiano.
     pub fn data_version(&self) -> Result<i64> {
@@ -388,7 +431,19 @@ impl Store {
         let mut blocks = Vec::new();
         for row in rows {
             let (id, title, content, pinned, created_at, updated_at) = row?;
-            blocks.push(Block { id, title, content: serde_json::from_str(&content)?, pinned, created_at, updated_at });
+            blocks.push(Block {
+                id,
+                title,
+                content: serde_json::from_str(&content)?,
+                pinned,
+                created_at,
+                updated_at,
+                tags: Vec::new(),
+            });
+        }
+        let mut stmt = self.conn.prepare("SELECT tag FROM block_tags WHERE block_id = ?1 ORDER BY tag")?;
+        for block in &mut blocks {
+            block.tags = stmt.query_map([&block.id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         }
         Ok(blocks)
     }
@@ -458,6 +513,23 @@ impl Store {
 
     pub fn set_pinned(&self, id: &str, pinned: bool) -> Result<()> {
         self.update_block(id, "pinned", &pinned)
+    }
+
+    /// Aggiunge un tag al blocco (nella forma di [`normalize_tag`]) e restituisce il tag salvato.
+    pub fn add_tag(&self, block_id: &str, tag: &str) -> Result<String> {
+        self.require_block(block_id)?;
+        let tag = normalize_tag(tag).ok_or(Error::EmptyTag)?;
+        self.conn.execute("INSERT OR IGNORE INTO block_tags (block_id, tag) VALUES (?1, ?2)", params![block_id, tag])?;
+        Ok(tag)
+    }
+
+    /// Toglie un tag dal blocco. Se il blocco non ha quel tag, non cambia nulla.
+    pub fn remove_tag(&self, block_id: &str, tag: &str) -> Result<()> {
+        self.require_block(block_id)?;
+        if let Some(tag) = normalize_tag(tag) {
+            self.conn.execute("DELETE FROM block_tags WHERE block_id = ?1 AND tag = ?2", params![block_id, tag])?;
+        }
+        Ok(())
     }
 
     /// Elimina un blocco e tutti i collegamenti in cui compare.
@@ -867,8 +939,33 @@ mod tests {
         assert_eq!(found(&s, "prospettiva"), ["b"]);
         assert_eq!(s.kinds().unwrap(), DEFAULT_KINDS);
         let version: i64 = s.conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 3);
+        assert_eq!(version, 4);
         assert_eq!(s.link_by_id("l").unwrap().highlight, "");
+    }
+
+    #[test]
+    fn i_tag_si_normalizzano_e_si_cercano() {
+        let mut s = store();
+        assert_eq!(normalize_tag("  #Da Studiare "), Some("da-studiare".to_string()));
+        assert_eq!(normalize_tag(" # "), None);
+        assert_eq!(s.add_tag("transformer", "#Da Studiare").unwrap(), "da-studiare");
+        s.add_tag("transformer", "esame").unwrap();
+        s.add_tag("transformer", "esame").unwrap(); // un tag ripetuto non si duplica
+        s.add_tag("python", "da-studiare").unwrap();
+        assert_eq!(s.block("transformer").unwrap().tags, ["da-studiare", "esame"]);
+        assert_eq!(s.load().unwrap().blocks["python"].tags, ["da-studiare"]);
+        assert_eq!(s.tags().unwrap(), [("da-studiare".to_string(), 2), ("esame".to_string(), 1)]);
+        let ids: Vec<Id> = s.blocks_with_tag("Da studiare").unwrap().into_iter().map(|b| b.id).collect();
+        assert_eq!(ids, ["python", "transformer"]);
+        s.remove_tag("transformer", "esame").unwrap();
+        assert_eq!(s.block("transformer").unwrap().tags, ["da-studiare"]);
+        assert!(matches!(s.add_tag("transformer", "  "), Err(Error::EmptyTag)));
+        assert!(matches!(s.add_tag("nessuno", "x"), Err(Error::BlockNotFound(_))));
+        // Eliminare il blocco elimina i suoi tag.
+        let id = s.create_block("", None, false).unwrap();
+        s.add_tag(&id, "temporaneo").unwrap();
+        s.delete_block(&id).unwrap();
+        assert!(s.tags().unwrap().iter().all(|(t, _)| t != "temporaneo"));
     }
 
     #[test]

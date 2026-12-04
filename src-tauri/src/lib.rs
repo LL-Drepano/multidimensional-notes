@@ -119,6 +119,16 @@ fn set_highlight(state: State<AppState>, link_id: String, highlight: String) -> 
 }
 
 #[tauri::command]
+fn add_tag(state: State<AppState>, block_id: String, tag: String) -> CmdResult<Data> {
+    change(&state, |s| s.add_tag(&block_id, &tag).map(|_| ()))
+}
+
+#[tauri::command]
+fn remove_tag(state: State<AppState>, block_id: String, tag: String) -> CmdResult<Data> {
+    change(&state, |s| s.remove_tag(&block_id, &tag))
+}
+
+#[tauri::command]
 fn search(state: State<AppState>, query: String) -> CmdResult<Vec<SearchHit>> {
     with(&state, |s| s.search(&query))
 }
@@ -209,6 +219,8 @@ pub fn run() {
             set_perspective,
             set_link_kind,
             set_highlight,
+            add_tag,
+            remove_tag,
             search,
             move_link,
             delete_block,

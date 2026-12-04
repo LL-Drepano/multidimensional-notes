@@ -304,6 +304,85 @@ button:disabled {
   padding: 0 0.3rem;
 }
 
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0.3rem 0;
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  font-size: 0.8rem;
+}
+
+.tag button {
+  border: none;
+  background: none;
+  padding: 0.05rem 0.35rem;
+}
+
+.tag__remove {
+  color: var(--muted);
+}
+
+.tags__input {
+  width: 6rem;
+  font-size: 0.8rem;
+  border: 1px dashed var(--border);
+  border-radius: 999px;
+  padding: 0.1rem 0.5rem;
+  background: none;
+}
+
+.sidebar__count {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.tag-view__list {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.tag-view__item {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.6rem 0.9rem;
+  background: var(--card);
+}
+
+.tag-view__title {
+  border: none;
+  background: none;
+  padding: 0;
+  font-weight: 600;
+  font-size: 1rem;
+}
+
+.tag-view__text {
+  margin: 0.3rem 0;
+  color: var(--muted);
+}
+
+.tag-view__pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0.3rem 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
 .chip__kind {
   font-weight: 400;
   color: var(--muted);

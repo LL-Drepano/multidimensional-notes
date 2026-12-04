@@ -30,3 +30,20 @@ describe('grafo', () => {
     expect(localGraph(data, r.id).edges).toHaveLength(0)
   })
 })
+
+describe('tag', () => {
+  it('si normalizzano, non si ripetono e si contano', async () => {
+    const { normalizeTag } = await import('./model')
+    expect(normalizeTag('  #Da Studiare ')).toBe('da-studiare')
+    expect(normalizeTag(' # ')).toBe('')
+    let data = demoData()
+    data = ops.addTag(data, 'transformer', '#Esame')
+    data = ops.addTag(data, 'transformer', 'esame')
+    data = ops.addTag(data, 'transformer', 'da studiare')
+    data = ops.addTag(data, 'python', 'da-studiare')
+    expect(data.blocks.transformer.tags).toEqual(['da-studiare', 'esame'])
+    expect(ops.allTags(data)).toEqual([['da-studiare', 2], ['esame', 1]])
+    data = ops.removeTag(data, 'transformer', 'ESAME')
+    expect(data.blocks.transformer.tags).toEqual(['da-studiare'])
+  })
+})

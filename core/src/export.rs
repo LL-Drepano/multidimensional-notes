@@ -194,7 +194,9 @@ pub fn export(data: &Data, dir: &Path) -> Result<usize> {
 
     let mut written = HashSet::new();
     for page in &pages {
-        let mut md = format!("---\n{ID_KEY}: {}\npinned: {}\n---\n\n# {}\n", page.id, page.pinned, page.title.trim());
+        let tags_line = if page.tags.is_empty() { String::new() } else { format!("tags: [{}]\n", page.tags.join(", ")) };
+        let mut md =
+            format!("---\n{ID_KEY}: {}\npinned: {}\n{tags_line}---\n\n# {}\n", page.id, page.pinned, page.title.trim());
         let parents: Vec<String> = links_of_block(data, &page.id).map(|l| link_to(&l.topic_id)).collect();
         if !parents.is_empty() {
             md += &format!("\nCollegata a: {}\n", parents.join(", "));
@@ -210,6 +212,10 @@ pub fn export(data: &Data, dir: &Path) -> Result<usize> {
             md += &format!("\n## {}\n", label(block));
             if !link.kind.is_empty() {
                 md += &format!("\n*Tipo: {}*\n", link.kind);
+            }
+            if !block.tags.is_empty() {
+                let tags: Vec<String> = block.tags.iter().map(|t| format!("#{t}")).collect();
+                md += &format!("\nTag: {}\n", tags.join(" "));
             }
             let text = doc_to_markdown(&block.content);
             if !text.trim().is_empty() {
@@ -297,6 +303,18 @@ mod tests {
         assert_eq!(json["blocks"].as_array().unwrap().len(), 5);
         assert_eq!(json["links"].as_array().unwrap().len(), 4);
         assert!(json["blocks"].as_array().unwrap().iter().any(|b| b["text"].as_str().unwrap().contains("Transformer")));
+    }
+
+    #[test]
+    fn esporta_i_tag_come_in_obsidian() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open_in_memory().unwrap();
+        s.add_tag("python", "linguaggio").unwrap();
+        s.add_tag("transformer", "da-studiare").unwrap();
+        export(&s.load().unwrap(), dir.path()).unwrap();
+        let python = std::fs::read_to_string(dir.path().join("Python.md")).unwrap();
+        assert!(python.contains("pinned: true\ntags: [linguaggio]\n---"));
+        assert!(python.contains("\nTag: #da-studiare\n"));
     }
 
     #[test]

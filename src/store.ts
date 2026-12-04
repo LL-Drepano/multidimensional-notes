@@ -14,9 +14,14 @@ interface State extends Data {
   exportLocation: string
   /** Blocco aperto come pagina. */
   currentId: Id | null
-  /** Vista mostrata: una pagina oppure il grafo di tutti i blocchi. */
-  view: 'page' | 'graph'
+  /** Vista mostrata: una pagina, il grafo di tutti i blocchi o i blocchi con un tag. */
+  view: 'page' | 'graph' | 'tag'
+  /** Tag mostrato nella vista 'tag'. */
+  currentTag: string
   showGraph: () => void
+  showTag: (tag: string) => void
+  addTag: (blockId: Id, tag: string) => void
+  removeTag: (blockId: Id, tag: string) => void
   init: () => Promise<void>
   dismissError: () => void
   open: (id: Id) => void
@@ -81,6 +86,7 @@ export const useStore = create<State>()((set, get) => {
     exportLocation: '',
     currentId: null,
     view: 'page',
+    currentTag: '',
 
     init: async () => {
       try {
@@ -120,6 +126,9 @@ export const useStore = create<State>()((set, get) => {
       set({ currentId: id, view: 'page' })
     },
     showGraph: () => set({ view: 'graph' }),
+    showTag: (tag) => set({ view: 'tag', currentTag: tag }),
+    addTag: (blockId, tag) => structural(backend.addTag(blockId, tag)),
+    removeTag: (blockId, tag) => structural(backend.removeTag(blockId, tag)),
     createPage: (title) =>
       backend
         .createPage(title)

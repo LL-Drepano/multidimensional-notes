@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { GraphView } from './components/GraphView'
 import { PageView } from './components/PageView'
 import { Sidebar } from './components/Sidebar'
+import { TagView } from './components/TagView'
 import { useStore } from './store'
 
 export default function App() {
@@ -30,6 +31,8 @@ export default function App() {
         )}
         {view === 'graph' ? (
           <GraphView />
+        ) : view === 'tag' ? (
+          <TagView />
         ) : currentId ? (
           <PageView key={currentId} id={currentId} />
         ) : (

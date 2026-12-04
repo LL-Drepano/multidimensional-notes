@@ -4,6 +4,7 @@ import { blockLabel, highlightNeedsReview, type Id, type Link } from '../model'
 import { linksOfBlock } from '../operations'
 import { useStore } from '../store'
 import { RichEditor, type SelectionInfo } from './RichEditor'
+import { TagEditor } from './TagEditor'
 
 /** Valore della voce «+ Nuovo tipo…»: non può coincidere con il nome di un tipo. */
 const NEW_KIND = '\u0000nuovo'
@@ -90,6 +91,7 @@ export function BlockCard({ link, isFirst, isLast }: Props) {
           </button>
         </div>
       </header>
+      <TagEditor block={block} />
 
       <RichEditor
         content={block.content}
