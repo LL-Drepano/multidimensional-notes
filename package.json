@@ -11,7 +11,8 @@
     "test": "vitest run",
     "desktop": "tauri dev",
     "desktop:build": "tauri build",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "ai:install": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-ai-tool.ps1"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

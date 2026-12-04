@@ -2,7 +2,11 @@
 
 App per appunti in cui un blocco di testo compare in più pagine senza essere duplicato. Ogni pagina di argomento mostra il blocco con la sua prospettiva, cioè un testo aggiuntivo specifico per quell'argomento.
 
-Stato: Fase 2, passo 2.1. L'app desktop (Tauri) salva i dati in un database SQLite.
+Stato: Fase 2, passo 2.2. L'app desktop (Tauri) salva i dati in un database SQLite; lo strumento a riga di comando `mdnotes` permette anche a un'AI di leggere e modificare le note.
+
+## Installazione
+
+`npm run desktop:build` crea il programma di installazione in `target\release\bundle\nsis\`. Dopo l'installazione l'app si apre dal menu Start come ogni altro programma.
 
 ## Avvio
 
@@ -21,6 +25,12 @@ Per lavorare solo sull'interfaccia si può usare anche il browser, con i dati ne
 npm run dev
 ```
 
+## Strumento a riga di comando e AI
+
+`mdnotes` legge e modifica le note nello stesso database dell'app; se l'app è aperta, mostra le modifiche entro un secondo. `mdnotes --help` elenca i comandi.
+
+`npm run ai:install` compila `mdnotes` e lo installa, insieme alla skill `ai/skill/SKILL.md`, in `~/.claude/skills/multidimensional-notes`: così Claude Code sa come usarlo.
+
 ## Comandi
 
 - `npm run desktop`: avvia l'app desktop in modalità sviluppo.
@@ -32,7 +42,10 @@ npm run dev
 
 ## Struttura
 
-- `core/`: libreria Rust `mdnotes-core` con il modello dati, il database SQLite e tutte le operazioni. La usano l'app desktop e, dal passo 2.2, lo strumento a riga di comando per l'AI.
+- `core/`: libreria Rust `mdnotes-core` con il modello dati, il database SQLite e tutte le operazioni. La usano l'app desktop e lo strumento `mdnotes`.
+- `cli/`: strumento a riga di comando `mdnotes`.
+- `ai/skill/`: skill che spiega a Claude come usare `mdnotes`.
+- `scripts/install-ai-tool.ps1`: installa `mdnotes` e la skill.
 - `src-tauri/`: app desktop Tauri; espone all'interfaccia le operazioni di `mdnotes-core`.
 - `src/backend.ts`: sceglie dove stanno i dati (app desktop o browser).
 - `src/store.ts`: stato dell'interfaccia (Zustand).

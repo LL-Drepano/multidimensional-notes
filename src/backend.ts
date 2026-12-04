@@ -1,4 +1,5 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import type { JSONContent } from '@tiptap/react'
 import { demoData, type Data, type Id } from './model'
 import * as ops from './operations'
@@ -28,6 +29,8 @@ export interface Backend {
   move(linkId: Id, direction: -1 | 1): Promise<Data>
   deleteBlock(id: Id): Promise<Data>
   resetDemo(): Promise<Data>
+  /** Chiama `callback` quando un altro programma modifica i dati. */
+  onExternalChange(callback: () => void): void
 }
 
 const desktopBackend: Backend = {
@@ -45,6 +48,7 @@ const desktopBackend: Backend = {
   move: (linkId, direction) => invoke('move_link', { linkId, direction }),
   deleteBlock: (id) => invoke('delete_block', { id }),
   resetDemo: () => invoke('reset_demo'),
+  onExternalChange: (callback) => void listen('data-changed', callback),
 }
 
 const STORAGE_KEY = 'multidimensional-notes-data'
@@ -95,6 +99,13 @@ function createBrowserBackend(): Backend {
     move: (linkId, direction) => apply((d) => ops.move(d, linkId, direction)),
     deleteBlock: (id) => apply((d) => ops.deleteBlock(d, id)),
     resetDemo: () => apply(() => demoData()),
+    // Nel browser i dati cambiano da fuori solo se un'altra scheda li modifica.
+    onExternalChange: (callback) =>
+      window.addEventListener('storage', (e) => {
+        if (e.key !== STORAGE_KEY) return
+        data = readStorage() ?? data
+        callback()
+      }),
   }
 }
 

@@ -65,6 +65,10 @@ pub enum Error {
     LinkNotFound(Id),
     #[error("un blocco non può essere collegato a sé stesso")]
     SelfLink,
+    #[error("«{block}» non è collegato a «{topic}»")]
+    NotLinked { block: String, topic: String },
+    #[error("ci sono {count} blocchi con il titolo «{reference}»: usa l'identificativo")]
+    Ambiguous { reference: String, count: usize },
     #[error("cartella dei dati dell'utente non trovata")]
     NoDataDir,
 }
@@ -83,13 +87,20 @@ pub fn default_db_path() -> Result<PathBuf> {
         .join("notes.db"))
 }
 
-/// Documento Tiptap con un solo paragrafo.
+/// Documento Tiptap con un paragrafo per ogni riga del testo.
 pub fn text_to_doc(text: &str) -> Value {
-    if text.is_empty() {
-        json!({ "type": "doc", "content": [{ "type": "paragraph" }] })
-    } else {
-        json!({ "type": "doc", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": text }] }] })
-    }
+    let paragraphs: Vec<Value> = text
+        .replace("\r\n", "\n")
+        .split('\n')
+        .map(|line| {
+            if line.is_empty() {
+                json!({ "type": "paragraph" })
+            } else {
+                json!({ "type": "paragraph", "content": [{ "type": "text", "text": line }] })
+            }
+        })
+        .collect();
+    json!({ "type": "doc", "content": paragraphs })
 }
 
 /// Testo semplice di un documento Tiptap: un paragrafo per riga.
@@ -215,6 +226,63 @@ impl Store {
              WHERE l.block_id = ?1 ORDER BY t.title, l.id",
             [block_id],
         )
+    }
+
+    /// Trova un blocco dal suo identificativo o dal suo titolo (senza
+    /// distinguere maiuscole e minuscole).
+    pub fn resolve(&self, reference: &str) -> Result<Block> {
+        if let Ok(block) = self.block(reference) {
+            return Ok(block);
+        }
+        let mut found = self.query_blocks(
+            "SELECT id, title, content, pinned, created_at, updated_at FROM blocks
+             WHERE title <> '' AND lower(title) = lower(?1)",
+            [reference.trim()],
+        )?;
+        match found.len() {
+            0 => Err(Error::BlockNotFound(reference.to_string())),
+            1 => Ok(found.remove(0)),
+            count => Err(Error::Ambiguous { reference: reference.to_string(), count }),
+        }
+    }
+
+    /// Collegamento tra un blocco e un argomento.
+    pub fn link_between(&self, block_id: &str, topic_id: &str) -> Result<Link> {
+        self.query_links(
+            "SELECT id, block_id, topic_id, perspective, ord FROM links WHERE block_id = ?1 AND topic_id = ?2",
+            [block_id, topic_id],
+        )?
+        .pop()
+        .ok_or_else(|| Error::NotLinked { block: block_id.to_string(), topic: topic_id.to_string() })
+    }
+
+    /// Blocchi che contengono il testo cercato nel titolo, nel testo
+    /// principale o in una delle loro prospettive (senza distinguere
+    /// maiuscole e minuscole), in ordine di titolo.
+    pub fn search(&self, query: &str) -> Result<Vec<Block>> {
+        let needle = query.trim().to_lowercase();
+        let data = self.load()?;
+        let mut hits: Vec<Block> = data
+            .blocks
+            .values()
+            .filter(|b| {
+                b.title.to_lowercase().contains(&needle)
+                    || doc_to_text(&b.content).to_lowercase().contains(&needle)
+                    || data
+                        .links
+                        .values()
+                        .any(|l| l.block_id == b.id && l.perspective.to_lowercase().contains(&needle))
+            })
+            .cloned()
+            .collect();
+        hits.sort_by(|a, b| a.title.cmp(&b.title).then(a.id.cmp(&b.id)));
+        Ok(hits)
+    }
+
+    /// Numero che cambia quando un altro programma modifica il database.
+    /// Le modifiche fatte da questo stesso `Store` non lo cambiano.
+    pub fn data_version(&self) -> Result<i64> {
+        Ok(self.conn.query_row("PRAGMA data_version", [], |r| r.get(0))?)
     }
 
     fn query_blocks<P: rusqlite::Params>(&self, sql: &str, params: P) -> Result<Vec<Block>> {
@@ -529,6 +597,46 @@ mod tests {
         assert!(matches!(s.set_title("nessuno", "x"), Err(Error::BlockNotFound(_))));
         assert!(matches!(s.unlink("nessuno"), Err(Error::LinkNotFound(_))));
         assert!(matches!(s.move_link("nessuno", 1), Err(Error::LinkNotFound(_))));
+    }
+
+    #[test]
+    fn i_blocchi_si_trovano_per_titolo_o_identificativo() {
+        let mut s = store();
+        assert_eq!(s.resolve("transformer").unwrap().id, "transformer");
+        assert_eq!(s.resolve("reti NEURALI").unwrap().id, "reti-neurali");
+        assert!(matches!(s.resolve("Nessuno"), Err(Error::BlockNotFound(_))));
+        s.create_block("Python", None, false).unwrap();
+        assert!(matches!(s.resolve("python "), Err(Error::Ambiguous { count: 2, .. })));
+    }
+
+    #[test]
+    fn la_ricerca_guarda_titolo_testo_e_prospettive() {
+        let s = store();
+        let ids = |q: &str| s.search(q).unwrap().into_iter().map(|b| b.id).collect::<Vec<_>>();
+        assert_eq!(ids("pytorch"), ["transformer"]);
+        assert_eq!(ids("ATTENZIONE"), ["transformer"]);
+        assert_eq!(ids("matemat"), ["matematica", "transformer"]);
+        assert!(ids("nessun risultato").is_empty());
+    }
+
+    #[test]
+    fn il_testo_su_piu_righe_diventa_piu_paragrafi() {
+        let doc = text_to_doc("prima\n\nterza");
+        assert_eq!(doc["content"].as_array().unwrap().len(), 3);
+        assert_eq!(doc_to_text(&doc), "prima\n\nterza");
+    }
+
+    #[test]
+    fn data_version_cambia_solo_per_le_modifiche_di_altri() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.db");
+        let app = Store::open(&path).unwrap();
+        let before = app.data_version().unwrap();
+        app.set_title("python", "Da questa connessione").unwrap();
+        assert_eq!(app.data_version().unwrap(), before);
+        let other = Store::open(&path).unwrap();
+        other.set_title("python", "Da un altro programma").unwrap();
+        assert_ne!(app.data_version().unwrap(), before);
     }
 
     #[test]

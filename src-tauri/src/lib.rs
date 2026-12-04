@@ -4,11 +4,12 @@
 //! nell'ordine in cui arrivano dall'interfaccia.
 
 use std::sync::Mutex;
+use std::time::Duration;
 
 use mdnotes_core::{Data, Store, default_db_path};
 use serde::Serialize;
 use serde_json::Value;
-use tauri::{Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 struct AppState {
     store: Mutex<Store>,
@@ -104,6 +105,24 @@ fn reset_demo(state: State<AppState>) -> CmdResult<Data> {
     change(&state, |s| s.reset_demo())
 }
 
+/// Ogni secondo controlla se un altro programma (per esempio lo strumento
+/// `mdnotes` usato da un'AI) ha modificato il database e, in quel caso,
+/// avvisa l'interfaccia con l'evento `data-changed`.
+fn watch_external_changes(app: AppHandle) {
+    std::thread::spawn(move || {
+        let version = || app.state::<AppState>().store.lock().ok().and_then(|s| s.data_version().ok());
+        let mut last = version();
+        loop {
+            std::thread::sleep(Duration::from_secs(1));
+            let current = version();
+            if current.is_some() && current != last {
+                last = current;
+                let _ = app.emit("data-changed", ());
+            }
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -115,6 +134,7 @@ pub fn run() {
             let store = Store::open(&path)?;
             log::info!("database: {}", path.display());
             app.manage(AppState { store: Mutex::new(store), db_path: path.display().to_string() });
+            watch_external_changes(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

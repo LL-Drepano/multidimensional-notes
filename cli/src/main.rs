@@ -1,0 +1,322 @@
+//! `mdnotes`: strumento a riga di comando di Multidimensional Notes.
+//!
+//! Lavora sullo stesso database dell'app desktop e usa la stessa libreria,
+//! quindi applica gli stessi controlli. Se l'app è aperta, mostra subito le
+//! modifiche fatte con questo strumento.
+
+use std::io::Read;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand, ValueEnum};
+use mdnotes_core::{Block, Store, default_db_path, doc_to_text, text_to_doc};
+use serde_json::{Value, json};
+
+/// Legge e modifica le note di Multidimensional Notes.
+///
+/// BLOCCO e ARGOMENTO sono l'identificativo di un blocco oppure il suo titolo
+/// (maiuscole e minuscole sono indifferenti). Dove è richiesto un TESTO, «-»
+/// lo legge dallo standard input; ogni riga diventa un paragrafo.
+#[derive(Parser)]
+#[command(name = "mdnotes", version)]
+struct Cli {
+    /// File del database (predefinito: quello dell'app desktop, o MDNOTES_DB).
+    #[arg(long, global = true)]
+    db: Option<PathBuf>,
+    /// Stampa il risultato in JSON.
+    #[arg(long, global = true)]
+    json: bool,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Mostra il percorso del database.
+    Path,
+    /// Elenca le pagine (blocchi con un titolo); * indica i blocchi fissati.
+    Pages,
+    /// Elenca tutti i blocchi.
+    List,
+    /// Mostra un blocco: testo, prospettive e blocchi che contiene.
+    Show { block: String },
+    /// Cerca un testo nei titoli, nei testi principali e nelle prospettive.
+    Search { text: String },
+    /// Crea una pagina fissata nella barra laterale.
+    NewPage {
+        title: String,
+        /// Non fissare la pagina nella barra laterale.
+        #[arg(long)]
+        unpinned: bool,
+    },
+    /// Crea un blocco in fondo alla pagina di un argomento.
+    NewBlock {
+        /// Argomento in cui creare il blocco.
+        #[arg(long = "in")]
+        topic: String,
+        #[arg(long)]
+        title: Option<String>,
+        /// Testo principale.
+        #[arg(long)]
+        text: Option<String>,
+        /// Testo aggiuntivo per la prospettiva dell'argomento.
+        #[arg(long)]
+        perspective: Option<String>,
+    },
+    /// Sostituisce il testo principale di un blocco.
+    SetText { block: String, text: String },
+    /// Cambia il titolo di un blocco.
+    SetTitle { block: String, title: String },
+    /// Collega un blocco a un argomento (in fondo alla sua pagina).
+    Link {
+        block: String,
+        topic: String,
+        #[arg(long)]
+        perspective: Option<String>,
+    },
+    /// Toglie un blocco dalla pagina di un argomento.
+    Unlink { block: String, topic: String },
+    /// Sostituisce il testo aggiuntivo della prospettiva di un argomento.
+    Perspective { block: String, topic: String, text: String },
+    /// Fissa un blocco nella barra laterale.
+    Pin { block: String },
+    /// Toglie un blocco dalla barra laterale.
+    Unpin { block: String },
+    /// Sposta un blocco di una posizione nella pagina di un argomento.
+    Move { block: String, topic: String, direction: Direction },
+    /// Elimina un blocco da tutte le pagine.
+    Delete {
+        block: String,
+        /// Conferma l'eliminazione.
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Direction {
+    Up,
+    Down,
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    match run(cli) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("errore: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+type AnyResult<T> = Result<T, Box<dyn std::error::Error>>;
+
+fn read_text(arg: &str) -> AnyResult<String> {
+    if arg == "-" {
+        let mut text = String::new();
+        std::io::stdin().read_to_string(&mut text)?;
+        Ok(text.trim_end_matches(['\r', '\n']).to_string())
+    } else {
+        Ok(arg.to_string())
+    }
+}
+
+fn label(block: &Block) -> String {
+    if !block.title.trim().is_empty() {
+        return block.title.trim().to_string();
+    }
+    let text = doc_to_text(&block.content);
+    let text = text.trim();
+    if text.is_empty() {
+        return "(blocco senza testo)".to_string();
+    }
+    let short: String = text.chars().take(50).collect();
+    if short.len() < text.len() { format!("{short}…") } else { short }
+}
+
+/// Collegamento tra un blocco e un argomento, con un errore che usa i titoli.
+fn linked(store: &Store, block: &Block, topic: &Block) -> AnyResult<mdnotes_core::Link> {
+    store
+        .link_between(&block.id, &topic.id)
+        .map_err(|_| format!("«{}» non è collegato a «{}»", label(block), label(topic)).into())
+}
+
+fn summary(block: &Block) -> Value {
+    json!({ "id": block.id, "title": block.title, "label": label(block), "pinned": block.pinned })
+}
+
+struct Out {
+    json: bool,
+}
+
+impl Out {
+    /// Stampa il JSON oppure il testo, secondo l'opzione --json.
+    fn print(&self, value: Value, text: impl FnOnce() -> String) {
+        if self.json {
+            println!("{}", serde_json::to_string_pretty(&value).unwrap_or_default());
+        } else {
+            println!("{}", text());
+        }
+    }
+
+    fn done(&self, message: &str, value: Value) {
+        self.print(json!({ "ok": true, "message": message, "result": value }), || message.to_string());
+    }
+}
+
+fn run(cli: Cli) -> AnyResult<()> {
+    let path = match cli.db {
+        Some(p) => p,
+        None => default_db_path()?,
+    };
+    let out = Out { json: cli.json };
+    if let Command::Path = cli.command {
+        out.print(json!({ "path": path.display().to_string() }), || path.display().to_string());
+        return Ok(());
+    }
+    let mut store = Store::open(&path)?;
+
+    match cli.command {
+        Command::Path => unreachable!(),
+        Command::Pages | Command::List => {
+            let only_pages = matches!(cli.command, Command::Pages);
+            let mut blocks: Vec<Block> = store
+                .load()?
+                .blocks
+                .into_values()
+                .filter(|b| !only_pages || !b.title.trim().is_empty())
+                .collect();
+            blocks.sort_by_key(|b| label(b).to_lowercase());
+            out.print(Value::Array(blocks.iter().map(summary).collect()), || {
+                blocks
+                    .iter()
+                    .map(|b| format!("{} {}  [{}]", if b.pinned { "*" } else { " " }, label(b), b.id))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            });
+        }
+        Command::Show { block } => {
+            let b = store.resolve(&block)?;
+            let data = store.load()?;
+            let title_of = |id: &str| data.blocks.get(id).map(label).unwrap_or_default();
+            let perspectives: Vec<Value> = store
+                .links_of_block(&b.id)?
+                .iter()
+                .map(|l| json!({ "topicId": l.topic_id, "topic": title_of(&l.topic_id), "perspective": l.perspective }))
+                .collect();
+            let children: Vec<Value> = store
+                .links_of_topic(&b.id)?
+                .iter()
+                .map(|l| json!({ "blockId": l.block_id, "block": title_of(&l.block_id), "perspective": l.perspective }))
+                .collect();
+            let text = doc_to_text(&b.content);
+            let value = json!({
+                "id": b.id, "title": b.title, "pinned": b.pinned, "text": text,
+                "perspectives": perspectives, "blocks": children,
+            });
+            out.print(value, || {
+                let mut s = format!("{}  [{}]{}\n", label(&b), b.id, if b.pinned { "  (fissato)" } else { "" });
+                s += "\nTesto principale:\n";
+                for line in text.lines() {
+                    s += &format!("  {line}\n");
+                }
+                s += "\nProspettive (argomenti a cui è collegato):\n";
+                if perspectives.is_empty() {
+                    s += "  nessuna\n";
+                }
+                for p in &perspectives {
+                    s += &format!("  - {} [{}]: {}\n", p["topic"].as_str().unwrap_or(""), p["topicId"].as_str().unwrap_or(""), p["perspective"].as_str().unwrap_or(""));
+                }
+                s += "\nBlocchi in questa pagina:\n";
+                if children.is_empty() {
+                    s += "  nessuno\n";
+                }
+                for (i, c) in children.iter().enumerate() {
+                    s += &format!("  {}. {} [{}]\n", i + 1, c["block"].as_str().unwrap_or(""), c["blockId"].as_str().unwrap_or(""));
+                }
+                s.trim_end().to_string()
+            });
+        }
+        Command::Search { text } => {
+            let hits = store.search(&text)?;
+            out.print(Value::Array(hits.iter().map(summary).collect()), || {
+                if hits.is_empty() {
+                    return format!("Nessun blocco contiene «{text}».");
+                }
+                hits.iter().map(|b| format!("{}  [{}]", label(b), b.id)).collect::<Vec<_>>().join("\n")
+            });
+        }
+        Command::NewPage { title, unpinned } => {
+            let id = store.create_block(&title, None, !unpinned)?;
+            out.done(&format!("Pagina «{title}» creata [{id}]."), json!({ "id": id }));
+        }
+        Command::NewBlock { topic, title, text, perspective } => {
+            let topic = store.resolve(&topic)?;
+            let content = text.as_deref().map(read_text).transpose()?.map(|t| text_to_doc(&t));
+            let id = store.create_block(title.as_deref().unwrap_or(""), content, false)?;
+            let perspective = perspective.as_deref().map(read_text).transpose()?.unwrap_or_default();
+            store.link(&id, &topic.id, &perspective)?;
+            out.done(&format!("Blocco creato [{id}] nella pagina «{}».", label(&topic)), json!({ "id": id }));
+        }
+        Command::SetText { block, text } => {
+            let b = store.resolve(&block)?;
+            store.set_content(&b.id, &text_to_doc(&read_text(&text)?))?;
+            out.done(&format!("Testo di «{}» aggiornato.", label(&b)), json!({ "id": b.id }));
+        }
+        Command::SetTitle { block, title } => {
+            let b = store.resolve(&block)?;
+            store.set_title(&b.id, &title)?;
+            out.done(&format!("Titolo aggiornato: «{title}»."), json!({ "id": b.id }));
+        }
+        Command::Link { block, topic, perspective } => {
+            let b = store.resolve(&block)?;
+            let t = store.resolve(&topic)?;
+            let perspective = perspective.as_deref().map(read_text).transpose()?.unwrap_or_default();
+            match store.link(&b.id, &t.id, &perspective)? {
+                Some(id) => out.done(&format!("«{}» collegato a «{}».", label(&b), label(&t)), json!({ "linkId": id })),
+                None => out.done(&format!("«{}» era già collegato a «{}».", label(&b), label(&t)), Value::Null),
+            }
+        }
+        Command::Unlink { block, topic } => {
+            let b = store.resolve(&block)?;
+            let t = store.resolve(&topic)?;
+            let link = linked(&store, &b, &t)?;
+            store.unlink(&link.id)?;
+            out.done(&format!("«{}» tolto dalla pagina «{}».", label(&b), label(&t)), Value::Null);
+        }
+        Command::Perspective { block, topic, text } => {
+            let b = store.resolve(&block)?;
+            let t = store.resolve(&topic)?;
+            let link = linked(&store, &b, &t)?;
+            store.set_perspective(&link.id, &read_text(&text)?)?;
+            out.done(&format!("Prospettiva «{}» di «{}» aggiornata.", label(&t), label(&b)), Value::Null);
+        }
+        Command::Pin { block } => {
+            let b = store.resolve(&block)?;
+            store.set_pinned(&b.id, true)?;
+            out.done(&format!("«{}» fissato nella barra laterale.", label(&b)), Value::Null);
+        }
+        Command::Unpin { block } => {
+            let b = store.resolve(&block)?;
+            store.set_pinned(&b.id, false)?;
+            out.done(&format!("«{}» tolto dalla barra laterale.", label(&b)), Value::Null);
+        }
+        Command::Move { block, topic, direction } => {
+            let b = store.resolve(&block)?;
+            let t = store.resolve(&topic)?;
+            let link = linked(&store, &b, &t)?;
+            store.move_link(&link.id, if matches!(direction, Direction::Up) { -1 } else { 1 })?;
+            out.done(&format!("«{}» spostato nella pagina «{}».", label(&b), label(&t)), Value::Null);
+        }
+        Command::Delete { block, yes } => {
+            let b = store.resolve(&block)?;
+            if !yes {
+                return Err(format!("per eliminare «{}» da tutte le pagine aggiungi --yes", label(&b)).into());
+            }
+            store.delete_block(&b.id)?;
+            out.done(&format!("«{}» eliminato.", label(&b)), Value::Null);
+        }
+    }
+    Ok(())
+}

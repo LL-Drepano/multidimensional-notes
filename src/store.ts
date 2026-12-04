@@ -78,6 +78,20 @@ export const useStore = create<State>()((set, get) => {
         const saved = readCurrent()
         const currentId = saved && d.blocks[saved] ? saved : (Object.values(d.blocks).find((b) => b.pinned)?.id ?? null)
         set({ blocks: d.blocks, links: d.links, location, currentId, loaded: true })
+        // Modifiche fatte da altri programmi, per esempio dallo strumento mdnotes.
+        backend.onExternalChange(() => {
+          backend
+            .load()
+            .then((fresh) => {
+              const current = get().currentId
+              set({
+                blocks: fresh.blocks,
+                links: fresh.links,
+                currentId: current && fresh.blocks[current] ? current : null,
+              })
+            })
+            .catch(fail)
+        })
       } catch (e) {
         set({ error: String(e), loaded: true })
       }

@@ -1,0 +1,53 @@
+---
+name: multidimensional-notes
+description: Read and change the user's notes in Multidimensional Notes (text blocks shared between topic pages, with one perspective per topic) through the mdnotes command line tool. Use when the user asks to look up, add, link, move or edit notes in Multidimensional Notes (for example «nelle mie note», «in Multidimensional Notes», «con mdnotes»).
+---
+
+# Multidimensional Notes
+
+The user's notes live in the SQLite database of the Multidimensional Notes desktop app. Read and change them only with the command line tool `mdnotes.exe` in the folder of this skill. Never open or edit the database file directly: the tool applies the same checks as the app (for example, no block linked to itself, no duplicate links). When the app is open, it shows the changes made with the tool within about a second.
+
+```bash
+"$HOME/.claude/skills/multidimensional-notes/mdnotes.exe" --help
+```
+
+When the environment variable `CLAUDE_CONFIG_DIR` is set, the skill folder is `$CLAUDE_CONFIG_DIR/skills/multidimensional-notes/` instead. Below, `mdnotes` stands for the full path of the tool.
+
+## Concepts
+
+- **Block**: the only unit of content. It has a main text, the same on every page where it appears, and an optional title.
+- **Page (topic)**: a block with a title. A page contains the blocks linked to it, in order. Pages can be linked to other pages.
+- **Link**: connects a block to a topic. It holds the block's **perspective** for that topic: an additional text that explains the block from that topic's point of view. The main text is never copied: change it once and every page shows the change.
+- **Pinned** blocks appear in the app's sidebar.
+
+## Commands
+
+Every BLOCK or TOPIC argument is a block id or a block title (case is ignored). If two blocks share a title, the tool asks for the id. Where a TEXT is expected, `-` reads it from standard input; every line becomes a paragraph.
+
+| Command | What it does |
+| --- | --- |
+| `mdnotes pages` | List the pages; `*` marks pinned ones. |
+| `mdnotes list` | List all blocks. |
+| `mdnotes show BLOCK` | Main text, perspectives (topics the block is linked to) and blocks in its page. |
+| `mdnotes search TEXT` | Find blocks whose title, main text or perspectives contain TEXT. |
+| `mdnotes new-page TITLE [--unpinned]` | Create a page (pinned unless `--unpinned`). |
+| `mdnotes new-block --in TOPIC [--title T] [--text TEXT] [--perspective P]` | Create a block at the end of TOPIC's page. |
+| `mdnotes set-text BLOCK TEXT` | Replace the main text. |
+| `mdnotes set-title BLOCK TITLE` | Change the title. |
+| `mdnotes link BLOCK TOPIC [--perspective P]` | Link a block to another topic. |
+| `mdnotes perspective BLOCK TOPIC TEXT` | Replace the perspective of BLOCK for TOPIC. |
+| `mdnotes unlink BLOCK TOPIC` | Remove a block from TOPIC's page (the block stays on its other pages). |
+| `mdnotes move BLOCK TOPIC up\|down` | Move a block one place in TOPIC's page. |
+| `mdnotes pin BLOCK` / `mdnotes unpin BLOCK` | Add to or remove from the sidebar. |
+| `mdnotes delete BLOCK --yes` | Delete a block from every page. |
+| `mdnotes path` | Path of the database. |
+
+Add `--json` to any command to get JSON instead of text; use it when you need ids or want to parse the result.
+
+## How to work
+
+- Before changing a block, run `mdnotes show BLOCK` to see its current text and perspectives.
+- Prefer adding a perspective or linking an existing block over creating a new block with the same content: avoiding copies is the purpose of the app.
+- `set-text` replaces the whole main text: rewrite it from the current text, keeping what the user did not ask to change.
+- Delete a block (`delete --yes`) or remove it from a page (`unlink`) only when the user asked for it in the chat.
+- After changing notes, tell the user what you changed, naming the blocks and pages.
