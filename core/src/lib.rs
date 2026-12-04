@@ -12,6 +12,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+pub mod export;
+
 pub type Id = String;
 
 /// Un blocco è l'unica unità di contenuto. Anche le pagine degli argomenti

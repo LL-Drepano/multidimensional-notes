@@ -1,0 +1,338 @@
+//! Esportazione delle note in file leggibili senza l'app: un file Markdown
+//! per ogni pagina e un file JSON con tutti i dati.
+
+use std::collections::{BTreeMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+
+use crate::{Block, Data, Error, Result, doc_to_text};
+
+/// Nome del file JSON con tutti i dati.
+pub const JSON_FILE: &str = "notes.json";
+
+/// Chiave dell'intestazione dei file Markdown creati dall'esportazione. Solo
+/// i file che la contengono vengono sostituiti o cancellati: gli altri file
+/// della cartella non vengono toccati.
+const ID_KEY: &str = "mdnotes-id";
+
+/// Cartella di esportazione predefinita. `MDNOTES_EXPORT` la sostituisce; se
+/// è impostata solo `MDNOTES_DB`, l'esportazione va nella sottocartella
+/// `export` accanto al database, così le prove non toccano i documenti.
+pub fn default_export_dir() -> Result<PathBuf> {
+    if let Some(dir) = std::env::var_os("MDNOTES_EXPORT") {
+        return Ok(PathBuf::from(dir));
+    }
+    if let Some(db) = std::env::var_os("MDNOTES_DB") {
+        let db = PathBuf::from(db);
+        return Ok(db.parent().map(|p| p.join("export")).unwrap_or_else(|| PathBuf::from("export")));
+    }
+    Ok(dirs::document_dir().ok_or(Error::NoDataDir)?.join("Multidimensional Notes"))
+}
+
+/// Testo Markdown di un documento Tiptap.
+pub fn doc_to_markdown(doc: &Value) -> String {
+    let mut out = Vec::new();
+    for node in children(doc) {
+        let block = node_to_markdown(node, "");
+        if !block.is_empty() {
+            out.push(block);
+        }
+    }
+    out.join("\n\n")
+}
+
+fn children(node: &Value) -> impl Iterator<Item = &Value> {
+    node.get("content").and_then(Value::as_array).into_iter().flatten()
+}
+
+fn kind(node: &Value) -> &str {
+    node.get("type").and_then(Value::as_str).unwrap_or("")
+}
+
+fn inline(node: &Value) -> String {
+    children(node).map(inline_node).collect()
+}
+
+fn inline_node(node: &Value) -> String {
+    match kind(node) {
+        "hardBreak" => "  \n".to_string(),
+        "text" => {
+            let mut text = node.get("text").and_then(Value::as_str).unwrap_or("").to_string();
+            let marks: Vec<&str> = node
+                .get("marks")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .map(kind)
+                .collect();
+            if marks.contains(&"code") {
+                return format!("`{text}`");
+            }
+            if marks.contains(&"bold") {
+                text = format!("**{text}**");
+            }
+            if marks.contains(&"italic") {
+                text = format!("*{text}*");
+            }
+            if marks.contains(&"strike") {
+                text = format!("~~{text}~~");
+            }
+            text
+        }
+        _ => inline(node),
+    }
+}
+
+fn node_to_markdown(node: &Value, indent: &str) -> String {
+    match kind(node) {
+        "paragraph" => format!("{indent}{}", inline(node)),
+        "heading" => {
+            let level = node.pointer("/attrs/level").and_then(Value::as_u64).unwrap_or(1).clamp(1, 6) as usize;
+            // I titoli del testo scendono di due livelli: # e ## sono usati da pagina e blocchi.
+            format!("{indent}{} {}", "#".repeat((level + 2).min(6)), inline(node))
+        }
+        "bulletList" | "orderedList" => {
+            let ordered = kind(node) == "orderedList";
+            children(node)
+                .enumerate()
+                .map(|(i, item)| {
+                    let marker = if ordered { format!("{}. ", i + 1) } else { "- ".to_string() };
+                    let inner_indent = format!("{indent}{}", " ".repeat(marker.len()));
+                    let parts: Vec<String> = children(item).map(|c| node_to_markdown(c, &inner_indent)).collect();
+                    let body = parts.join("\n");
+                    format!("{indent}{marker}{}", body.trim_start())
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+        "blockquote" => children(node)
+            .map(|c| node_to_markdown(c, ""))
+            .collect::<Vec<_>>()
+            .join("\n\n")
+            .lines()
+            .map(|l| format!("{indent}> {l}"))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        "codeBlock" => format!("{indent}```\n{}\n{indent}```", doc_to_text(node)),
+        "horizontalRule" => format!("{indent}---"),
+        _ => format!("{indent}{}", inline(node)),
+    }
+}
+
+/// Nome di file adatto a Windows, macOS e Linux.
+fn file_stem(title: &str) -> String {
+    let cleaned: String = title
+        .trim()
+        .chars()
+        .map(|c| if "<>:\"/\\|?*".contains(c) || c.is_control() { '_' } else { c })
+        .collect();
+    let cleaned = cleaned.trim_end_matches(['.', ' ']).to_string();
+    if cleaned.is_empty() { "senza titolo".to_string() } else { cleaned }
+}
+
+/// Nome con cui un blocco compare nei file esportati.
+fn label(block: &Block) -> String {
+    if !block.title.trim().is_empty() {
+        return block.title.trim().to_string();
+    }
+    let text = doc_to_text(&block.content);
+    let first = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
+    if first.is_empty() {
+        return "Blocco senza testo".to_string();
+    }
+    let short: String = first.chars().take(60).collect();
+    if short.len() < first.len() { format!("{short}…") } else { short }
+}
+
+/// Esporta tutti i dati nella cartella indicata. Restituisce il numero di
+/// file Markdown scritti.
+pub fn export(data: &Data, dir: &Path) -> Result<usize> {
+    std::fs::create_dir_all(dir)?;
+
+    // File JSON con tutti i dati, più il testo semplice di ogni blocco.
+    let blocks: Vec<Value> = data
+        .blocks
+        .values()
+        .map(|b| {
+            let mut v = serde_json::to_value(b).unwrap_or(Value::Null);
+            v["text"] = json!(doc_to_text(&b.content));
+            v
+        })
+        .collect();
+    let json = json!({
+        "format": "multidimensional-notes",
+        "version": 1,
+        "blocks": blocks,
+        "links": data.links.values().collect::<Vec<_>>(),
+        "kinds": data.kinds,
+    });
+    write_if_changed(&dir.join(JSON_FILE), &serde_json::to_string_pretty(&json)?)?;
+
+    // Nomi dei file delle pagine: titoli uguali ricevono un numero.
+    let mut pages: Vec<&Block> = data.blocks.values().filter(|b| !b.title.trim().is_empty()).collect();
+    pages.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()).then(a.created_at.cmp(&b.created_at)));
+    let mut names: BTreeMap<&str, String> = BTreeMap::new();
+    let mut used: HashSet<String> = HashSet::new();
+    for page in &pages {
+        let stem = file_stem(&page.title);
+        let mut name = format!("{stem}.md");
+        let mut n = 2;
+        while !used.insert(name.to_lowercase()) {
+            name = format!("{stem} ({n}).md");
+            n += 1;
+        }
+        names.insert(page.id.as_str(), name);
+    }
+    let link_to = |id: &str| -> String {
+        match (data.blocks.get(id), names.get(id)) {
+            (Some(b), Some(name)) => format!("[[{}|{}]]", name.trim_end_matches(".md"), label(b)),
+            (Some(b), None) => label(b),
+            _ => String::new(),
+        }
+    };
+
+    let mut written = HashSet::new();
+    for page in &pages {
+        let mut md = format!("---\n{ID_KEY}: {}\npinned: {}\n---\n\n# {}\n", page.id, page.pinned, page.title.trim());
+        let parents: Vec<String> = links_of_block(data, &page.id).map(|l| link_to(&l.topic_id)).collect();
+        if !parents.is_empty() {
+            md += &format!("\nCollegata a: {}\n", parents.join(", "));
+        }
+        let own = doc_to_markdown(&page.content);
+        if !own.trim().is_empty() {
+            md += &format!("\n{own}\n");
+        }
+        let mut contained: Vec<_> = data.links.values().filter(|l| l.topic_id == page.id).collect();
+        contained.sort_by(|a, b| a.order.cmp(&b.order).then(a.id.cmp(&b.id)));
+        for link in contained {
+            let Some(block) = data.blocks.get(&link.block_id) else { continue };
+            md += &format!("\n## {}\n", label(block));
+            if !link.kind.is_empty() {
+                md += &format!("\n*Tipo: {}*\n", link.kind);
+            }
+            let text = doc_to_markdown(&block.content);
+            if !text.trim().is_empty() {
+                md += &format!("\n{text}\n");
+            }
+            if !link.perspective.trim().is_empty() {
+                let lines: Vec<String> = link.perspective.trim().lines().map(|l| format!("> {l}")).collect();
+                md += &format!("\n> **Prospettiva {}:**\n{}\n", page.title.trim(), lines.join("\n"));
+            }
+            let others: Vec<String> =
+                links_of_block(data, &block.id).filter(|l| l.topic_id != page.id).map(|l| link_to(&l.topic_id)).collect();
+            if !others.is_empty() {
+                md += &format!("\nAnche in: {}\n", others.join(", "));
+            }
+        }
+        let name = &names[page.id.as_str()];
+        write_if_changed(&dir.join(name), &md)?;
+        written.insert(name.to_lowercase());
+    }
+
+    // Cancella i file delle pagine che non esistono più, solo se li aveva creati l'esportazione.
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else { continue };
+        if !name.to_lowercase().ends_with(".md") || written.contains(&name.to_lowercase()) {
+            continue;
+        }
+        let created_by_export = std::fs::read_to_string(&path)
+            .map(|s| s.starts_with("---\n") && s.lines().nth(1).is_some_and(|l| l.starts_with(&format!("{ID_KEY}:"))))
+            .unwrap_or(false);
+        if created_by_export {
+            std::fs::remove_file(&path)?;
+        }
+    }
+    Ok(pages.len())
+}
+
+/// Collegamenti di un blocco verso i suoi argomenti, in ordine di titolo.
+fn links_of_block<'a>(data: &'a Data, block_id: &'a str) -> impl Iterator<Item = &'a crate::Link> {
+    let mut links: Vec<&crate::Link> = data.links.values().filter(|l| l.block_id == block_id).collect();
+    links.sort_by_key(|l| data.blocks.get(&l.topic_id).map(|b| b.title.to_lowercase()).unwrap_or_default());
+    links.into_iter()
+}
+
+/// Scrive il file solo se il contenuto è cambiato, così i programmi che
+/// sincronizzano la cartella non vedono modifiche inutili.
+fn write_if_changed(path: &Path, content: &str) -> Result<()> {
+    if std::fs::read_to_string(path).is_ok_and(|old| old == content) {
+        return Ok(());
+    }
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, content)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Store, text_to_doc};
+
+    #[test]
+    fn esporta_una_pagina_markdown_per_argomento_e_il_json() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open_in_memory().unwrap();
+        let n = export(&s.load().unwrap(), dir.path()).unwrap();
+        assert_eq!(n, 5); // quattro pagine più il blocco Transformer, che ha un titolo
+        let python = std::fs::read_to_string(dir.path().join("Python.md")).unwrap();
+        assert!(python.starts_with("---\nmdnotes-id: python\n"));
+        assert!(python.contains("# Python"));
+        assert!(python.contains("## Transformer"));
+        assert!(python.contains("*Tipo: implementazione*"));
+        assert!(python.contains("Un Transformer è un'architettura"));
+        assert!(python.contains("> **Prospettiva Python:**\n> Implementazione tramite PyTorch e tensori."));
+        assert!(python.contains("Anche in: [[Machine Learning|Machine Learning]], [[Matematica|Matematica]]"));
+        let transformer = std::fs::read_to_string(dir.path().join("Transformer.md")).unwrap();
+        assert!(transformer.contains("Collegata a: [[Machine Learning|Machine Learning]]"));
+        let json: Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join(JSON_FILE)).unwrap()).unwrap();
+        assert_eq!(json["blocks"].as_array().unwrap().len(), 5);
+        assert_eq!(json["links"].as_array().unwrap().len(), 4);
+        assert!(json["blocks"].as_array().unwrap().iter().any(|b| b["text"].as_str().unwrap().contains("Transformer")));
+    }
+
+    #[test]
+    fn cancella_solo_i_file_creati_dall_esportazione() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open_in_memory().unwrap();
+        let id = s.create_block("Da eliminare", None, true).unwrap();
+        std::fs::write(dir.path().join("Mio file.md"), "appunti miei").unwrap();
+        export(&s.load().unwrap(), dir.path()).unwrap();
+        assert!(dir.path().join("Da eliminare.md").exists());
+        s.delete_block(&id).unwrap();
+        export(&s.load().unwrap(), dir.path()).unwrap();
+        assert!(!dir.path().join("Da eliminare.md").exists());
+        assert_eq!(std::fs::read_to_string(dir.path().join("Mio file.md")).unwrap(), "appunti miei");
+    }
+
+    #[test]
+    fn titoli_uguali_o_con_caratteri_vietati_hanno_nomi_validi() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open_in_memory().unwrap();
+        s.create_block("A/B: prova?", None, false).unwrap();
+        s.create_block("python", None, false).unwrap();
+        export(&s.load().unwrap(), dir.path()).unwrap();
+        assert!(dir.path().join("A_B_ prova_.md").exists());
+        assert!(dir.path().join("python (2).md").exists() || dir.path().join("Python (2).md").exists());
+    }
+
+    #[test]
+    fn converte_il_testo_formattato_in_markdown() {
+        let doc = json!({ "type": "doc", "content": [
+            { "type": "heading", "attrs": { "level": 1 }, "content": [{ "type": "text", "text": "Titolo" }] },
+            { "type": "paragraph", "content": [
+                { "type": "text", "text": "grassetto", "marks": [{ "type": "bold" }] },
+                { "type": "text", "text": " e " },
+                { "type": "text", "text": "codice", "marks": [{ "type": "code" }] }
+            ] },
+            { "type": "bulletList", "content": [
+                { "type": "listItem", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "uno" }] }] },
+                { "type": "listItem", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "due" }] }] }
+            ] }
+        ] });
+        assert_eq!(doc_to_markdown(&doc), "### Titolo\n\n**grassetto** e `codice`\n\n- uno\n- due");
+        assert_eq!(doc_to_markdown(&text_to_doc("")), "");
+    }
+}

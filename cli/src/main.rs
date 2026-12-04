@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
+use mdnotes_core::export::{default_export_dir, export};
 use mdnotes_core::{Block, MARK_END, MARK_START, Store, default_db_path, doc_to_text, text_to_doc};
 use serde_json::{Value, json};
 
@@ -97,6 +98,14 @@ enum Command {
     Unpin { block: String },
     /// Sposta un blocco di una posizione nella pagina di un argomento.
     Move { block: String, topic: String, direction: Direction },
+    /// Aggiorna la cartella di esportazione: un file Markdown per pagina e
+    /// notes.json con tutti i dati. I comandi che modificano le note la
+    /// aggiornano già da soli.
+    Export {
+        /// Cartella in cui esportare (predefinita: quella dell'app).
+        #[arg(long)]
+        dir: Option<PathBuf>,
+    },
     /// Elimina un blocco da tutte le pagine.
     Delete {
         block: String,
@@ -179,16 +188,29 @@ impl Out {
 }
 
 fn run(cli: Cli) -> AnyResult<()> {
+    // Con --db l'esportazione va accanto a quel database, come con MDNOTES_DB.
+    let export_dir = match (std::env::var_os("MDNOTES_EXPORT"), &cli.db) {
+        (Some(dir), _) => PathBuf::from(dir),
+        (None, Some(db)) => db.parent().map(|p| p.join("export")).unwrap_or_else(|| PathBuf::from("export")),
+        (None, None) => default_export_dir()?,
+    };
     let path = match cli.db {
         Some(p) => p,
         None => default_db_path()?,
     };
     let out = Out { json: cli.json };
     if let Command::Path = cli.command {
-        out.print(json!({ "path": path.display().to_string() }), || path.display().to_string());
+        out.print(
+            json!({ "path": path.display().to_string(), "export": export_dir.display().to_string() }),
+            || format!("{}\nesportazione: {}", path.display(), export_dir.display()),
+        );
         return Ok(());
     }
     let mut store = Store::open(&path)?;
+    let modifies = !matches!(
+        cli.command,
+        Command::Pages | Command::List | Command::Show { .. } | Command::Search { .. } | Command::Kinds | Command::Export { .. }
+    );
 
     match cli.command {
         Command::Path => unreachable!(),
@@ -374,6 +396,18 @@ fn run(cli: Cli) -> AnyResult<()> {
             store.delete_block(&b.id)?;
             out.done(&format!("«{}» eliminato.", label(&b)), Value::Null);
         }
+        Command::Export { dir } => {
+            let dir = dir.unwrap_or(export_dir.clone());
+            let pages = export(&store.load()?, &dir)?;
+            out.done(
+                &format!("Esportate {pages} pagine in {}.", dir.display()),
+                json!({ "dir": dir.display().to_string(), "pages": pages }),
+            );
+        }
+    }
+    // Dopo una modifica la cartella di esportazione resta aggiornata anche se l'app è chiusa.
+    if modifies && let Err(e) = store.load().map_err(|e| e.to_string()).and_then(|d| export(&d, &export_dir).map_err(|e| e.to_string())) {
+        eprintln!("attenzione: esportazione in {} non riuscita: {e}", export_dir.display());
     }
     Ok(())
 }

@@ -7,6 +7,7 @@ export function Sidebar() {
   const blocks = useStore((s) => s.blocks)
   const currentId = useStore((s) => s.currentId)
   const location = useStore((s) => s.location)
+  const exportLocation = useStore((s) => s.exportLocation)
   const store = useStore.getState()
   const [newTitle, setNewTitle] = useState('')
 
@@ -67,6 +68,11 @@ export function Sidebar() {
       <p className="sidebar__location" title={location}>
         Dati salvati in: {location}
       </p>
+      {exportLocation && (
+        <p className="sidebar__location" title={exportLocation}>
+          Copia in Markdown e JSON in: {exportLocation}
+        </p>
+      )}
     </nav>
   )
 }

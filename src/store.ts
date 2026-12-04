@@ -10,6 +10,8 @@ interface State extends Data {
   error: string | null
   /** Dove sono salvati i dati. */
   location: string
+  /** Cartella di esportazione; vuota se l'esportazione non c'è. */
+  exportLocation: string
   /** Blocco aperto come pagina. */
   currentId: Id | null
   init: () => Promise<void>
@@ -72,14 +74,22 @@ export const useStore = create<State>()((set, get) => {
     loaded: false,
     error: null,
     location: '',
+    exportLocation: '',
     currentId: null,
 
     init: async () => {
       try {
-        const [d, location] = await Promise.all([backend.load(), backend.location()])
+        const [d, location, exportLocation] = await Promise.all([
+          backend.load(),
+          backend.location(),
+          backend.exportLocation(),
+        ])
         const saved = readCurrent()
         const currentId = saved && d.blocks[saved] ? saved : (Object.values(d.blocks).find((b) => b.pinned)?.id ?? null)
-        set({ blocks: d.blocks, links: d.links, kinds: d.kinds, location, currentId, loaded: true })
+        set({ blocks: d.blocks, links: d.links, kinds: d.kinds, location, exportLocation, currentId, loaded: true })
+        backend.onExport((error) => {
+          if (error) set({ error: `esportazione non riuscita: ${error}` })
+        })
         // Modifiche fatte da altri programmi, per esempio dallo strumento mdnotes.
         backend.onExternalChange(() => {
           backend

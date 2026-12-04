@@ -17,6 +17,10 @@ export interface Backend {
   kind: 'desktop' | 'browser'
   /** Dove sono salvati i dati, da mostrare all'utente. */
   location(): Promise<string>
+  /** Cartella in cui l'app esporta le note in Markdown e JSON; vuota se non c'è. */
+  exportLocation(): Promise<string>
+  /** Chiama `callback` dopo ogni esportazione, con il messaggio di errore oppure null. */
+  onExport(callback: (error: string | null) => void): void
   load(): Promise<Data>
   createPage(title: string): Promise<{ data: Data; id: Id }>
   createBlockIn(topicId: Id): Promise<Data>
@@ -38,6 +42,8 @@ export interface Backend {
 const desktopBackend: Backend = {
   kind: 'desktop',
   location: () => invoke('db_path'),
+  exportLocation: () => invoke('export_dir'),
+  onExport: (callback) => void listen<string | null>('export-done', (e) => callback(e.payload)),
   load: () => invoke('load'),
   createPage: (title) => invoke('create_page', { title }),
   createBlockIn: (topicId) => invoke('create_block_in', { topicId }),
@@ -88,6 +94,8 @@ function createBrowserBackend(): Backend {
   return {
     kind: 'browser',
     location: async () => 'localStorage del browser (solo per sviluppo)',
+    exportLocation: async () => '',
+    onExport: () => {},
     load: async () => data,
     createPage: async (title) => {
       const r = ops.createBlock(data, { title, pinned: true })

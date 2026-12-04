@@ -7,6 +7,8 @@ description: Read and change the user's notes in Multidimensional Notes (text bl
 
 The user's notes live in the SQLite database of the Multidimensional Notes desktop app. Read and change them only with the command line tool `mdnotes.exe` in the folder of this skill. Never open or edit the database file directly: the tool applies the same checks as the app (for example, no block linked to itself, no duplicate links). When the app is open, it shows the changes made with the tool within about a second.
 
+The app and the tool also keep an export folder up to date (by default `Documents\Multidimensional Notes`): one Markdown file per page and `notes.json` with all data. You may read those files, but never edit them: they are rewritten after every change, and edits there do not reach the notes.
+
 ```bash
 "$HOME/.claude/skills/multidimensional-notes/mdnotes.exe" --help
 ```
@@ -43,7 +45,8 @@ Every BLOCK or TOPIC argument is a block id or a block title (case is ignored). 
 | `mdnotes move BLOCK TOPIC up\|down` | Move a block one place in TOPIC's page. |
 | `mdnotes pin BLOCK` / `mdnotes unpin BLOCK` | Add to or remove from the sidebar. |
 | `mdnotes delete BLOCK --yes` | Delete a block from every page. |
-| `mdnotes path` | Path of the database. |
+| `mdnotes export [--dir DIR]` | Rewrite the export folder (one Markdown file per page and `notes.json`). Commands that change notes already do it. |
+| `mdnotes path` | Paths of the database and of the export folder. |
 
 Add `--json` to any command to get JSON instead of text; use it when you need ids or want to parse the result.
 
