@@ -29,6 +29,7 @@ export function Sidebar() {
         onClick={() => store.open(b.id)}
       >
         {blockLabel(b)}
+        {b.condition && <span className="sidebar__count"> · dinamica</span>}
       </button>
     </li>
   )

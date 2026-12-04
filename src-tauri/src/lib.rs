@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use mdnotes_core::export::{default_export_dir, export};
-use mdnotes_core::{Data, SearchHit, Store, default_db_path};
+use mdnotes_core::{Condition, Data, SearchHit, Store, default_db_path};
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -128,6 +128,18 @@ fn remove_tag(state: State<AppState>, block_id: String, tag: String) -> CmdResul
     change(&state, |s| s.remove_tag(&block_id, &tag))
 }
 
+/// Come le modifiche di testo, non restituisce i dati: l'interfaccia applica
+/// la condizione da sola, così si può scrivere nelle caselle senza interruzioni.
+#[tauri::command]
+fn set_condition(state: State<AppState>, id: String, condition: Option<Condition>) -> CmdResult<()> {
+    modify(&state, |s| s.set_condition(&id, condition.as_ref()))
+}
+
+#[tauri::command]
+fn dynamic_blocks(state: State<AppState>, page_id: String) -> CmdResult<Vec<String>> {
+    with(&state, |s| s.dynamic_blocks(&page_id))
+}
+
 #[tauri::command]
 fn search(state: State<AppState>, query: String) -> CmdResult<Vec<SearchHit>> {
     with(&state, |s| s.search(&query))
@@ -221,6 +233,8 @@ pub fn run() {
             set_highlight,
             add_tag,
             remove_tag,
+            set_condition,
+            dynamic_blocks,
             search,
             move_link,
             delete_block,

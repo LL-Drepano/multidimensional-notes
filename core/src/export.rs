@@ -207,33 +207,20 @@ pub fn export(data: &Data, dir: &Path) -> Result<usize> {
         }
         let mut contained: Vec<_> = data.links.values().filter(|l| l.topic_id == page.id).collect();
         contained.sort_by(|a, b| a.order.cmp(&b.order).then(a.id.cmp(&b.id)));
+        // Una pagina dinamica mostra prima i blocchi trovati dalla condizione,
+        // tranne quelli collegati a mano, che seguono come nelle altre pagine.
+        if let Some(condition) = &page.condition {
+            md += &format!("\n*Pagina dinamica. Condizione: {}.*\n", condition.describe(|id| link_to(id)));
+            let found = data.dynamic.get(&page.id).into_iter().flatten();
+            for id in found.filter(|id| !contained.iter().any(|l| &l.block_id == *id)) {
+                if let Some(block) = data.blocks.get(id) {
+                    md += &block_section(data, block, None, &link_to);
+                }
+            }
+        }
         for link in contained {
             let Some(block) = data.blocks.get(&link.block_id) else { continue };
-            md += &format!("\n## {}\n", label(block));
-            if !link.kind.is_empty() {
-                md += &format!("\n*Tipo: {}*\n", link.kind);
-            }
-            if !block.tags.is_empty() {
-                let tags: Vec<String> = block.tags.iter().map(|t| format!("#{t}")).collect();
-                md += &format!("\nTag: {}\n", tags.join(" "));
-            }
-            let text = doc_to_markdown(&block.content);
-            if !text.trim().is_empty() {
-                md += &format!("\n{text}\n");
-            }
-            if !link.perspective.trim().is_empty() || !link.highlight.is_empty() {
-                let mut lines: Vec<String> = link.perspective.trim().lines().map(|l| format!("> {l}")).collect();
-                if !link.highlight.is_empty() {
-                    let review = if link.highlight_needs_review(block) { " (da rivedere: non è più nel testo)" } else { "" };
-                    lines.push(format!("> *Passaggio evidenziato:* «{}»{review}", link.highlight.replace('\n', " ")));
-                }
-                md += &format!("\n> **Prospettiva {}:**\n{}\n", page.title.trim(), lines.join("\n"));
-            }
-            let others: Vec<String> =
-                links_of_block(data, &block.id).filter(|l| l.topic_id != page.id).map(|l| link_to(&l.topic_id)).collect();
-            if !others.is_empty() {
-                md += &format!("\nAnche in: {}\n", others.join(", "));
-            }
+            md += &block_section(data, block, Some((link, page)), &link_to);
         }
         let name = &names[page.id.as_str()];
         write_if_changed(&dir.join(name), &md)?;
@@ -255,6 +242,43 @@ pub fn export(data: &Data, dir: &Path) -> Result<usize> {
         }
     }
     Ok(pages.len())
+}
+
+/// Sezione `##` di un blocco nel file di una pagina. `link` è il collegamento
+/// del blocco alla pagina, con la pagina; manca per i blocchi trovati dalla
+/// condizione di una pagina dinamica, che quindi non hanno una prospettiva.
+fn block_section(data: &Data, block: &Block, link: Option<(&crate::Link, &Block)>, link_to: &dyn Fn(&str) -> String) -> String {
+    let mut md = format!("\n## {}\n", label(block));
+    if let Some((link, _)) = link
+        && !link.kind.is_empty()
+    {
+        md += &format!("\n*Tipo: {}*\n", link.kind);
+    }
+    if !block.tags.is_empty() {
+        let tags: Vec<String> = block.tags.iter().map(|t| format!("#{t}")).collect();
+        md += &format!("\nTag: {}\n", tags.join(" "));
+    }
+    let text = doc_to_markdown(&block.content);
+    if !text.trim().is_empty() {
+        md += &format!("\n{text}\n");
+    }
+    if let Some((link, page)) = link
+        && (!link.perspective.trim().is_empty() || !link.highlight.is_empty())
+    {
+        let mut lines: Vec<String> = link.perspective.trim().lines().map(|l| format!("> {l}")).collect();
+        if !link.highlight.is_empty() {
+            let review = if link.highlight_needs_review(block) { " (da rivedere: non è più nel testo)" } else { "" };
+            lines.push(format!("> *Passaggio evidenziato:* «{}»{review}", link.highlight.replace('\n', " ")));
+        }
+        md += &format!("\n> **Prospettiva {}:**\n{}\n", page.title.trim(), lines.join("\n"));
+    }
+    let page_id = link.map(|(_, page)| page.id.as_str());
+    let others: Vec<String> =
+        links_of_block(data, &block.id).filter(|l| Some(l.topic_id.as_str()) != page_id).map(|l| link_to(&l.topic_id)).collect();
+    if !others.is_empty() {
+        md += &format!("\n{}: {}\n", if page_id.is_some() { "Anche in" } else { "In" }, others.join(", "));
+    }
+    md
 }
 
 /// Collegamenti di un blocco verso i suoi argomenti, in ordine di titolo.
@@ -315,6 +339,31 @@ mod tests {
         let python = std::fs::read_to_string(dir.path().join("Python.md")).unwrap();
         assert!(python.contains("pinned: true\ntags: [linguaggio]\n---"));
         assert!(python.contains("\nTag: #da-studiare\n"));
+    }
+
+    #[test]
+    fn una_pagina_dinamica_esporta_la_condizione_e_i_blocchi_trovati() {
+        use crate::{Condition, Mode, Rule, Test};
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open_in_memory().unwrap();
+        s.add_tag("transformer", "da-studiare").unwrap();
+        let page = s.create_block("Da studiare", None, true).unwrap();
+        let rule = Rule { not: false, test: Test::Tag { tag: "da-studiare".into() } };
+        s.set_condition(&page, Some(&Condition { mode: Mode::All, rules: vec![rule] })).unwrap();
+        // Un blocco collegato a mano compare una volta sola, con la sua prospettiva.
+        s.link("python", &page, "Linguaggio da ripassare").unwrap();
+        s.add_tag("python", "da-studiare").unwrap();
+        export(&s.load().unwrap(), dir.path()).unwrap();
+        let md = std::fs::read_to_string(dir.path().join("Da studiare.md")).unwrap();
+        assert!(md.contains("\n*Pagina dinamica. Condizione: ha il tag «da-studiare».*\n"), "{md}");
+        assert!(md.contains("\n## Transformer\n"));
+        assert!(md.contains("Un Transformer è un'architettura"));
+        assert!(md.contains("In: [[Machine Learning|Machine Learning]], [[Matematica|Matematica]]"));
+        assert_eq!(md.matches("\n## Python\n").count(), 1);
+        assert!(md.contains("> **Prospettiva Da studiare:**\n> Linguaggio da ripassare\n"));
+        let json: Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join(JSON_FILE)).unwrap()).unwrap();
+        let exported = json["blocks"].as_array().unwrap().iter().find(|b| b["id"] == page.as_str()).unwrap();
+        assert_eq!(exported["condition"]["rules"][0]["tag"], "da-studiare");
     }
 
     #[test]

@@ -4,7 +4,7 @@
 //! [`Store`], che applica gli stessi controlli per l'app desktop e per gli
 //! strumenti a riga di comando.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -33,6 +33,123 @@ pub struct Block {
     /// Etichette libere del blocco, in ordine alfabetico (vedi [`normalize_tag`]).
     #[serde(default)]
     pub tags: Vec<String>,
+    /// Condizione di una pagina dinamica: la pagina mostra i blocchi che la
+    /// soddisfano. `None` per le pagine normali e per gli altri blocchi.
+    #[serde(default)]
+    pub condition: Option<Condition>,
+}
+
+/// Condizione di una pagina dinamica: un elenco di regole, combinate secondo `mode`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Condition {
+    pub mode: Mode,
+    pub rules: Vec<Rule>,
+}
+
+/// Come si combinano le regole di una condizione.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    /// Il blocco deve soddisfare tutte le regole.
+    #[default]
+    All,
+    /// Basta che il blocco soddisfi almeno una regola.
+    Any,
+}
+
+/// Una regola della condizione, eventualmente negata.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Rule {
+    /// Vero per le regole negate, per esempio «non ha il tag».
+    #[serde(default)]
+    pub not: bool,
+    #[serde(flatten)]
+    pub test: Test,
+}
+
+/// Che cosa controlla una regola.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum Test {
+    /// Il blocco è collegato all'argomento `topic` (vuoto: a un argomento
+    /// qualunque) con il tipo `kind` (vuoto: con un tipo qualunque o senza tipo).
+    Linked {
+        #[serde(default)]
+        topic: Id,
+        #[serde(default)]
+        kind: String,
+    },
+    /// Il blocco ha il tag indicato (confrontato nella forma di [`normalize_tag`]).
+    Tag {
+        #[serde(default)]
+        tag: String,
+    },
+    /// Il titolo, il testo principale o le prospettive del blocco contengono
+    /// tutte le parole indicate, come nella ricerca ([`Store::search`]).
+    Text {
+        #[serde(default)]
+        words: String,
+    },
+}
+
+impl Test {
+    /// Falso per le regole ancora da completare (tag o parole vuoti): queste
+    /// regole non contano nella condizione.
+    pub fn is_complete(&self) -> bool {
+        match self {
+            Test::Linked { .. } => true,
+            Test::Tag { tag } => normalize_tag(tag).is_some(),
+            Test::Text { words } => fts_query(words).is_some(),
+        }
+    }
+}
+
+impl Condition {
+    /// Descrizione in italiano, per esempio «tutte queste regole: è collegato
+    /// a Python; ha il tag «esame»». `topic_name` dà il nome con cui mostrare
+    /// un argomento a partire dal suo identificativo.
+    pub fn describe(&self, topic_name: impl Fn(&str) -> String) -> String {
+        let rules: Vec<String> = self
+            .rules
+            .iter()
+            .filter(|r| r.test.is_complete())
+            .map(|r| {
+                let (yes, no) = match &r.test {
+                    Test::Linked { topic, kind } => {
+                        let topic = if topic.is_empty() { "una pagina qualunque".to_string() } else { topic_name(topic) };
+                        let kind = if kind.trim().is_empty() { String::new() } else { format!(" con tipo «{}»", kind.trim()) };
+                        (format!("è collegato a {topic}{kind}"), format!("non è collegato a {topic}{kind}"))
+                    }
+                    Test::Tag { tag } => {
+                        let tag = normalize_tag(tag).unwrap_or_default();
+                        (format!("ha il tag «{tag}»"), format!("non ha il tag «{tag}»"))
+                    }
+                    Test::Text { words } => {
+                        let words = words.trim();
+                        (format!("contiene le parole «{words}»"), format!("non contiene le parole «{words}»"))
+                    }
+                };
+                if r.not { no } else { yes }
+            })
+            .collect();
+        match (rules.len(), self.mode) {
+            (0, _) => "nessuna regola completa".to_string(),
+            (1, _) => rules[0].clone(),
+            (_, Mode::All) => format!("tutte queste regole: {}", rules.join("; ")),
+            (_, Mode::Any) => format!("almeno una di queste regole: {}", rules.join("; ")),
+        }
+    }
+}
+
+/// Espressione FTS5 che trova i blocchi contenenti tutte le parole del testo,
+/// anche come inizio di parole più lunghe; `None` se il testo non ha parole.
+fn fts_query(text: &str) -> Option<String> {
+    let terms: Vec<String> = text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(|w| format!("\"{w}\"*"))
+        .collect();
+    if terms.is_empty() { None } else { Some(terms.join(" ")) }
 }
 
 /// Forma unica di un tag: senza «#» iniziale e spazi ai lati, in minuscolo,
@@ -78,6 +195,11 @@ pub struct Data {
     pub links: BTreeMap<Id, Link>,
     /// Tipi di collegamento disponibili, nell'ordine in cui mostrarli.
     pub kinds: Vec<String>,
+    /// Per ogni pagina dinamica, i blocchi che soddisfano la sua condizione,
+    /// nell'ordine di [`Store::matching_blocks`]. Serve all'esportazione e non
+    /// viene inviato all'interfaccia, che chiede i blocchi quando le servono.
+    #[serde(skip)]
+    pub dynamic: BTreeMap<Id, Vec<Id>>,
 }
 
 /// Risultato di una ricerca: il blocco e un estratto del testo trovato, con
@@ -207,6 +329,7 @@ CREATE VIRTUAL TABLE search_index USING fts5(
 ";
 
 const LINK_COLUMNS: &str = "id, block_id, topic_id, perspective, ord, kind, highlight";
+const BLOCK_COLUMNS: &str = "id, title, content, pinned, created_at, updated_at, condition";
 
 /// Accesso ai dati salvati in un database SQLite.
 pub struct Store {
@@ -273,6 +396,13 @@ impl Store {
                  PRAGMA user_version = 4;",
             )?;
         }
+        if version < 5 {
+            // Condizione delle pagine dinamiche, in JSON; vuota per gli altri blocchi.
+            self.conn.execute_batch(
+                "ALTER TABLE blocks ADD COLUMN condition TEXT NOT NULL DEFAULT '';
+                 PRAGMA user_version = 5;",
+            )?;
+        }
         // L'indice si costruisce quando lo schema è completo.
         if version < 2 {
             self.rebuild_index()?;
@@ -284,23 +414,25 @@ impl Store {
 
     pub fn load(&self) -> Result<Data> {
         let mut data = Data::default();
-        for block in self.query_blocks("SELECT id, title, content, pinned, created_at, updated_at FROM blocks", [])? {
+        for block in self.query_blocks(&format!("SELECT {BLOCK_COLUMNS} FROM blocks"), [])? {
             data.blocks.insert(block.id.clone(), block);
         }
         for link in self.query_links(&format!("SELECT {LINK_COLUMNS} FROM links"), [])? {
             data.links.insert(link.id.clone(), link);
         }
         data.kinds = self.kinds()?;
+        for block in data.blocks.values() {
+            if let Some(condition) = &block.condition {
+                data.dynamic.insert(block.id.clone(), self.matching_blocks(condition, &block.id)?);
+            }
+        }
         Ok(data)
     }
 
     pub fn block(&self, id: &str) -> Result<Block> {
-        self.query_blocks(
-            "SELECT id, title, content, pinned, created_at, updated_at FROM blocks WHERE id = ?1",
-            [id],
-        )?
-        .pop()
-        .ok_or_else(|| Error::BlockNotFound(id.to_string()))
+        self.query_blocks(&format!("SELECT {BLOCK_COLUMNS} FROM blocks WHERE id = ?1"), [id])?
+            .pop()
+            .ok_or_else(|| Error::BlockNotFound(id.to_string()))
     }
 
     pub fn link_by_id(&self, id: &str) -> Result<Link> {
@@ -334,8 +466,7 @@ impl Store {
             return Ok(block);
         }
         let mut found = self.query_blocks(
-            "SELECT id, title, content, pinned, created_at, updated_at FROM blocks
-             WHERE title <> '' AND lower(title) = lower(?1)",
+            &format!("SELECT {BLOCK_COLUMNS} FROM blocks WHERE title <> '' AND lower(title) = lower(?1)"),
             [reference.trim()],
         )?;
         match found.len() {
@@ -360,22 +491,16 @@ impl Store {
     /// l'inizio di una parola del testo; maiuscole e accenti sono
     /// indifferenti. I risultati più pertinenti vengono prima.
     pub fn search(&self, query: &str) -> Result<Vec<SearchHit>> {
-        let terms: Vec<String> = query
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|w| !w.is_empty())
-            .map(|w| format!("\"{w}\"*"))
-            .collect();
-        if terms.is_empty() {
+        let Some(terms) = fts_query(query) else {
             return Ok(Vec::new());
-        }
+        };
         let sql = format!(
             "SELECT block_id, snippet(search_index, -1, '{MARK_START}', '{MARK_END}', '…', 16)
              FROM search_index WHERE search_index MATCH ?1 ORDER BY rank LIMIT 50"
         );
         let mut stmt = self.conn.prepare(&sql)?;
-        let rows: Vec<(String, String)> = stmt
-            .query_map([terms.join(" ")], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<rusqlite::Result<_>>()?;
+        let rows: Vec<(String, String)> =
+            stmt.query_map([terms], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
         let mut hits = Vec::new();
         for (id, snippet) in rows {
             if let Ok(block) = self.block(&id) {
@@ -403,11 +528,75 @@ impl Store {
     pub fn blocks_with_tag(&self, tag: &str) -> Result<Vec<Block>> {
         let Some(tag) = normalize_tag(tag) else { return Ok(Vec::new()) };
         self.query_blocks(
-            "SELECT b.id, b.title, b.content, b.pinned, b.created_at, b.updated_at
-             FROM blocks b JOIN block_tags t ON t.block_id = b.id
-             WHERE t.tag = ?1 ORDER BY b.title, b.id",
+            &format!(
+                "SELECT {BLOCK_COLUMNS} FROM blocks
+                 WHERE id IN (SELECT block_id FROM block_tags WHERE tag = ?1) ORDER BY title, id"
+            ),
             [tag],
         )
+    }
+
+    /// Blocchi che soddisfano la condizione, tranne il blocco `exclude` (di
+    /// solito la pagina dinamica stessa), in ordine di titolo o, per i
+    /// blocchi senza titolo, di testo. Le regole incomplete non contano; se
+    /// non resta nessuna regola, il risultato è vuoto.
+    pub fn matching_blocks(&self, condition: &Condition, exclude: &str) -> Result<Vec<Id>> {
+        let everything = self.ids("SELECT id FROM blocks WHERE id <> ?1", [exclude])?;
+        let mut result: Option<BTreeSet<Id>> = None;
+        for rule in condition.rules.iter().filter(|r| r.test.is_complete()) {
+            let found = self.rule_matches(&rule.test)?;
+            // Una regola negata trova tutti i blocchi che la regola senza «non» non trova.
+            let found: BTreeSet<Id> = if rule.not {
+                everything.difference(&found).cloned().collect()
+            } else {
+                everything.intersection(&found).cloned().collect()
+            };
+            result = Some(match (result, condition.mode) {
+                (None, _) => found,
+                (Some(r), Mode::All) => r.intersection(&found).cloned().collect(),
+                (Some(r), Mode::Any) => r.union(&found).cloned().collect(),
+            });
+        }
+        let mut blocks = Vec::new();
+        for id in result.unwrap_or_default() {
+            let block = self.block(&id)?;
+            let title = block.title.trim();
+            let key = if title.is_empty() { doc_to_text(&block.content).trim().to_lowercase() } else { title.to_lowercase() };
+            blocks.push((key, id));
+        }
+        blocks.sort();
+        Ok(blocks.into_iter().map(|(_, id)| id).collect())
+    }
+
+    /// Blocchi mostrati dalla pagina dinamica `page_id` (vuoto per una pagina normale).
+    pub fn dynamic_blocks(&self, page_id: &str) -> Result<Vec<Id>> {
+        match self.block(page_id)?.condition {
+            Some(condition) => self.matching_blocks(&condition, page_id),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// Blocchi che soddisfano una regola completa, senza tener conto di `not`.
+    fn rule_matches(&self, test: &Test) -> Result<BTreeSet<Id>> {
+        match test {
+            Test::Linked { topic, kind } => self.ids(
+                "SELECT block_id FROM links WHERE (?1 = '' OR topic_id = ?1) AND (?2 = '' OR kind = ?2)",
+                params![topic, kind.trim()],
+            ),
+            Test::Tag { tag } => {
+                self.ids("SELECT block_id FROM block_tags WHERE tag = ?1", [normalize_tag(tag).unwrap_or_default()])
+            }
+            Test::Text { words } => {
+                self.ids("SELECT block_id FROM search_index WHERE search_index MATCH ?1", [fts_query(words).unwrap_or_default()])
+            }
+        }
+    }
+
+    /// Identificativi restituiti da una query con una sola colonna.
+    fn ids<P: rusqlite::Params>(&self, sql: &str, params: P) -> Result<BTreeSet<Id>> {
+        let mut stmt = self.conn.prepare(sql)?;
+        let ids = stmt.query_map(params, |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        Ok(ids)
     }
 
     /// Numero che cambia quando un altro programma modifica il database.
@@ -426,11 +615,12 @@ impl Store {
                 r.get::<_, bool>(3)?,
                 r.get::<_, i64>(4)?,
                 r.get::<_, i64>(5)?,
+                r.get::<_, String>(6)?,
             ))
         })?;
         let mut blocks = Vec::new();
         for row in rows {
-            let (id, title, content, pinned, created_at, updated_at) = row?;
+            let (id, title, content, pinned, created_at, updated_at, condition) = row?;
             blocks.push(Block {
                 id,
                 title,
@@ -439,6 +629,7 @@ impl Store {
                 created_at,
                 updated_at,
                 tags: Vec::new(),
+                condition: if condition.is_empty() { None } else { Some(serde_json::from_str(&condition)?) },
             });
         }
         let mut stmt = self.conn.prepare("SELECT tag FROM block_tags WHERE block_id = ?1 ORDER BY tag")?;
@@ -513,6 +704,17 @@ impl Store {
 
     pub fn set_pinned(&self, id: &str, pinned: bool) -> Result<()> {
         self.update_block(id, "pinned", &pinned)
+    }
+
+    /// Rende il blocco una pagina dinamica con la condizione indicata;
+    /// `None` lo fa tornare una pagina normale. I blocchi collegati a mano
+    /// alla pagina restano collegati.
+    pub fn set_condition(&self, id: &str, condition: Option<&Condition>) -> Result<()> {
+        let text = match condition {
+            Some(c) => serde_json::to_string(c)?,
+            None => String::new(),
+        };
+        self.update_block(id, "condition", &text)
     }
 
     /// Aggiunge un tag al blocco (nella forma di [`normalize_tag`]) e restituisce il tag salvato.
@@ -939,8 +1141,109 @@ mod tests {
         assert_eq!(found(&s, "prospettiva"), ["b"]);
         assert_eq!(s.kinds().unwrap(), DEFAULT_KINDS);
         let version: i64 = s.conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 4);
+        assert_eq!(version, 5);
         assert_eq!(s.link_by_id("l").unwrap().highlight, "");
+        assert_eq!(s.block("a").unwrap().condition, None);
+    }
+
+    fn linked(topic: &str, kind: &str) -> Rule {
+        Rule { not: false, test: Test::Linked { topic: topic.into(), kind: kind.into() } }
+    }
+
+    fn tag(tag: &str) -> Rule {
+        Rule { not: false, test: Test::Tag { tag: tag.into() } }
+    }
+
+    fn text(words: &str) -> Rule {
+        Rule { not: false, test: Test::Text { words: words.into() } }
+    }
+
+    fn not(rule: Rule) -> Rule {
+        Rule { not: true, ..rule }
+    }
+
+    /// Dati di esempio più due blocchi: «Prodotto scalare» (Python e Matematica,
+    /// tag «esame») e «Liste» (solo Python, tag «da-studiare»).
+    fn store_for_conditions() -> (Store, Id, Id) {
+        let mut s = store();
+        let scalar = s.create_block("Prodotto scalare", None, false).unwrap();
+        let l = s.link(&scalar, "matematica", "").unwrap().unwrap();
+        s.set_link_kind(&l, "fondamento matematico").unwrap();
+        let l = s.link(&scalar, "python", "").unwrap().unwrap();
+        s.set_link_kind(&l, "implementazione").unwrap();
+        s.add_tag(&scalar, "esame").unwrap();
+        let lists = s.create_block("", Some(text_to_doc("Liste e dizionari")), false).unwrap();
+        s.link(&lists, "python", "").unwrap();
+        s.add_tag(&lists, "da-studiare").unwrap();
+        (s, scalar, lists)
+    }
+
+    fn matching(s: &Store, mode: Mode, rules: Vec<Rule>) -> Vec<Id> {
+        s.matching_blocks(&Condition { mode, rules }, "").unwrap()
+    }
+
+    #[test]
+    fn le_condizioni_combinano_collegamenti_tipi_tag_e_parole() {
+        let (s, scalar, lists) = store_for_conditions();
+        let t = "transformer".to_string();
+        // «Sia a Python sia a Matematica»: in ordine di titolo.
+        assert_eq!(matching(&s, Mode::All, vec![linked("python", ""), linked("matematica", "")]), [scalar.clone(), t.clone()]);
+        // Almeno una regola.
+        assert_eq!(matching(&s, Mode::Any, vec![linked("matematica", ""), tag("#Da Studiare")]), [lists.clone(), scalar.clone(), t.clone()]);
+        // Un tipo di collegamento verso una pagina qualunque, o verso una pagina precisa.
+        assert_eq!(matching(&s, Mode::All, vec![linked("", "implementazione")]), [scalar.clone(), t.clone()]);
+        assert_eq!(matching(&s, Mode::All, vec![linked("matematica", "implementazione")]), Vec::<Id>::new());
+        // Regole negate.
+        assert_eq!(matching(&s, Mode::All, vec![linked("python", ""), not(tag("esame"))]), [lists.clone(), t.clone()]);
+        // Parole del testo, anche come inizio di parola e senza accenti.
+        assert_eq!(matching(&s, Mode::All, vec![text("DIZIONAR")]), [lists.clone()]);
+        assert_eq!(matching(&s, Mode::All, vec![text("attività"), linked("python", "")]), Vec::<Id>::new());
+        // Le regole incomplete non contano; senza regole complete non si trova niente.
+        assert_eq!(matching(&s, Mode::All, vec![tag("esame"), tag(" # "), text("  ")]), [scalar]);
+        assert!(matching(&s, Mode::Any, vec![tag(""), text("")]).is_empty());
+        assert!(matching(&s, Mode::All, vec![]).is_empty());
+    }
+
+    #[test]
+    fn una_pagina_dinamica_salva_la_condizione_e_non_trova_se_stessa() {
+        let (mut s, scalar, _) = store_for_conditions();
+        let page = s.create_block("Esame", None, true).unwrap();
+        s.add_tag(&page, "esame").unwrap();
+        assert!(s.dynamic_blocks(&page).unwrap().is_empty());
+        let condition = Condition { mode: Mode::All, rules: vec![tag("esame")] };
+        s.set_condition(&page, Some(&condition)).unwrap();
+        assert_eq!(s.block(&page).unwrap().condition, Some(condition.clone()));
+        assert_eq!(s.dynamic_blocks(&page).unwrap(), [scalar.clone()]);
+        let data = s.load().unwrap();
+        assert_eq!(data.dynamic[&page], [scalar.clone()]);
+        assert_eq!(data.dynamic.len(), 1);
+        // I risultati seguono le modifiche dei dati.
+        s.add_tag("transformer", "esame").unwrap();
+        assert_eq!(s.dynamic_blocks(&page).unwrap(), [scalar, "transformer".to_string()]);
+        // Senza condizione la pagina torna normale.
+        s.set_condition(&page, None).unwrap();
+        assert_eq!(s.block(&page).unwrap().condition, None);
+        assert!(s.load().unwrap().dynamic.is_empty());
+    }
+
+    #[test]
+    fn la_condizione_ha_un_json_stabile_e_una_descrizione() {
+        let condition = Condition {
+            mode: Mode::Any,
+            rules: vec![linked("python", "implementazione"), not(tag("#Da Studiare")), text(""), linked("", "")],
+        };
+        let json = serde_json::to_value(&condition).unwrap();
+        assert_eq!(json["mode"], "any");
+        assert_eq!(json["rules"][0], json!({ "not": false, "type": "linked", "topic": "python", "kind": "implementazione" }));
+        assert_eq!(json["rules"][1], json!({ "not": true, "type": "tag", "tag": "#Da Studiare" }));
+        let back: Condition = serde_json::from_value(json!({ "mode": "all", "rules": [{ "type": "text", "words": "x" }] })).unwrap();
+        assert_eq!(back.rules, [text("x")]);
+        assert_eq!(
+            condition.describe(|id| format!("«{id}»")),
+            "almeno una di queste regole: è collegato a «python» con tipo «implementazione»; \
+             non ha il tag «da-studiare»; è collegato a una pagina qualunque"
+        );
+        assert_eq!(Condition { mode: Mode::All, rules: vec![text("  ")] }.describe(|id| id.to_string()), "nessuna regola completa");
     }
 
     #[test]

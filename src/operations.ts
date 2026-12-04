@@ -1,5 +1,22 @@
 import type { JSONContent } from '@tiptap/react'
-import { docToText, MARK_END, MARK_START, newId, normalizeTag, textToDoc, type Block, type Data, type Id, type Link, type SearchHit } from './model'
+import {
+  docToText,
+  foldText,
+  MARK_END,
+  MARK_START,
+  newId,
+  normalizeTag,
+  ruleIsComplete,
+  searchWords,
+  textToDoc,
+  type Block,
+  type Condition,
+  type Data,
+  type Id,
+  type Link,
+  type Rule,
+  type SearchHit,
+} from './model'
 
 /*
  * Operazioni sui dati. Sono funzioni pure: ricevono i dati e restituiscono
@@ -35,6 +52,7 @@ export function createBlock(
     createdAt: now,
     updatedAt: now,
     tags: [],
+    condition: null,
   }
   return { data: { ...data, blocks: { ...data.blocks, [block.id]: block } }, id: block.id }
 }
@@ -58,6 +76,54 @@ export function setTitle(data: Data, id: Id, title: string): Data {
 
 export function setPinned(data: Data, id: Id, pinned: boolean): Data {
   return patchBlock(data, id, { pinned })
+}
+
+/** Rende il blocco una pagina dinamica; null lo fa tornare una pagina normale. */
+export function setCondition(data: Data, id: Id, condition: Condition | null): Data {
+  return patchBlock(data, id, { condition })
+}
+
+/** Vero se il blocco soddisfa la regola, senza tener conto di `not`. */
+function ruleMatches(data: Data, block: Block, rule: Rule): boolean {
+  switch (rule.type) {
+    case 'linked': {
+      const kind = rule.kind.trim()
+      return Object.values(data.links).some(
+        (l) =>
+          l.blockId === block.id &&
+          data.blocks[l.topicId] &&
+          (!rule.topic || l.topicId === rule.topic) &&
+          (!kind || l.kind === kind),
+      )
+    }
+    case 'tag':
+      return block.tags.includes(normalizeTag(rule.tag))
+    case 'text':
+      return containsWords(searchableText(data, block), searchWords(rule.words))
+  }
+}
+
+/**
+ * Blocchi che soddisfano la condizione, tranne `exclude`, in ordine di titolo
+ * o, per i blocchi senza titolo, di testo. Le regole incomplete non contano;
+ * se non resta nessuna regola, il risultato è vuoto.
+ */
+export function matchingBlocks(data: Data, condition: Condition, exclude: Id): Id[] {
+  const rules = condition.rules.filter(ruleIsComplete)
+  if (!rules.length) return []
+  const test = (b: Block) => rules.map((r) => ruleMatches(data, b, r) !== r.not)
+  const key = (b: Block) => (b.title.trim() || docToText(b.content).trim()).toLowerCase()
+  return Object.values(data.blocks)
+    .filter((b) => b.id !== exclude)
+    .filter((b) => (condition.mode === 'all' ? test(b).every(Boolean) : test(b).some(Boolean)))
+    .sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : a.id < b.id ? -1 : 1))
+    .map((b) => b.id)
+}
+
+/** Blocchi mostrati dalla pagina dinamica (vuoto per una pagina normale). */
+export function dynamicBlocks(data: Data, pageId: Id): Id[] {
+  const condition = data.blocks[pageId]?.condition
+  return condition ? matchingBlocks(data, condition, pageId) : []
 }
 
 /**
@@ -132,22 +198,32 @@ export function setLinkKind(data: Data, linkId: Id, kind: string): Data {
   return { ...data, kinds, links: { ...data.links, [linkId]: { ...l, kind: k } } }
 }
 
+/** Titolo, testo principale e prospettive del blocco: il testo in cui cerca la ricerca. */
+function searchableText(data: Data, block: Block): string {
+  const perspectives = Object.values(data.links)
+    .filter((l) => l.blockId === block.id)
+    .map((l) => l.perspective)
+  return [block.title, docToText(block.content), ...perspectives].join('\n')
+}
+
+/** Vero se ogni parola (già passata da searchWords) è una parola del testo o il suo inizio. */
+function containsWords(text: string, words: string[]): boolean {
+  const folded = foldText(text)
+  const startsWord = (w: string) => new RegExp('(^|[^\\p{L}\\p{N}])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'u')
+  return words.every((w) => startsWord(w).test(folded))
+}
+
 /**
  * Ricerca semplice per la modalità browser: tutte le parole devono comparire
  * (anche come inizio di parola) nel titolo, nel testo o nelle prospettive.
  */
 export function search(data: Data, query: string): SearchHit[] {
-  const fold = (t: string) => t.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
-  const words = fold(query).split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+  const words = searchWords(query)
   if (!words.length) return []
   return Object.values(data.blocks).flatMap((block) => {
-    const perspectives = Object.values(data.links)
-      .filter((l) => l.blockId === block.id)
-      .map((l) => l.perspective)
-    const text = [block.title, docToText(block.content), ...perspectives].join('\n')
-    const folded = fold(text)
-    const startsWord = (w: string) => new RegExp('(^|[^\\p{L}\\p{N}])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'u')
-    if (!words.every((w) => startsWord(w).test(folded))) return []
+    const text = searchableText(data, block)
+    if (!containsWords(text, words)) return []
+    const folded = foldText(text)
     const at = folded.indexOf(words[0])
     const start = Math.max(0, at - 40)
     const raw = text.slice(start, at) + MARK_START + text.slice(at, at + words[0].length) + MARK_END + text.slice(at + words[0].length, at + 80)

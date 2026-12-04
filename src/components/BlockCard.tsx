@@ -10,49 +10,59 @@ import { TagEditor } from './TagEditor'
 const NEW_KIND = '\u0000nuovo'
 
 interface Props {
-  /** Collegamento del blocco alla pagina aperta. */
-  link: Link
-  isFirst: boolean
-  isLast: boolean
+  blockId: Id
+  /**
+   * Collegamento del blocco alla pagina aperta. Manca per i blocchi trovati
+   * dalla condizione di una pagina dinamica: questi blocchi non si spostano
+   * e non si tolgono dalla pagina.
+   */
+  pageLink?: Link
+  isFirst?: boolean
+  isLast?: boolean
+  /** Argomenti di cui mostrare per prima la prospettiva, se il blocco è collegato a uno di loro. */
+  preferredTopics?: Id[]
 }
 
 /**
  * Un blocco dentro una pagina: testo principale condiviso, selettore di
  * prospettiva e testo aggiuntivo della prospettiva scelta.
  */
-export function BlockCard({ link, isFirst, isLast }: Props) {
+export function BlockCard({ blockId, pageLink, isFirst = true, isLast = true, preferredTopics = [] }: Props) {
   const blocks = useStore((s) => s.blocks)
   const links = useStore((s) => s.links)
   const kinds = useStore((s) => s.kinds)
   const store = useStore.getState()
-  const block = blocks[link.blockId]
-  const pageId = link.topicId
+  const block = blocks[blockId]
+  const pageId = pageLink?.topicId
 
-  const blockLinks = useMemo(() => linksOfBlock({ blocks, links, kinds }, link.blockId), [blocks, links, kinds, link.blockId])
-  // La prospettiva scelta è indipendente dalla pagina aperta: all'inizio è quella della pagina.
-  const [selectedTopic, setSelectedTopic] = useState<Id>(pageId)
-  const selected = blockLinks.find((l) => l.topicId === selectedTopic) ?? link
+  const blockLinks = useMemo(() => linksOfBlock({ blocks, links, kinds }, blockId), [blocks, links, kinds, blockId])
+  // La prospettiva scelta è indipendente dalla pagina aperta: all'inizio è
+  // quella della pagina oppure, nelle pagine dinamiche, quella del primo
+  // argomento della condizione a cui il blocco è collegato.
+  const [selectedTopic, setSelectedTopic] = useState<Id | undefined>(
+    () => pageId ?? preferredTopics.find((t) => blockLinks.some((l) => l.topicId === t)),
+  )
+  const selected: Link | undefined = blockLinks.find((l) => l.topicId === selectedTopic) ?? pageLink ?? blockLinks[0]
   const [selection, setSelection] = useState<SelectionInfo>({ text: '', insideHighlights: [] })
-  const topicTitle = (id: Id) => blocks[id]?.title || (blocks[id] ? blockLabel(blocks[id]) : '')
 
   // Tutti i passaggi evidenziati del blocco: quello della prospettiva scelta ha lo sfondo.
   const highlights: HighlightSpec[] = useMemo(
     () =>
       blockLinks
         .filter((l) => l.highlight)
-        .map((l) => ({ text: l.highlight, active: l.id === selected.id, label: blocks[l.topicId]?.title ?? '' })),
-    [blockLinks, selected.id, blocks],
+        .map((l) => ({ text: l.highlight, active: l.id === selected?.id, label: blocks[l.topicId]?.title ?? '' })),
+    [blockLinks, selected?.id, blocks],
   )
-  const needsReview = highlightNeedsReview(selected, block)
+  const needsReview = !!selected && highlightNeedsReview(selected, block)
   const selectionText = selection.text.trim()
 
   const linkable = useMemo(
     () =>
       Object.values(blocks)
-        .filter((b) => b.title.trim() && b.id !== link.blockId)
+        .filter((b) => b.title.trim() && b.id !== blockId)
         .filter((b) => !blockLinks.some((l) => l.topicId === b.id))
         .sort((a, b) => a.title.localeCompare(b.title)),
-    [blocks, blockLinks, link.blockId],
+    [blocks, blockLinks, blockId],
   )
 
   if (!block) return null
@@ -67,18 +77,24 @@ export function BlockCard({ link, isFirst, isLast }: Props) {
           onChange={(e) => store.setTitle(block.id, e.target.value)}
         />
         <div className="block-card__actions">
-          <button type="button" title="Sposta su" disabled={isFirst} onClick={() => store.move(link.id, -1)}>
-            ↑
-          </button>
-          <button type="button" title="Sposta giù" disabled={isLast} onClick={() => store.move(link.id, 1)}>
-            ↓
-          </button>
+          {pageLink && (
+            <>
+              <button type="button" title="Sposta su" disabled={isFirst} onClick={() => store.move(pageLink.id, -1)}>
+                ↑
+              </button>
+              <button type="button" title="Sposta giù" disabled={isLast} onClick={() => store.move(pageLink.id, 1)}>
+                ↓
+              </button>
+            </>
+          )}
           <button type="button" title="Apri il blocco come pagina" onClick={() => store.open(block.id)}>
             Apri
           </button>
-          <button type="button" title="Togli il blocco da questa pagina" onClick={() => store.unlink(link.id)}>
-            Togli
-          </button>
+          {pageLink && (
+            <button type="button" title="Togli il blocco da questa pagina" onClick={() => store.unlink(pageLink.id)}>
+              Togli
+            </button>
+          )}
           <button
             type="button"
             className="danger"
@@ -113,8 +129,8 @@ export function BlockCard({ link, isFirst, isLast }: Props) {
               key={l.id}
               type="button"
               role="tab"
-              aria-selected={l.topicId === selected.topicId}
-              className={l.topicId === selected.topicId ? 'chip chip--active' : 'chip'}
+              aria-selected={l.topicId === selected?.topicId}
+              className={l.topicId === selected?.topicId ? 'chip chip--active' : 'chip'}
               onClick={() => setSelectedTopic(l.topicId)}
             >
               {blocks[l.topicId]?.title || blockLabel(blocks[l.topicId])}
@@ -143,72 +159,89 @@ export function BlockCard({ link, isFirst, isLast }: Props) {
             </select>
           )}
         </div>
-        <label className="perspective__kind">
-          Tipo del collegamento con {blocks[selected.topicId]?.title ?? ''}:{' '}
-          <select
-            value={selected.kind}
-            onChange={(e) => {
-              let kind = e.target.value
-              if (kind === NEW_KIND) {
-                kind = prompt('Nome del nuovo tipo di collegamento:')?.trim() ?? ''
-                if (!kind) return
-              }
-              store.setLinkKind(selected.id, kind)
-            }}
-          >
-            <option value="">nessun tipo</option>
-            {kinds.map((k) => (
-              <option key={k} value={k}>
-                {k}
-              </option>
-            ))}
-            {selected.kind && !kinds.includes(selected.kind) && <option value={selected.kind}>{selected.kind}</option>}
-            <option value={NEW_KIND}>+ Nuovo tipo…</option>
-          </select>
-        </label>
-        <div className={needsReview ? 'perspective__highlight perspective__highlight--review' : 'perspective__highlight'}>
-          {needsReview ? (
-            <span>
-              Da rivedere: il passaggio evidenziato «{selected.highlight}» non è più nel testo principale. Seleziona il
-              passaggio giusto e premi «Evidenzia la selezione», oppure togli l'evidenziazione.
-            </span>
-          ) : selected.highlight ? (
-            <span>
-              Passaggio evidenziato per {topicTitle(selected.topicId)}: «{selected.highlight}»
-            </span>
-          ) : (
-            <span>Nessun passaggio evidenziato per {topicTitle(selected.topicId)}.</span>
-          )}
-          <span className="perspective__highlight-actions">
-            <button
-              type="button"
-              disabled={!selectionText || selectionText.includes('\n')}
-              title={
-                selectionText.includes('\n')
-                  ? 'Seleziona un passaggio dentro un solo paragrafo'
-                  : 'Seleziona un passaggio nel testo principale, poi premi qui'
-              }
-              // Il clic non deve togliere la selezione dall'editor.
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => store.setHighlight(selected.id, selectionText)}
-            >
-              Evidenzia la selezione
-            </button>
-            {selected.highlight && (
-              <button type="button" onClick={() => store.setHighlight(selected.id, '')}>
-                Togli l'evidenziazione
-              </button>
-            )}
-          </span>
-        </div>
-        <textarea
-          className="perspective__text"
-          rows={2}
-          value={selected.perspective}
-          placeholder={`Testo aggiuntivo per la prospettiva ${blocks[selected.topicId]?.title ?? ''}`}
-          onChange={(e) => store.setPerspective(selected.id, e.target.value)}
-        />
+        {selected ? (
+          <PerspectiveDetails link={selected} needsReview={needsReview} selectionText={selectionText} />
+        ) : (
+          <p className="empty">Questo blocco non è collegato a nessuna pagina, quindi non ha prospettive.</p>
+        )}
       </section>
     </article>
+  )
+}
+
+/** Tipo, passaggio evidenziato e testo aggiuntivo della prospettiva scelta. */
+function PerspectiveDetails({ link: selected, needsReview, selectionText }: { link: Link; needsReview: boolean; selectionText: string }) {
+  const blocks = useStore((s) => s.blocks)
+  const kinds = useStore((s) => s.kinds)
+  const store = useStore.getState()
+  const topicTitle = (id: Id) => blocks[id]?.title || (blocks[id] ? blockLabel(blocks[id]) : '')
+  return (
+    <>
+      <label className="perspective__kind">
+        Tipo del collegamento con {blocks[selected.topicId]?.title ?? ''}:{' '}
+        <select
+          value={selected.kind}
+          onChange={(e) => {
+            let kind = e.target.value
+            if (kind === NEW_KIND) {
+              kind = prompt('Nome del nuovo tipo di collegamento:')?.trim() ?? ''
+              if (!kind) return
+            }
+            store.setLinkKind(selected.id, kind)
+          }}
+        >
+          <option value="">nessun tipo</option>
+          {kinds.map((k) => (
+            <option key={k} value={k}>
+              {k}
+            </option>
+          ))}
+          {selected.kind && !kinds.includes(selected.kind) && <option value={selected.kind}>{selected.kind}</option>}
+          <option value={NEW_KIND}>+ Nuovo tipo…</option>
+        </select>
+      </label>
+      <div className={needsReview ? 'perspective__highlight perspective__highlight--review' : 'perspective__highlight'}>
+        {needsReview ? (
+          <span>
+            Da rivedere: il passaggio evidenziato «{selected.highlight}» non è più nel testo principale. Seleziona il
+            passaggio giusto e premi «Evidenzia la selezione», oppure togli l'evidenziazione.
+          </span>
+        ) : selected.highlight ? (
+          <span>
+            Passaggio evidenziato per {topicTitle(selected.topicId)}: «{selected.highlight}»
+          </span>
+        ) : (
+          <span>Nessun passaggio evidenziato per {topicTitle(selected.topicId)}.</span>
+        )}
+        <span className="perspective__highlight-actions">
+          <button
+            type="button"
+            disabled={!selectionText || selectionText.includes('\n')}
+            title={
+              selectionText.includes('\n')
+                ? 'Seleziona un passaggio dentro un solo paragrafo'
+                : 'Seleziona un passaggio nel testo principale, poi premi qui'
+            }
+            // Il clic non deve togliere la selezione dall'editor.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => store.setHighlight(selected.id, selectionText)}
+          >
+            Evidenzia la selezione
+          </button>
+          {selected.highlight && (
+            <button type="button" onClick={() => store.setHighlight(selected.id, '')}>
+              Togli l'evidenziazione
+            </button>
+          )}
+        </span>
+      </div>
+      <textarea
+        className="perspective__text"
+        rows={2}
+        value={selected.perspective}
+        placeholder={`Testo aggiuntivo per la prospettiva ${blocks[selected.topicId]?.title ?? ''}`}
+        onChange={(e) => store.setPerspective(selected.id, e.target.value)}
+      />
+    </>
   )
 }

@@ -23,6 +23,7 @@ When the environment variable `CLAUDE_CONFIG_DIR` is set, the skill folder is `$
 - **Highlight**: a link may highlight one passage of the block's main text, the part most relevant to that topic. It is stored as the exact text of the passage. If the main text no longer contains it (for example after `set-text`), `show` marks it «da rivedere»: choose the new passage with `highlight`, or remove it with `highlight BLOCK TOPIC ""`. When you rewrite a main text with `set-text`, keep highlighted passages unchanged when you can.
 - **Tags**: free labels on a block, stored in a normal form (lowercase, no leading `#`, hyphens instead of spaces: «#Da Studiare» becomes `da-studiare`). Reuse existing tags (`mdnotes tags`) instead of creating near-duplicates.
 - **Link type** (kind): an optional label of a link, such as «implementazione», «fondamento matematico», «esempio» or «parte di». `mdnotes kinds` lists the available types; a new type is added to the list when you first use it. Prefer an existing type when one fits.
+- **Dynamic page**: a page with a **condition**. Instead of (or besides) the blocks linked to it by hand, it shows every block that satisfies the condition, computed again whenever the notes change. A condition is a list of rules, all required (default) or at least one (`--any`): linked to a topic (optionally with a link type), linked to any topic with a link type, has a tag, contains words (as in `search`); each rule can be negated. `show` prints the condition and the blocks found; `pages` marks dynamic pages.
 - **Pinned** blocks appear in the app's sidebar.
 
 ## Commands
@@ -49,6 +50,8 @@ Every BLOCK or TOPIC argument is a block id or a block title (case is ignored). 
 | `mdnotes set-kind BLOCK TOPIC KIND` | Set the type of the link between BLOCK and TOPIC (`""` removes it). |
 | `mdnotes unlink BLOCK TOPIC` | Remove a block from TOPIC's page (the block stays on its other pages). |
 | `mdnotes move BLOCK TOPIC up\|down` | Move a block one place in TOPIC's page. |
+| `mdnotes condition PAGE [--any] [--linked TOPIC[=KIND]]... [--kind KIND]... [--tag TAG]... [--text WORDS]... [--not-linked …] [--not-kind …] [--not-tag …] [--not-text …]` | Make PAGE a dynamic page with these rules, replacing its previous condition. Example: `condition "Da ripassare" --linked Python --linked Matematica --not-tag fatto`. |
+| `mdnotes condition PAGE --clear` | Make PAGE a normal page again (blocks linked by hand stay). |
 | `mdnotes pin BLOCK` / `mdnotes unpin BLOCK` | Add to or remove from the sidebar. |
 | `mdnotes delete BLOCK --yes` | Delete a block from every page. |
 | `mdnotes export [--dir DIR]` | Rewrite the export folder (one Markdown file per page and `notes.json`). Commands that change notes already do it. |
@@ -60,6 +63,7 @@ Add `--json` to any command to get JSON instead of text; use it when you need id
 
 - Before changing a block, run `mdnotes show BLOCK` to see its current text and perspectives.
 - Prefer adding a perspective or linking an existing block over creating a new block with the same content: avoiding copies is the purpose of the app.
+- When the user wants a page that collects blocks by topic, link type, tag or words, use a dynamic page (`condition`) instead of linking the blocks one by one. Do not link blocks to a dynamic page by hand to make them appear there: give them what the condition requires (for example the tag).
 - `set-text` replaces the whole main text: rewrite it from the current text, keeping what the user did not ask to change.
 - Delete a block (`delete --yes`) or remove it from a page (`unlink`) only when the user asked for it in the chat.
 - After changing notes, tell the user what you changed, naming the blocks and pages.

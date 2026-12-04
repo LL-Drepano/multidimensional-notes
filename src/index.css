@@ -484,6 +484,53 @@ button:disabled {
   margin-top: 1rem;
 }
 
+/* Condizione delle pagine dinamiche */
+
+.condition {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.6rem 0.9rem;
+  margin: 1rem 0;
+  background: var(--panel);
+}
+
+.condition__intro {
+  margin: 0 0 0.5rem;
+}
+
+.condition__rules {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.condition__rule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.condition__rule input {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.25rem 0.5rem;
+  background: var(--card);
+  min-width: 10rem;
+}
+
+.condition__incomplete {
+  color: var(--warning);
+  font-size: 0.85rem;
+}
+
+.condition__remove {
+  color: var(--muted);
+}
+
 /* Editor */
 
 .rich-editor .tiptap {

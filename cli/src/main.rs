@@ -10,7 +10,9 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use mdnotes_core::export::{default_export_dir, export};
-use mdnotes_core::{Block, MARK_END, MARK_START, Store, default_db_path, doc_to_text, text_to_doc};
+use mdnotes_core::{
+    Block, Condition, Error, MARK_END, MARK_START, Mode, Rule, Store, Test, default_db_path, doc_to_text, text_to_doc,
+};
 use serde_json::{Value, json};
 
 /// Legge e modifica le note di Multidimensional Notes.
@@ -70,6 +72,43 @@ enum Command {
     /// Assegna un tipo al collegamento tra un blocco e un argomento ("" lo
     /// toglie). Un tipo nuovo viene aggiunto all'elenco.
     SetKind { block: String, topic: String, kind: String },
+    /// Rende PAGE una pagina dinamica, che mostra i blocchi che soddisfano
+    /// tutte le regole indicate (con --any, almeno una). Sostituisce la
+    /// condizione precedente. Ogni opzione si può ripetere.
+    Condition {
+        page: String,
+        /// Basta che il blocco soddisfi almeno una regola.
+        #[arg(long)]
+        any: bool,
+        /// Il blocco è collegato a TOPIC; con TOPIC=KIND, anche con il tipo KIND.
+        #[arg(long, value_name = "TOPIC[=KIND]")]
+        linked: Vec<String>,
+        /// Il blocco è collegato a una pagina qualunque con il tipo KIND.
+        #[arg(long)]
+        kind: Vec<String>,
+        /// Il blocco ha il tag TAG.
+        #[arg(long)]
+        tag: Vec<String>,
+        /// Titolo, testo principale o prospettive del blocco contengono tutte
+        /// le parole di TEXT (come nel comando search).
+        #[arg(long)]
+        text: Vec<String>,
+        /// Come --linked, ma il blocco NON deve soddisfare la regola.
+        #[arg(long, value_name = "TOPIC[=KIND]")]
+        not_linked: Vec<String>,
+        /// Come --kind, ma il blocco NON deve soddisfare la regola.
+        #[arg(long)]
+        not_kind: Vec<String>,
+        /// Come --tag, ma il blocco NON deve soddisfare la regola.
+        #[arg(long)]
+        not_tag: Vec<String>,
+        /// Come --text, ma il blocco NON deve soddisfare la regola.
+        #[arg(long)]
+        not_text: Vec<String>,
+        /// Toglie la condizione: PAGE torna una pagina normale.
+        #[arg(long, conflicts_with_all = ["any", "linked", "kind", "tag", "text", "not_linked", "not_kind", "not_tag", "not_text"])]
+        clear: bool,
+    },
     /// Crea una pagina fissata nella barra laterale.
     NewPage {
         title: String,
@@ -185,7 +224,32 @@ fn linked(store: &Store, block: &Block, topic: &Block) -> AnyResult<mdnotes_core
 }
 
 fn summary(block: &Block) -> Value {
-    json!({ "id": block.id, "title": block.title, "label": label(block), "pinned": block.pinned })
+    json!({
+        "id": block.id, "title": block.title, "label": label(block), "pinned": block.pinned,
+        "dynamic": block.condition.is_some(),
+    })
+}
+
+/// Regola «collegato a» da TOPIC oppure TOPIC=KIND. Un titolo che contiene
+/// «=» si trova comunque, perché si prova prima il testo intero.
+fn linked_rule(store: &Store, spec: &str, not: bool) -> AnyResult<Rule> {
+    let (topic, kind) = match store.resolve(spec) {
+        Ok(b) => (b, String::new()),
+        Err(Error::BlockNotFound(_)) if spec.contains('=') => {
+            let (topic, kind) = spec.rsplit_once('=').unwrap_or((spec, ""));
+            (store.resolve(topic)?, kind.trim().to_string())
+        }
+        Err(e) => return Err(e.into()),
+    };
+    Ok(Rule { not, test: Test::Linked { topic: topic.id, kind } })
+}
+
+/// Descrizione della condizione con i titoli delle pagine.
+fn describe(store: &Store, condition: &Condition) -> String {
+    condition.describe(|id| match store.block(id) {
+        Ok(b) => format!("«{}»", label(&b)),
+        Err(_) => format!("una pagina eliminata [{id}]"),
+    })
 }
 
 struct Out {
@@ -253,7 +317,10 @@ fn run(cli: Cli) -> AnyResult<()> {
             out.print(Value::Array(blocks.iter().map(summary).collect()), || {
                 blocks
                     .iter()
-                    .map(|b| format!("{} {}  [{}]", if b.pinned { "*" } else { " " }, label(b), b.id))
+                    .map(|b| {
+                        let dynamic = if b.condition.is_some() { "  (pagina dinamica)" } else { "" };
+                        format!("{} {}  [{}]{dynamic}", if b.pinned { "*" } else { " " }, label(b), b.id)
+                    })
                     .collect::<Vec<_>>()
                     .join("\n")
             });
@@ -279,14 +346,24 @@ fn run(cli: Cli) -> AnyResult<()> {
                 .map(|l| json!({ "blockId": l.block_id, "block": title_of(&l.block_id), "perspective": l.perspective }))
                 .collect();
             let text = doc_to_text(&b.content);
+            let found: Vec<Value> = store
+                .dynamic_blocks(&b.id)?
+                .iter()
+                .map(|id| json!({ "blockId": id, "block": title_of(id) }))
+                .collect();
+            let condition_text = b.condition.as_ref().map(|c| describe(&store, c));
             let value = json!({
                 "id": b.id, "title": b.title, "pinned": b.pinned, "tags": b.tags, "text": text,
                 "perspectives": perspectives, "blocks": children,
+                "condition": b.condition, "conditionText": condition_text, "found": found,
             });
             out.print(value, || {
                 let mut s = format!("{}  [{}]{}\n", label(&b), b.id, if b.pinned { "  (fissato)" } else { "" });
                 if !b.tags.is_empty() {
                     s += &format!("Tag: {}\n", b.tags.iter().map(|t| format!("#{t}")).collect::<Vec<_>>().join(" "));
+                }
+                if let Some(condition) = &condition_text {
+                    s += &format!("Pagina dinamica. Condizione: {condition}.\n");
                 }
                 s += "\nTesto principale:\n";
                 for line in text.lines() {
@@ -315,7 +392,16 @@ fn run(cli: Cli) -> AnyResult<()> {
                         s += &format!("      evidenziato: «{highlight}»{review}\n");
                     }
                 }
-                s += "\nBlocchi in questa pagina:\n";
+                if b.condition.is_some() {
+                    s += "\nBlocchi trovati dalla condizione:\n";
+                    if found.is_empty() {
+                        s += "  nessuno\n";
+                    }
+                    for (i, f) in found.iter().enumerate() {
+                        s += &format!("  {}. {} [{}]\n", i + 1, f["block"].as_str().unwrap_or(""), f["blockId"].as_str().unwrap_or(""));
+                    }
+                }
+                s += if b.condition.is_some() { "\nBlocchi collegati a mano:\n" } else { "\nBlocchi in questa pagina:\n" };
                 if children.is_empty() {
                     s += "  nessuno\n";
                 }
@@ -405,6 +491,51 @@ fn run(cli: Cli) -> AnyResult<()> {
                 format!("Il collegamento tra «{}» e «{}» è di tipo «{}».", label(&b), label(&t), kind.trim())
             };
             out.done(&message, Value::Null);
+        }
+        Command::Condition { page, any, linked, kind, tag, text, not_linked, not_kind, not_tag, not_text, clear } => {
+            let p = store.resolve(&page)?;
+            if clear {
+                store.set_condition(&p.id, None)?;
+                out.done(&format!("«{}» è tornata una pagina normale.", label(&p)), Value::Null);
+            } else {
+                let mut rules = Vec::new();
+                for (specs, not) in [(&linked, false), (&not_linked, true)] {
+                    for spec in specs {
+                        rules.push(linked_rule(&store, spec, not)?);
+                    }
+                }
+                for (values, not, make) in [
+                    (&kind, false, (|k| Test::Linked { topic: String::new(), kind: k }) as fn(String) -> Test),
+                    (&not_kind, true, |k| Test::Linked { topic: String::new(), kind: k }),
+                    (&tag, false, |t| Test::Tag { tag: t }),
+                    (&not_tag, true, |t| Test::Tag { tag: t }),
+                    (&text, false, |w| Test::Text { words: w }),
+                    (&not_text, true, |w| Test::Text { words: w }),
+                ] {
+                    for v in values {
+                        let test = make(v.trim().to_string());
+                        if !test.is_complete() {
+                            return Err(format!("la regola «{v}» è vuota").into());
+                        }
+                        rules.push(Rule { not, test });
+                    }
+                }
+                if rules.is_empty() {
+                    return Err("indica almeno una regola (--linked, --kind, --tag, --text o le forme --not-…) oppure --clear".into());
+                }
+                let condition = Condition { mode: if any { Mode::Any } else { Mode::All }, rules };
+                store.set_condition(&p.id, Some(&condition))?;
+                let found = store.dynamic_blocks(&p.id)?;
+                out.done(
+                    &format!(
+                        "«{}» è una pagina dinamica. Condizione: {}. Blocchi trovati: {}.",
+                        label(&p),
+                        describe(&store, &condition),
+                        found.len()
+                    ),
+                    json!({ "id": p.id, "found": found }),
+                );
+            }
         }
         Command::NewPage { title, unpinned } => {
             let id = store.create_block(&title, None, !unpinned)?;

@@ -18,6 +18,51 @@ export interface Block {
   updatedAt: number
   /** Etichette libere del blocco, in ordine alfabetico (vedi normalizeTag). */
   tags: string[]
+  /**
+   * Condizione di una pagina dinamica: la pagina mostra i blocchi che la
+   * soddisfano. null per le pagine normali e per gli altri blocchi.
+   */
+  condition: Condition | null
+}
+
+/**
+ * Regola di una condizione; con `not` la regola è negata (per esempio «non
+ * ha il tag»).
+ * - linked: il blocco è collegato all'argomento `topic` (vuoto: a uno
+ *   qualunque) con il tipo `kind` (vuoto: con o senza tipo);
+ * - tag: il blocco ha il tag indicato (confrontato nella forma di normalizeTag);
+ * - text: titolo, testo principale o prospettive contengono tutte le parole,
+ *   come nella ricerca.
+ */
+export type Rule =
+  | { type: 'linked'; topic: Id; kind: string; not: boolean }
+  | { type: 'tag'; tag: string; not: boolean }
+  | { type: 'text'; words: string; not: boolean }
+
+/** Condizione di una pagina dinamica: con 'all' servono tutte le regole, con 'any' ne basta una. */
+export interface Condition {
+  mode: 'all' | 'any'
+  rules: Rule[]
+}
+
+/** Regola con cui comincia una condizione nuova: incompleta, quindi non trova ancora niente. */
+export const EMPTY_RULE: Rule = { type: 'tag', tag: '', not: false }
+
+/** Parole di un testo per la ricerca: senza accenti, in minuscolo. */
+export function searchWords(text: string): string[] {
+  return foldText(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+}
+
+/** Testo senza accenti e in minuscolo, per i confronti della ricerca. */
+export function foldText(text: string): string {
+  return text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
+}
+
+/** Falso per le regole ancora da completare (tag o parole vuoti): non contano nella condizione. */
+export function ruleIsComplete(rule: Rule): boolean {
+  if (rule.type === 'tag') return !!normalizeTag(rule.tag)
+  if (rule.type === 'text') return searchWords(rule.words).length > 0
+  return true
 }
 
 /**
@@ -111,6 +156,7 @@ export function demoData(): Data {
     createdAt: now,
     updatedAt: now,
     tags: [],
+    condition: null,
   })
   const blocks: Block[] = [
     page('python', 'Python'),
@@ -127,6 +173,7 @@ export function demoData(): Data {
       createdAt: now,
       updatedAt: now,
       tags: [],
+      condition: null,
     },
   ]
   const perspectives: [Id, string, string, string][] = [

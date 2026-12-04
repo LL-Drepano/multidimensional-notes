@@ -1,7 +1,7 @@
 import type { JSONContent } from '@tiptap/react'
 import { create } from 'zustand'
 import { backend } from './backend'
-import type { Data, Id } from './model'
+import type { Condition, Data, Id } from './model'
 import * as ops from './operations'
 
 interface State extends Data {
@@ -31,6 +31,8 @@ interface State extends Data {
   setContent: (id: Id, content: JSONContent) => void
   setTitle: (id: Id, title: string) => void
   setPinned: (id: Id, pinned: boolean) => void
+  /** Rende il blocco una pagina dinamica con la condizione indicata; null la fa tornare normale. */
+  setCondition: (id: Id, condition: Condition | null) => void
   link: (blockId: Id, topicId: Id) => void
   unlink: (linkId: Id) => void
   setPerspective: (linkId: Id, text: string) => void
@@ -141,6 +143,9 @@ export const useStore = create<State>()((set, get) => {
     setContent: (id, content) => textEdit((d) => ops.setContent(d, id, content), backend.setContent(id, content)),
     setTitle: (id, title) => textEdit((d) => ops.setTitle(d, id, title), backend.setTitle(id, title)),
     setPinned: (id, pinned) => structural(backend.setPinned(id, pinned)),
+    // Le caselle delle regole si aggiornano a ogni tasto: come per il testo, la modifica si applica subito in locale.
+    setCondition: (id, condition) =>
+      textEdit((d) => ops.setCondition(d, id, condition), backend.setCondition(id, condition)),
     link: (blockId, topicId) => structural(backend.link(blockId, topicId)),
     unlink: (linkId) => structural(backend.unlink(linkId)),
     setPerspective: (linkId, text) =>

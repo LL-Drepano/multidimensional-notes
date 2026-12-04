@@ -2,7 +2,7 @@
 
 App per appunti in cui un blocco di testo compare in più pagine senza essere duplicato. Ogni pagina di argomento mostra il blocco con la sua prospettiva, cioè un testo aggiuntivo specifico per quell'argomento.
 
-Stato: Fase 2 completata, comprese le evidenziazioni: ogni prospettiva può evidenziare un passaggio del testo principale, e l'app avvisa quando lo si modifica. Fase 3: vista «Grafo» di tutti i blocchi e grafo della pagina, disegnati con Cytoscape.js (passo 3.1); tag sui blocchi, elencati nella barra laterale (passo 3.2). L'app desktop (Tauri) salva i dati in un database SQLite; lo strumento a riga di comando `mdnotes` permette anche a un'AI di leggere e modificare le note. I collegamenti hanno un tipo (per esempio «implementazione») e la barra laterale ha una ricerca che usa un indice di testo salvato nel database.
+Stato: Fase 2 completata, comprese le evidenziazioni: ogni prospettiva può evidenziare un passaggio del testo principale, e l'app avvisa quando lo si modifica. Fase 3: vista «Grafo» di tutti i blocchi e grafo della pagina, disegnati con Cytoscape.js (passo 3.1); tag sui blocchi, elencati nella barra laterale (passo 3.2); pagine dinamiche, che mostrano i blocchi che soddisfano una condizione (passo 3.3). L'app desktop (Tauri) salva i dati in un database SQLite; lo strumento a riga di comando `mdnotes` permette anche a un'AI di leggere e modificare le note. I collegamenti hanno un tipo (per esempio «implementazione») e la barra laterale ha una ricerca che usa un indice di testo salvato nel database.
 
 ## Esportazione
 
@@ -60,6 +60,7 @@ npm run dev
 
 - **Blocco**: l'unica unità di contenuto. Anche le pagine degli argomenti sono blocchi, con un titolo. I blocchi fissati compaiono nella barra laterale.
 - **Collegamento**: unisce un blocco a un argomento e contiene la prospettiva del blocco per quell'argomento.
+- **Pagina dinamica**: una pagina con una condizione. Mostra i blocchi che la soddisfano, oltre a quelli collegati a mano. La condizione è un elenco di regole (collegato a una pagina, con un tipo di collegamento, con un tag, con certe parole, oppure il contrario di una di queste), che devono valere tutte o almeno una.
 
 ## Licenza
 

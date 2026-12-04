@@ -1,7 +1,7 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import type { JSONContent } from '@tiptap/react'
-import { DEFAULT_KINDS, demoData, type Data, type Id, type SearchHit } from './model'
+import { DEFAULT_KINDS, demoData, type Condition, type Data, type Id, type SearchHit } from './model'
 import * as ops from './operations'
 
 /**
@@ -34,6 +34,10 @@ export interface Backend {
   setHighlight(linkId: Id, highlight: string): Promise<Data>
   addTag(blockId: Id, tag: string): Promise<Data>
   removeTag(blockId: Id, tag: string): Promise<Data>
+  /** Rende il blocco una pagina dinamica (null: pagina normale). Come le modifiche di testo, non restituisce i dati. */
+  setCondition(id: Id, condition: Condition | null): Promise<void>
+  /** Blocchi che soddisfano la condizione della pagina dinamica, in ordine. */
+  dynamicBlocks(pageId: Id): Promise<Id[]>
   search(query: string): Promise<SearchHit[]>
   move(linkId: Id, direction: -1 | 1): Promise<Data>
   deleteBlock(id: Id): Promise<Data>
@@ -60,6 +64,8 @@ const desktopBackend: Backend = {
   setHighlight: (linkId, highlight) => invoke('set_highlight', { linkId, highlight }),
   addTag: (blockId, tag) => invoke('add_tag', { blockId, tag }),
   removeTag: (blockId, tag) => invoke('remove_tag', { blockId, tag }),
+  setCondition: (id, condition) => invoke('set_condition', { id, condition }),
+  dynamicBlocks: (pageId) => invoke('dynamic_blocks', { pageId }),
   search: (query) => invoke('search', { query }),
   move: (linkId, direction) => invoke('move_link', { linkId, direction }),
   deleteBlock: (id) => invoke('delete_block', { id }),
@@ -79,7 +85,9 @@ function createBrowserBackend(): Backend {
       // I dati salvati prima del passo 2.3 non hanno i tipi di collegamento.
       const saved = JSON.parse(raw) as Data
       const links = Object.fromEntries(Object.entries(saved.links).map(([id, l]) => [id, { ...l, kind: l.kind ?? '', highlight: l.highlight ?? '' }]))
-      const blocks = Object.fromEntries(Object.entries(saved.blocks).map(([id, b]) => [id, { ...b, tags: b.tags ?? [] }]))
+      const blocks = Object.fromEntries(
+        Object.entries(saved.blocks).map(([id, b]) => [id, { ...b, tags: b.tags ?? [], condition: b.condition ?? null }]),
+      )
       return { ...saved, blocks, links, kinds: saved.kinds ?? [...DEFAULT_KINDS] }
     } catch {
       return null
@@ -123,6 +131,8 @@ function createBrowserBackend(): Backend {
     setHighlight: (linkId, highlight) => apply((d) => ops.setHighlight(d, linkId, highlight)),
     addTag: (blockId, tag) => apply((d) => ops.addTag(d, blockId, tag)),
     removeTag: (blockId, tag) => apply((d) => ops.removeTag(d, blockId, tag)),
+    setCondition: async (id, condition) => void save(ops.setCondition(data, id, condition)),
+    dynamicBlocks: async (pageId) => ops.dynamicBlocks(data, pageId),
     search: async (query) => ops.search(data, query),
     move: (linkId, direction) => apply((d) => ops.move(d, linkId, direction)),
     deleteBlock: (id) => apply((d) => ops.deleteBlock(d, id)),
