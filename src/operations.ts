@@ -69,7 +69,7 @@ export function link(data: Data, blockId: Id, topicId: Id, perspective = ''): Da
     return data
   }
   const order = Math.max(-1, ...linksOfTopic(data, topicId).map((l) => l.order)) + 1
-  const l: Link = { id: newId(), blockId, topicId, perspective, order, kind: '' }
+  const l: Link = { id: newId(), blockId, topicId, perspective, order, kind: '', highlight: '' }
   return { ...data, links: { ...data.links, [l.id]: l } }
 }
 
@@ -84,6 +84,21 @@ export function setPerspective(data: Data, linkId: Id, perspective: string): Dat
   const l = data.links[linkId]
   if (!l) return data
   return { ...data, links: { ...data.links, [linkId]: { ...l, perspective } } }
+}
+
+/**
+ * Evidenzia un passaggio del testo principale nella prospettiva del
+ * collegamento. Il passaggio deve comparire nel testo; il testo vuoto toglie
+ * l'evidenziazione.
+ */
+export function setHighlight(data: Data, linkId: Id, highlight: string): Data {
+  const l = data.links[linkId]
+  const block = l && data.blocks[l.blockId]
+  if (!l || !block) return data
+  if (highlight && !docToText(block.content).includes(highlight)) {
+    throw new Error(`il testo principale del blocco non contiene «${highlight}»`)
+  }
+  return { ...data, links: { ...data.links, [linkId]: { ...l, highlight } } }
 }
 
 /** Assegna un tipo al collegamento; un tipo nuovo si aggiunge all'elenco. */

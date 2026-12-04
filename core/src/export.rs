@@ -215,8 +215,12 @@ pub fn export(data: &Data, dir: &Path) -> Result<usize> {
             if !text.trim().is_empty() {
                 md += &format!("\n{text}\n");
             }
-            if !link.perspective.trim().is_empty() {
-                let lines: Vec<String> = link.perspective.trim().lines().map(|l| format!("> {l}")).collect();
+            if !link.perspective.trim().is_empty() || !link.highlight.is_empty() {
+                let mut lines: Vec<String> = link.perspective.trim().lines().map(|l| format!("> {l}")).collect();
+                if !link.highlight.is_empty() {
+                    let review = if link.highlight_needs_review(block) { " (da rivedere: non è più nel testo)" } else { "" };
+                    lines.push(format!("> *Passaggio evidenziato:* «{}»{review}", link.highlight.replace('\n', " ")));
+                }
                 md += &format!("\n> **Prospettiva {}:**\n{}\n", page.title.trim(), lines.join("\n"));
             }
             let others: Vec<String> =
@@ -283,7 +287,9 @@ mod tests {
         assert!(python.contains("## Transformer"));
         assert!(python.contains("*Tipo: implementazione*"));
         assert!(python.contains("Un Transformer è un'architettura"));
-        assert!(python.contains("> **Prospettiva Python:**\n> Implementazione tramite PyTorch e tensori."));
+        assert!(python.contains(
+            "> **Prospettiva Python:**\n> Implementazione tramite PyTorch e tensori.\n> *Passaggio evidenziato:* «implementabile in Python»\n"
+        ));
         assert!(python.contains("Anche in: [[Machine Learning|Machine Learning]], [[Matematica|Matematica]]"));
         let transformer = std::fs::read_to_string(dir.path().join("Transformer.md")).unwrap();
         assert!(transformer.contains("Collegata a: [[Machine Learning|Machine Learning]]"));

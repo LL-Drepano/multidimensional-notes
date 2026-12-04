@@ -114,6 +114,11 @@ fn set_link_kind(state: State<AppState>, link_id: String, kind: String) -> CmdRe
 }
 
 #[tauri::command]
+fn set_highlight(state: State<AppState>, link_id: String, highlight: String) -> CmdResult<Data> {
+    change(&state, |s| s.set_highlight(&link_id, &highlight))
+}
+
+#[tauri::command]
 fn search(state: State<AppState>, query: String) -> CmdResult<Vec<SearchHit>> {
     with(&state, |s| s.search(&query))
 }
@@ -203,6 +208,7 @@ pub fn run() {
             unlink,
             set_perspective,
             set_link_kind,
+            set_highlight,
             search,
             move_link,
             delete_block,

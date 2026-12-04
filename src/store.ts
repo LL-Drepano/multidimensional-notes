@@ -27,6 +27,7 @@ interface State extends Data {
   unlink: (linkId: Id) => void
   setPerspective: (linkId: Id, text: string) => void
   setLinkKind: (linkId: Id, kind: string) => void
+  setHighlight: (linkId: Id, highlight: string) => void
   move: (linkId: Id, direction: -1 | 1) => void
   deleteBlock: (id: Id) => void
   resetDemo: () => void
@@ -131,6 +132,7 @@ export const useStore = create<State>()((set, get) => {
     setPerspective: (linkId, text) =>
       textEdit((d) => ops.setPerspective(d, linkId, text), backend.setPerspective(linkId, text)),
     setLinkKind: (linkId, kind) => structural(backend.setLinkKind(linkId, kind)),
+    setHighlight: (linkId, highlight) => structural(backend.setHighlight(linkId, highlight)),
     move: (linkId, direction) => structural(backend.move(linkId, direction)),
     deleteBlock: (id) => {
       if (get().currentId === id) get().open(Object.values(get().blocks).find((b) => b.pinned && b.id !== id)?.id ?? '')

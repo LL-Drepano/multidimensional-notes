@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
-import { blockLabel, type Id, type Link } from '../model'
+import type { HighlightSpec } from '../highlights'
+import { blockLabel, highlightNeedsReview, type Id, type Link } from '../model'
 import { linksOfBlock } from '../operations'
 import { useStore } from '../store'
-import { RichEditor } from './RichEditor'
+import { RichEditor, type SelectionInfo } from './RichEditor'
 
 /** Valore della voce «+ Nuovo tipo…»: non può coincidere con il nome di un tipo. */
 const NEW_KIND = '\u0000nuovo'
@@ -30,6 +31,19 @@ export function BlockCard({ link, isFirst, isLast }: Props) {
   // La prospettiva scelta è indipendente dalla pagina aperta: all'inizio è quella della pagina.
   const [selectedTopic, setSelectedTopic] = useState<Id>(pageId)
   const selected = blockLinks.find((l) => l.topicId === selectedTopic) ?? link
+  const [selection, setSelection] = useState<SelectionInfo>({ text: '', insideHighlights: [] })
+  const topicTitle = (id: Id) => blocks[id]?.title || (blocks[id] ? blockLabel(blocks[id]) : '')
+
+  // Tutti i passaggi evidenziati del blocco: quello della prospettiva scelta ha lo sfondo.
+  const highlights: HighlightSpec[] = useMemo(
+    () =>
+      blockLinks
+        .filter((l) => l.highlight)
+        .map((l) => ({ text: l.highlight, active: l.id === selected.id, label: blocks[l.topicId]?.title ?? '' })),
+    [blockLinks, selected.id, blocks],
+  )
+  const needsReview = highlightNeedsReview(selected, block)
+  const selectionText = selection.text.trim()
 
   const linkable = useMemo(
     () =>
@@ -77,7 +91,18 @@ export function BlockCard({ link, isFirst, isLast }: Props) {
         </div>
       </header>
 
-      <RichEditor content={block.content} onChange={(c) => store.setContent(block.id, c)} />
+      <RichEditor
+        content={block.content}
+        onChange={(c) => store.setContent(block.id, c)}
+        highlights={highlights}
+        onSelection={setSelection}
+      />
+      {selection.insideHighlights.length > 0 && (
+        <p className="highlight-warning" role="status">
+          Questo passaggio è evidenziato nelle prospettive {selection.insideHighlights.join(', ')}: se lo modifichi,
+          quelle evidenziazioni andranno riviste.
+        </p>
+      )}
 
       <section className="perspective">
         <div className="perspective__tabs" role="tablist" aria-label="Prospettive">
@@ -92,6 +117,7 @@ export function BlockCard({ link, isFirst, isLast }: Props) {
             >
               {blocks[l.topicId]?.title || blockLabel(blocks[l.topicId])}
               {l.kind && <span className="chip__kind"> · {l.kind}</span>}
+              {highlightNeedsReview(l, block) && <span className="chip__review"> · da rivedere</span>}
               {l.topicId === pageId && <span className="chip__here"> · questa pagina</span>}
             </button>
           ))}
@@ -138,6 +164,41 @@ export function BlockCard({ link, isFirst, isLast }: Props) {
             <option value={NEW_KIND}>+ Nuovo tipo…</option>
           </select>
         </label>
+        <div className={needsReview ? 'perspective__highlight perspective__highlight--review' : 'perspective__highlight'}>
+          {needsReview ? (
+            <span>
+              Da rivedere: il passaggio evidenziato «{selected.highlight}» non è più nel testo principale. Seleziona il
+              passaggio giusto e premi «Evidenzia la selezione», oppure togli l'evidenziazione.
+            </span>
+          ) : selected.highlight ? (
+            <span>
+              Passaggio evidenziato per {topicTitle(selected.topicId)}: «{selected.highlight}»
+            </span>
+          ) : (
+            <span>Nessun passaggio evidenziato per {topicTitle(selected.topicId)}.</span>
+          )}
+          <span className="perspective__highlight-actions">
+            <button
+              type="button"
+              disabled={!selectionText || selectionText.includes('\n')}
+              title={
+                selectionText.includes('\n')
+                  ? 'Seleziona un passaggio dentro un solo paragrafo'
+                  : 'Seleziona un passaggio nel testo principale, poi premi qui'
+              }
+              // Il clic non deve togliere la selezione dall'editor.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => store.setHighlight(selected.id, selectionText)}
+            >
+              Evidenzia la selezione
+            </button>
+            {selected.highlight && (
+              <button type="button" onClick={() => store.setHighlight(selected.id, '')}>
+                Togli l'evidenziazione
+              </button>
+            )}
+          </span>
+        </div>
         <textarea
           className="perspective__text"
           rows={2}

@@ -47,6 +47,10 @@ enum Command {
     Search { text: String },
     /// Elenca i tipi di collegamento disponibili.
     Kinds,
+    /// Evidenzia, nella prospettiva di un argomento, un passaggio del testo
+    /// principale del blocco: TEXT deve comparire nel testo ("" toglie
+    /// l'evidenziazione).
+    Highlight { block: String, topic: String, text: String },
     /// Assegna un tipo al collegamento tra un blocco e un argomento ("" lo
     /// toglie). Un tipo nuovo viene aggiunto all'elenco.
     SetKind { block: String, topic: String, kind: String },
@@ -209,7 +213,12 @@ fn run(cli: Cli) -> AnyResult<()> {
     let mut store = Store::open(&path)?;
     let modifies = !matches!(
         cli.command,
-        Command::Pages | Command::List | Command::Show { .. } | Command::Search { .. } | Command::Kinds | Command::Export { .. }
+        Command::Pages
+            | Command::List
+            | Command::Show { .. }
+            | Command::Search { .. }
+            | Command::Kinds
+            | Command::Export { .. }
     );
 
     match cli.command {
@@ -238,7 +247,13 @@ fn run(cli: Cli) -> AnyResult<()> {
             let perspectives: Vec<Value> = store
                 .links_of_block(&b.id)?
                 .iter()
-                .map(|l| json!({ "topicId": l.topic_id, "topic": title_of(&l.topic_id), "kind": l.kind, "perspective": l.perspective }))
+                .map(|l| {
+                    json!({
+                        "topicId": l.topic_id, "topic": title_of(&l.topic_id), "kind": l.kind,
+                        "perspective": l.perspective, "highlight": l.highlight,
+                        "highlightNeedsReview": l.highlight_needs_review(&b),
+                    })
+                })
                 .collect();
             let children: Vec<Value> = store
                 .links_of_topic(&b.id)?
@@ -269,6 +284,15 @@ fn run(cli: Cli) -> AnyResult<()> {
                         p["topicId"].as_str().unwrap_or(""),
                         p["perspective"].as_str().unwrap_or("")
                     );
+                    let highlight = p["highlight"].as_str().unwrap_or("");
+                    if !highlight.is_empty() {
+                        let review = if p["highlightNeedsReview"].as_bool() == Some(true) {
+                            " (da rivedere: non è più nel testo principale)"
+                        } else {
+                            ""
+                        };
+                        s += &format!("      evidenziato: «{highlight}»{review}\n");
+                    }
                 }
                 s += "\nBlocchi in questa pagina:\n";
                 if children.is_empty() {
@@ -300,6 +324,19 @@ fn run(cli: Cli) -> AnyResult<()> {
                     .collect::<Vec<_>>()
                     .join("\n")
             });
+        }
+        Command::Highlight { block, topic, text } => {
+            let b = store.resolve(&block)?;
+            let t = store.resolve(&topic)?;
+            let link = linked(&store, &b, &t)?;
+            let text = read_text(&text)?;
+            store.set_highlight(&link.id, &text)?;
+            let message = if text.is_empty() {
+                format!("Tolta l'evidenziazione della prospettiva «{}» di «{}».", label(&t), label(&b))
+            } else {
+                format!("Nella prospettiva «{}» di «{}» è evidenziato «{text}».", label(&t), label(&b))
+            };
+            out.done(&message, Value::Null);
         }
         Command::Kinds => {
             let kinds = store.kinds()?;

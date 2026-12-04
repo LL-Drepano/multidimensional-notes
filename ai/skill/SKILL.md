@@ -20,6 +20,7 @@ When the environment variable `CLAUDE_CONFIG_DIR` is set, the skill folder is `$
 - **Block**: the only unit of content. It has a main text, the same on every page where it appears, and an optional title.
 - **Page (topic)**: a block with a title. A page contains the blocks linked to it, in order. Pages can be linked to other pages.
 - **Link**: connects a block to a topic. It holds the block's **perspective** for that topic: an additional text that explains the block from that topic's point of view. The main text is never copied: change it once and every page shows the change.
+- **Highlight**: a link may highlight one passage of the block's main text, the part most relevant to that topic. It is stored as the exact text of the passage. If the main text no longer contains it (for example after `set-text`), `show` marks it «da rivedere»: choose the new passage with `highlight`, or remove it with `highlight BLOCK TOPIC ""`. When you rewrite a main text with `set-text`, keep highlighted passages unchanged when you can.
 - **Link type** (kind): an optional label of a link, such as «implementazione», «fondamento matematico», «esempio» or «parte di». `mdnotes kinds` lists the available types; a new type is added to the list when you first use it. Prefer an existing type when one fits.
 - **Pinned** blocks appear in the app's sidebar.
 
@@ -40,6 +41,7 @@ Every BLOCK or TOPIC argument is a block id or a block title (case is ignored). 
 | `mdnotes set-title BLOCK TITLE` | Change the title. |
 | `mdnotes link BLOCK TOPIC [--perspective P] [--kind K]` | Link a block to another topic. |
 | `mdnotes perspective BLOCK TOPIC TEXT` | Replace the perspective of BLOCK for TOPIC. |
+| `mdnotes highlight BLOCK TOPIC TEXT` | Highlight TEXT (a passage of the main text, within one paragraph) in the perspective of TOPIC (`""` removes it). |
 | `mdnotes set-kind BLOCK TOPIC KIND` | Set the type of the link between BLOCK and TOPIC (`""` removes it). |
 | `mdnotes unlink BLOCK TOPIC` | Remove a block from TOPIC's page (the block stays on its other pages). |
 | `mdnotes move BLOCK TOPIC up\|down` | Move a block one place in TOPIC's page. |

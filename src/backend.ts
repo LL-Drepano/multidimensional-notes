@@ -31,6 +31,7 @@ export interface Backend {
   unlink(linkId: Id): Promise<Data>
   setPerspective(linkId: Id, perspective: string): Promise<void>
   setLinkKind(linkId: Id, kind: string): Promise<Data>
+  setHighlight(linkId: Id, highlight: string): Promise<Data>
   search(query: string): Promise<SearchHit[]>
   move(linkId: Id, direction: -1 | 1): Promise<Data>
   deleteBlock(id: Id): Promise<Data>
@@ -54,6 +55,7 @@ const desktopBackend: Backend = {
   unlink: (linkId) => invoke('unlink', { linkId }),
   setPerspective: (linkId, perspective) => invoke('set_perspective', { linkId, perspective }),
   setLinkKind: (linkId, kind) => invoke('set_link_kind', { linkId, kind }),
+  setHighlight: (linkId, highlight) => invoke('set_highlight', { linkId, highlight }),
   search: (query) => invoke('search', { query }),
   move: (linkId, direction) => invoke('move_link', { linkId, direction }),
   deleteBlock: (id) => invoke('delete_block', { id }),
@@ -72,7 +74,7 @@ function createBrowserBackend(): Backend {
       if (!raw) return null
       // I dati salvati prima del passo 2.3 non hanno i tipi di collegamento.
       const saved = JSON.parse(raw) as Data
-      const links = Object.fromEntries(Object.entries(saved.links).map(([id, l]) => [id, { ...l, kind: l.kind ?? '' }]))
+      const links = Object.fromEntries(Object.entries(saved.links).map(([id, l]) => [id, { ...l, kind: l.kind ?? '', highlight: l.highlight ?? '' }]))
       return { ...saved, links, kinds: saved.kinds ?? [...DEFAULT_KINDS] }
     } catch {
       return null
@@ -113,6 +115,7 @@ function createBrowserBackend(): Backend {
     unlink: (linkId) => apply((d) => ops.unlink(d, linkId)),
     setPerspective: async (linkId, text) => void save(ops.setPerspective(data, linkId, text)),
     setLinkKind: (linkId, kind) => apply((d) => ops.setLinkKind(d, linkId, kind)),
+    setHighlight: (linkId, highlight) => apply((d) => ops.setHighlight(d, linkId, highlight)),
     search: async (query) => ops.search(data, query),
     move: (linkId, direction) => apply((d) => ops.move(d, linkId, direction)),
     deleteBlock: (id) => apply((d) => ops.deleteBlock(d, id)),

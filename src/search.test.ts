@@ -29,3 +29,20 @@ describe('tipi di collegamento', () => {
     expect(data.kinds).toHaveLength(5)
   })
 })
+
+describe('evidenziazioni', () => {
+  it('il passaggio deve comparire nel testo e diventa «da rivedere» se cambia', async () => {
+    const { highlightNeedsReview, textToDoc } = await import('./model')
+    let data = demoData()
+    const python = data.links['transformer-python']
+    expect(python.highlight).toBe('implementabile in Python')
+    expect(highlightNeedsReview(python, data.blocks.transformer)).toBe(false)
+    expect(() => ops.setHighlight(data, python.id, 'non c’è')).toThrow()
+    data = ops.setContent(data, 'transformer', textToDoc('Un Transformer si scrive in Python.'))
+    expect(highlightNeedsReview(data.links[python.id], data.blocks.transformer)).toBe(true)
+    data = ops.setHighlight(data, python.id, 'si scrive in Python')
+    expect(highlightNeedsReview(data.links[python.id], data.blocks.transformer)).toBe(false)
+    data = ops.setHighlight(data, python.id, '')
+    expect(data.links[python.id].highlight).toBe('')
+  })
+})

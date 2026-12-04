@@ -8,6 +8,8 @@
   --accent: #2f6fde;
   --accent-soft: #e6eefc;
   --danger: #c2412d;
+  --warning: #a15c00;
+  --highlight: #fbe7a6;
   color-scheme: light;
   font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
   font-size: 15px;
@@ -27,6 +29,8 @@
     --accent: #7aa7f5;
     --accent-soft: #24324a;
     --danger: #f08a78;
+    --warning: #f0b45a;
+    --highlight: #5a4a17;
     color-scheme: dark;
   }
 }
@@ -199,6 +203,54 @@ button:disabled {
   color: var(--text);
   font-weight: 600;
   border-radius: 2px;
+}
+
+.rich-editor .hl {
+  text-decoration: underline dotted var(--accent);
+  text-underline-offset: 3px;
+}
+
+.rich-editor .hl--active {
+  background: var(--highlight);
+  border-radius: 2px;
+}
+
+.highlight-warning {
+  margin: 0.2rem 0 0;
+  font-size: 0.8rem;
+  color: var(--warning);
+}
+
+.perspective__highlight {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin-bottom: 0.4rem;
+}
+
+.perspective__highlight--review {
+  color: var(--warning);
+  border: 1px solid var(--warning);
+  border-radius: 6px;
+  padding: 0.3rem 0.5rem;
+}
+
+.perspective__highlight-actions {
+  display: flex;
+  gap: 0.3rem;
+}
+
+.perspective__highlight-actions button {
+  font-size: 0.8rem;
+}
+
+.chip__review {
+  font-weight: 400;
+  color: var(--warning);
 }
 
 .chip__kind {

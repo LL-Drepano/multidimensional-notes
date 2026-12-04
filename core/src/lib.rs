@@ -46,6 +46,17 @@ pub struct Link {
     pub order: i64,
     /// Tipo del collegamento, per esempio «implementazione»; vuoto se non indicato.
     pub kind: String,
+    /// Passaggio del testo principale evidenziato in questa prospettiva,
+    /// copiato com'era quando è stato scelto; vuoto se non c'è. Se il testo
+    /// principale non lo contiene più, l'evidenziazione è «da rivedere».
+    pub highlight: String,
+}
+
+impl Link {
+    /// Vero se il passaggio evidenziato non si trova più nel testo principale del blocco.
+    pub fn highlight_needs_review(&self, block: &Block) -> bool {
+        !self.highlight.is_empty() && !doc_to_text(&block.content).contains(&self.highlight)
+    }
 }
 
 /// Tutti i dati, nella stessa forma usata dall'interfaccia.
@@ -87,6 +98,8 @@ pub enum Error {
     SelfLink,
     #[error("«{block}» non è collegato a «{topic}»")]
     NotLinked { block: String, topic: String },
+    #[error("il testo principale del blocco non contiene «{0}»")]
+    HighlightNotInText(String),
     #[error("ci sono {count} blocchi con il titolo «{reference}»: usa l'identificativo")]
     Ambiguous { reference: String, count: usize },
     #[error("cartella dei dati dell'utente non trovata")]
@@ -179,7 +192,7 @@ CREATE VIRTUAL TABLE search_index USING fts5(
 );
 ";
 
-const LINK_COLUMNS: &str = "id, block_id, topic_id, perspective, ord, kind";
+const LINK_COLUMNS: &str = "id, block_id, topic_id, perspective, ord, kind, highlight";
 
 /// Accesso ai dati salvati in un database SQLite.
 pub struct Store {
@@ -228,6 +241,15 @@ impl Store {
             }
             tx.execute_batch("PRAGMA user_version = 2;")?;
             tx.commit()?;
+        }
+        if version < 3 {
+            self.conn.execute_batch(
+                "ALTER TABLE links ADD COLUMN highlight TEXT NOT NULL DEFAULT '';
+                 PRAGMA user_version = 3;",
+            )?;
+        }
+        // L'indice si costruisce quando lo schema è completo.
+        if version < 2 {
             self.rebuild_index()?;
         }
         Ok(())
@@ -273,7 +295,7 @@ impl Store {
     /// Collegamenti di un blocco verso gli argomenti, in ordine di titolo dell'argomento.
     pub fn links_of_block(&self, block_id: &str) -> Result<Vec<Link>> {
         self.query_links(
-            "SELECT l.id, l.block_id, l.topic_id, l.perspective, l.ord, l.kind
+            "SELECT l.id, l.block_id, l.topic_id, l.perspective, l.ord, l.kind, l.highlight
              FROM links l JOIN blocks t ON t.id = l.topic_id
              WHERE l.block_id = ?1 ORDER BY t.title, l.id",
             [block_id],
@@ -381,6 +403,7 @@ impl Store {
                 perspective: r.get(3)?,
                 order: r.get(4)?,
                 kind: r.get(5)?,
+                highlight: r.get(6)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -508,6 +531,21 @@ impl Store {
         Ok(())
     }
 
+    /// Evidenzia, nella prospettiva del collegamento, un passaggio del testo
+    /// principale del blocco. Il passaggio deve comparire nel testo; il
+    /// testo vuoto toglie l'evidenziazione.
+    pub fn set_highlight(&self, link_id: &str, highlight: &str) -> Result<()> {
+        let link = self.link_by_id(link_id)?;
+        if !highlight.is_empty() {
+            let block = self.block(&link.block_id)?;
+            if !doc_to_text(&block.content).contains(highlight) {
+                return Err(Error::HighlightNotInText(highlight.to_string()));
+            }
+        }
+        self.conn.execute("UPDATE links SET highlight = ?1 WHERE id = ?2", params![highlight, link_id])?;
+        Ok(())
+    }
+
     /// Aggiunge un tipo in fondo all'elenco, se non c'è già.
     pub fn add_kind(&self, kind: &str) -> Result<()> {
         let kind = kind.trim();
@@ -609,15 +647,21 @@ impl Store {
             params![transformer.to_string(), t],
         )?;
         let perspectives = [
-            ("machine-learning", "Apprendimento di rappresentazioni dai dati.", "esempio"),
-            ("python", "Implementazione tramite PyTorch e tensori.", "implementazione"),
-            ("reti-neurali", "Attenzione, strati feed-forward, connessioni residuali.", "esempio"),
-            ("matematica", "Prodotti scalari, algebra lineare, softmax.", "fondamento matematico"),
+            ("machine-learning", "Apprendimento di rappresentazioni dai dati.", "esempio", "architettura di deep learning"),
+            ("python", "Implementazione tramite PyTorch e tensori.", "implementazione", "implementabile in Python"),
+            ("reti-neurali", "Attenzione, strati feed-forward, connessioni residuali.", "esempio", "basata sull'attenzione"),
+            (
+                "matematica",
+                "Prodotti scalari, algebra lineare, softmax.",
+                "fondamento matematico",
+                "formalizzata tramite operazioni matematiche",
+            ),
         ];
-        for (topic, perspective, kind) in perspectives {
+        for (topic, perspective, kind, highlight) in perspectives {
             tx.execute(
-                "INSERT INTO links (id, block_id, topic_id, perspective, ord, kind) VALUES (?1, 'transformer', ?2, ?3, 0, ?4)",
-                params![format!("transformer-{topic}"), topic, perspective, kind],
+                "INSERT INTO links (id, block_id, topic_id, perspective, ord, kind, highlight)
+                 VALUES (?1, 'transformer', ?2, ?3, 0, ?4, ?5)",
+                params![format!("transformer-{topic}"), topic, perspective, kind, highlight],
             )?;
         }
         tx.commit()?;
@@ -823,7 +867,31 @@ mod tests {
         assert_eq!(found(&s, "prospettiva"), ["b"]);
         assert_eq!(s.kinds().unwrap(), DEFAULT_KINDS);
         let version: i64 = s.conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 2);
+        assert_eq!(version, 3);
+        assert_eq!(s.link_by_id("l").unwrap().highlight, "");
+    }
+
+    #[test]
+    fn le_evidenziazioni_restano_finche_il_passaggio_esiste() {
+        let s = store();
+        let block = s.block("transformer").unwrap();
+        let python = s.link_by_id("transformer-python").unwrap();
+        assert_eq!(python.highlight, "implementabile in Python");
+        assert!(!python.highlight_needs_review(&block));
+        // Una modifica altrove non tocca l'evidenziazione.
+        s.set_content("transformer", &text_to_doc(&format!("{} Aggiunta.", doc_to_text(&block.content)))).unwrap();
+        assert!(!python.highlight_needs_review(&s.block("transformer").unwrap()));
+        // Una modifica dentro il passaggio la rende «da rivedere», senza perdere il vecchio testo.
+        s.set_content("transformer", &text_to_doc("Un Transformer si implementa con PyTorch.")).unwrap();
+        let python = s.link_by_id("transformer-python").unwrap();
+        assert_eq!(python.highlight, "implementabile in Python");
+        assert!(python.highlight_needs_review(&s.block("transformer").unwrap()));
+        // Il nuovo passaggio deve comparire nel testo; il testo vuoto toglie l'evidenziazione.
+        assert!(matches!(s.set_highlight(&python.id, "non c'è"), Err(Error::HighlightNotInText(_))));
+        s.set_highlight(&python.id, "si implementa con PyTorch").unwrap();
+        assert!(!s.link_by_id(&python.id).unwrap().highlight_needs_review(&s.block("transformer").unwrap()));
+        s.set_highlight(&python.id, "").unwrap();
+        assert_eq!(s.link_by_id(&python.id).unwrap().highlight, "");
     }
 
     #[test]

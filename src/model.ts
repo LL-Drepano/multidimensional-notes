@@ -32,6 +32,16 @@ export interface Link {
   order: number
   /** Tipo del collegamento, per esempio «implementazione»; vuoto se non indicato. */
   kind: string
+  /**
+   * Passaggio del testo principale evidenziato in questa prospettiva, copiato
+   * com'era quando è stato scelto; vuoto se non c'è.
+   */
+  highlight: string
+}
+
+/** Vero se il passaggio evidenziato del collegamento non è più nel testo principale del blocco. */
+export function highlightNeedsReview(link: Link, block: Block | undefined): boolean {
+  return !!link.highlight && !!block && !docToText(block.content).includes(link.highlight)
 }
 
 export interface Data {
@@ -107,19 +117,25 @@ export function demoData(): Data {
       updatedAt: now,
     },
   ]
-  const perspectives: [Id, string, string][] = [
-    ['machine-learning', 'Apprendimento di rappresentazioni dai dati.', 'esempio'],
-    ['python', 'Implementazione tramite PyTorch e tensori.', 'implementazione'],
-    ['reti-neurali', 'Attenzione, strati feed-forward, connessioni residuali.', 'esempio'],
-    ['matematica', 'Prodotti scalari, algebra lineare, softmax.', 'fondamento matematico'],
+  const perspectives: [Id, string, string, string][] = [
+    ['machine-learning', 'Apprendimento di rappresentazioni dai dati.', 'esempio', 'architettura di deep learning'],
+    ['python', 'Implementazione tramite PyTorch e tensori.', 'implementazione', 'implementabile in Python'],
+    ['reti-neurali', 'Attenzione, strati feed-forward, connessioni residuali.', 'esempio', "basata sull'attenzione"],
+    [
+      'matematica',
+      'Prodotti scalari, algebra lineare, softmax.',
+      'fondamento matematico',
+      'formalizzata tramite operazioni matematiche',
+    ],
   ]
-  const links: Link[] = perspectives.map(([topicId, perspective, kind]) => ({
+  const links: Link[] = perspectives.map(([topicId, perspective, kind, highlight]) => ({
     id: `transformer-${topicId}`,
     blockId: 'transformer',
     topicId,
     perspective,
     order: 0,
     kind,
+    highlight,
   }))
   return {
     blocks: Object.fromEntries(blocks.map((b) => [b.id, b])),
