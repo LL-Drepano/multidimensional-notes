@@ -17,7 +17,7 @@ use pulldown_cmark::{CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEn
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::{Block, Error, Id, Result, Store, doc_to_text, normalize_tag};
+use crate::{Block, Error, Id, Result, Store, doc_to_text, files, normalize_tag};
 
 /// Esito di un'importazione.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -35,6 +35,10 @@ pub struct ImportReport {
     /// precedente della stessa cartella.
     pub blocks_existing: usize,
     pub links_created: usize,
+    /// Immagini copiate nella cartella dei file.
+    pub images_copied: usize,
+    /// Immagini citate nei file ma non trovate, rimaste come testo.
+    pub images_missing: usize,
     /// Pagine citate nei riferimenti ma non trovate, senza ripetizioni.
     pub unresolved: Vec<String>,
     /// File non importati, con il motivo.
@@ -61,6 +65,12 @@ impl ImportReport {
             count(self.blocks_created, "blocco nuovo", "blocchi nuovi"),
             count(self.links_created, "collegamento nuovo", "collegamenti nuovi"),
         );
+        if self.images_copied > 0 {
+            s += &format!(" {} nella cartella dei file.", count(self.images_copied, "immagine copiata", "immagini copiate"));
+        }
+        if self.images_missing > 0 {
+            s += &format!(" {} non trovate, rimaste come testo.", count(self.images_missing, "immagine", "immagini"));
+        }
         if self.pages_existing > 0 {
             s += &format!(
                 " {} già con lo stesso titolo di un file: l'importazione {} invece di crearne {}.",
@@ -91,6 +101,11 @@ impl ImportReport {
 /// Nome del segno provvisorio che, nel testo convertito, ricorda la pagina
 /// citata da un riferimento. Viene tolto prima di salvare il testo.
 const REFERENCE_MARK: &str = "mdnotesReference";
+
+/// Inizio provvisorio dell'indirizzo di un'immagine locale: segue il percorso
+/// del file rispetto alla cartella importata. L'importazione copia il file
+/// nella cartella dei file e sostituisce l'indirizzo con `files/<nome>`.
+const IMPORT_IMAGE: &str = "import:";
 
 /// Tipo dei collegamenti fra una sottopagina e la sua pagina madre (è uno dei tipi iniziali).
 const PART_OF: &str = "parte di";
@@ -175,8 +190,9 @@ struct Builder<'a> {
     stack: Vec<Frame>,
     /// Segni attivi (grassetto, corsivo…); `None` per i segni che l'editor non ha.
     marks: Vec<Option<Value>>,
-    /// Testo alternativo dell'immagine in corso.
+    /// Testo alternativo e indirizzo dell'immagine in corso.
     image: Option<String>,
+    image_dest: String,
     /// Vero dentro la riga di intestazione di una tabella.
     table_head: bool,
     /// Numero di tag `<u>` aperti: il testo è sottolineato se è maggiore di zero.
@@ -191,6 +207,7 @@ impl<'a> Builder<'a> {
             stack: vec![Frame { node: json!({ "type": "doc" }), kind: FrameKind::Block, children: Vec::new(), text: String::new() }],
             marks: Vec::new(),
             image: None,
+            image_dest: String::new(),
             table_head: false,
             underline: 0,
             dir,
@@ -438,7 +455,10 @@ impl<'a> Builder<'a> {
                 let mark = self.link_mark(link_type, &dest_url);
                 self.marks.push(mark)
             }
-            Tag::Image { .. } => self.image = Some(String::new()),
+            Tag::Image { dest_url, .. } => {
+                self.image = Some(String::new());
+                self.image_dest = dest_url.trim().to_string();
+            }
             // Note a piè di pagina, elenchi di definizioni e metadati: le opzioni del parser non li attivano.
             _ => {}
         }
@@ -463,10 +483,20 @@ impl<'a> Builder<'a> {
             TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough | TagEnd::Superscript | TagEnd::Subscript | TagEnd::Link => {
                 self.marks.pop();
             }
+            // Immagine (passo 4.8): un nodo dell'editor; un file locale si copia più tardi (vedi `resolve_images`).
             TagEnd::Image => {
                 if let Some(alt) = self.image.take() {
-                    let alt = alt.trim();
-                    self.text(&if alt.is_empty() { "[immagine]".to_string() } else { format!("[immagine: {alt}]") });
+                    let dest = std::mem::take(&mut self.image_dest);
+                    let src = if dest.contains("://") || dest.starts_with("data:") {
+                        dest
+                    } else {
+                        let path = self.dir.join(percent_decode(dest.split(['#', '?']).next().unwrap_or("")));
+                        format!("{IMPORT_IMAGE}{}", path.to_string_lossy().replace('\\', "/"))
+                    };
+                    let source = image_text(alt.trim());
+                    if !self.capture(&source) {
+                        self.inline(json!({ "type": "image", "attrs": { "src": src, "alt": alt.trim() } }));
+                    }
                 }
             }
             _ => {}
@@ -531,14 +561,16 @@ fn finish_frame(frame: Frame) -> Vec<Value> {
             }
             vec![json!({ "type": "callout", "attrs": { "icon": icon, "color": "gray" }, "content": children })]
         }
-        FrameKind::Inline if children.iter().any(|c| c["type"] == "blockMath") => {
+        FrameKind::Inline if children.iter().any(is_block_in_line) => {
             if node["type"] == "paragraph" {
                 return split_block_math(children);
             }
-            // In un titolo la formula resta nella riga.
+            // In un titolo la formula resta nella riga e l'immagine diventa testo.
             for child in &mut children {
                 if child["type"] == "blockMath" {
                     child["type"] = json!("inlineMath");
+                } else if child["type"] == "image" {
+                    *child = json!({ "type": "text", "text": image_text(child["attrs"]["alt"].as_str().unwrap_or("")) });
                 }
             }
             node["content"] = Value::Array(children);
@@ -731,8 +763,19 @@ fn take_refs(nodes: &mut [Value], refs: &mut Vec<Target>) {
     }
 }
 
-/// Divide un paragrafo che contiene formule su una riga propria: ogni
-/// formula diventa un nodo a sé, il testo intorno resta in paragrafi.
+/// Nodi che il Markdown mette dentro un paragrafo ma che nell'editor stanno
+/// su una riga propria: le formule fra `$$` e le immagini.
+fn is_block_in_line(node: &Value) -> bool {
+    node["type"] == "blockMath" || node["type"] == "image"
+}
+
+/// Testo che sostituisce un'immagine dove l'immagine non può stare o non si trova.
+fn image_text(alt: &str) -> String {
+    if alt.is_empty() { "[immagine]".to_string() } else { format!("[immagine: {alt}]") }
+}
+
+/// Divide un paragrafo che contiene formule su una riga propria o immagini:
+/// ognuna diventa un nodo a sé, il testo intorno resta in paragrafi.
 fn split_block_math(children: Vec<Value>) -> Vec<Value> {
     let mut out = Vec::new();
     let mut line = Vec::new();
@@ -748,7 +791,7 @@ fn split_block_math(children: Vec<Value>) -> Vec<Value> {
         }
     };
     for child in children {
-        if child["type"] == "blockMath" {
+        if is_block_in_line(&child) {
             flush(&mut line, &mut out);
             out.push(child);
         } else {
@@ -773,6 +816,34 @@ fn clean_latex(latex: &str) -> String {
         }
     }
     latex.to_string()
+}
+
+/// Copia nella cartella dei file le immagini locali dei nodi (indirizzo
+/// `import:<percorso>`) e scrive nel nodo il riferimento `files/<nome>`.
+/// Un'immagine che non si trova diventa un paragrafo con il testo alternativo.
+fn resolve_images(nodes: &mut [Value], root: &Path, files_dir: Option<&Path>, report: &mut ImportReport) -> Result<()> {
+    for node in nodes {
+        let local = node["type"] == "image" && node["attrs"]["src"].as_str().is_some_and(|s| s.starts_with(IMPORT_IMAGE));
+        if local {
+            let path = root.join(node["attrs"]["src"].as_str().unwrap_or("").trim_start_matches(IMPORT_IMAGE));
+            match files_dir.filter(|_| path.is_file()) {
+                Some(files_dir) => {
+                    let name = files::copy(files_dir, &path)?;
+                    node["attrs"]["src"] = json!(format!("{}{name}", files::PREFIX));
+                    report.images_copied += 1;
+                }
+                None => {
+                    let alt = node["attrs"]["alt"].as_str().unwrap_or("").to_string();
+                    *node = json!({ "type": "paragraph", "content": [{ "type": "text", "text": image_text(&alt) }] });
+                    report.images_missing += 1;
+                }
+            }
+        }
+        if let Some(children) = node.get_mut("content").and_then(Value::as_array_mut) {
+            resolve_images(children, root, files_dir, report)?;
+        }
+    }
+    Ok(())
 }
 
 /// Nome del linguaggio di un blocco di codice come lo usa l'editor (i nomi
@@ -998,7 +1069,10 @@ impl Store {
     /// se la pagina non ne ha uno. Le pagine dei file della cartella scelta
     /// vengono fissate nella barra laterale. Se qualcosa non va, il database
     /// resta com'era prima dell'importazione.
-    pub fn import_markdown(&mut self, dir: &Path) -> Result<ImportReport> {
+    /// Importa i file Markdown della cartella `dir`. Le immagini locali
+    /// citate nei file si copiano nella cartella dei file `files_dir`; senza
+    /// cartella dei file restano testo.
+    pub fn import_markdown(&mut self, dir: &Path, files_dir: Option<&Path>) -> Result<ImportReport> {
         let unreadable = |e: std::io::Error| Error::ImportDir { dir: dir.display().to_string(), reason: e.to_string() };
         let files = markdown_files(dir).map_err(unreadable)?;
         let mut report = ImportReport::default();
@@ -1007,7 +1081,13 @@ impl Store {
             let shown = rel.to_string_lossy().replace('\\', "/");
             match std::fs::read_to_string(dir.join(&rel)) {
                 Ok(text) => match parse_file(&rel, &text) {
-                    Ok(file) => parsed.push(file),
+                    Ok(mut file) => {
+                        resolve_images(&mut file.text, dir, files_dir, &mut report)?;
+                        for section in &mut file.sections {
+                            resolve_images(&mut section.nodes, dir, files_dir, &mut report)?;
+                        }
+                        parsed.push(file)
+                    }
                     Err(reason) => report.skipped.push(SkippedFile { path: shown, reason }),
                 },
                 Err(_) => report.skipped.push(SkippedFile {
@@ -1236,7 +1316,7 @@ mod tests {
     fn importa_pagine_sezioni_e_riferimenti() {
         let dir = obsidian_folder();
         let mut s = Store::open_in_memory().unwrap();
-        let report = s.import_markdown(dir.path()).unwrap();
+        let report = s.import_markdown(dir.path(), None).unwrap();
         assert_eq!(report.files, 3);
         assert_eq!(report.pages_created, 2, "{report:?}");
         assert_eq!(report.pages_existing, 1);
@@ -1284,9 +1364,9 @@ mod tests {
     fn importare_due_volte_non_duplica_niente() {
         let dir = obsidian_folder();
         let mut s = Store::open_in_memory().unwrap();
-        s.import_markdown(dir.path()).unwrap();
+        s.import_markdown(dir.path(), None).unwrap();
         let before = s.load().unwrap();
-        let again = s.import_markdown(dir.path()).unwrap();
+        let again = s.import_markdown(dir.path(), None).unwrap();
         assert_eq!((again.pages_created, again.blocks_created, again.links_created), (0, 0, 0));
         assert_eq!(again.pages_existing, 3);
         assert_eq!(again.blocks_existing, 3);
@@ -1310,7 +1390,7 @@ mod tests {
         // La sottopagina sta nella cartella «Strumenti» (qui con l'identificativo, come nelle esportazioni più vecchie).
         write(dir.path(), &format!("Strumenti {id}/Sotto {sub}.md"), "# Sotto\n\nSottopagina.\n");
         let mut s = Store::open_in_memory().unwrap();
-        let report = s.import_markdown(dir.path()).unwrap();
+        let report = s.import_markdown(dir.path(), None).unwrap();
         assert_eq!((report.pages_created, report.blocks_created, report.links_created), (2, 3, 1));
         assert_eq!(report.unresolved, ["Assente"]);
 
@@ -1349,7 +1429,7 @@ mod tests {
             "# Python\n\n- **Interprete**\n    - Il codice è <u>**testo**</u>\n    \n    <aside>\n    💡\n    \n    Gli eseguibili si chiamano `.exe`.\n    \n    </aside>\n    \n- **Moduli**\n    - **Modulo**: file `.py`\n- **RAM** = tavolo di lavoro\n    - dettaglio\n\n#### Note di Claude:\n\n<aside>\n💡\n\n**Per capire**: bytecode.\n\n</aside>\n\n---\n\nLIST: sequenza di valori\nSET: valori unici\n",
         );
         let mut s = Store::open_in_memory().unwrap();
-        s.import_markdown(dir.path()).unwrap();
+        s.import_markdown(dir.path(), None).unwrap();
 
         // La pagina madre: blocco della sezione, testo dopo «---» in un blocco senza titolo, poi la sottopagina.
         let informatica = page(&s, "Informatica");
@@ -1400,7 +1480,7 @@ mod tests {
             ] })
         );
         assert_eq!(doc_to_text(&n[5]), "☑ fatto☐ da fare");
-        assert_eq!(plain_text(&n[6]), "[immagine: schema]");
+        assert_eq!(n[6], json!({ "type": "image", "attrs": { "src": "import:img.png", "alt": "schema" } }));
         assert_eq!(n[7]["type"], "horizontalRule");
         // L'icona sulla stessa riga del testo diventa l'icona del callout.
         assert_eq!(n[8]["type"], "callout");
@@ -1414,6 +1494,27 @@ mod tests {
         let quote = &file.text[1]["content"];
         assert_eq!(quote[0]["attrs"]["level"], 4);
         assert_eq!(quote[1]["attrs"]["level"], 4);
+    }
+
+    #[test]
+    fn le_immagini_si_copiano_nella_cartella_dei_file() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "Note/Rete.md", "# Rete\n\nPrima ![Schema](Rete/schema%20(1).png) dopo\n\n![Persa](manca.png)\n\n![Web](https://example.com/a.png)\n");
+        write(dir.path(), "Note/Rete/schema (1).png", "png");
+        let files_dir = dir.path().join("files");
+        let mut s = Store::open_in_memory().unwrap();
+        let report = s.import_markdown(&dir.path().join("Note"), Some(&files_dir)).unwrap();
+        assert_eq!((report.images_copied, report.images_missing), (1, 1));
+        assert!(report.summary().contains("1 immagine copiata"), "{}", report.summary());
+        let n = page(&s, "Rete").content["content"].as_array().unwrap().clone();
+        let kinds: Vec<&str> = n.iter().map(|c| c["type"].as_str().unwrap()).collect();
+        assert_eq!(kinds, ["paragraph", "image", "paragraph", "paragraph", "image"]);
+        let src = n[1]["attrs"]["src"].as_str().unwrap();
+        let name = src.strip_prefix("files/").unwrap();
+        assert!(name.starts_with("schema-1-") && name.ends_with(".png"), "{name}");
+        assert_eq!(std::fs::read(files_dir.join(name)).unwrap(), b"png");
+        assert_eq!(plain_text(&n[3]), "[immagine: Persa]");
+        assert_eq!(n[4]["attrs"]["src"], "https://example.com/a.png");
     }
 
     #[test]
@@ -1461,6 +1562,6 @@ mod tests {
     fn una_cartella_che_non_esiste_da_un_errore() {
         let mut s = Store::open_in_memory().unwrap();
         let missing = std::env::temp_dir().join("mdnotes-cartella-che-non-esiste");
-        assert!(matches!(s.import_markdown(&missing), Err(Error::ImportDir { .. })));
+        assert!(matches!(s.import_markdown(&missing, None), Err(Error::ImportDir { .. })));
     }
 }

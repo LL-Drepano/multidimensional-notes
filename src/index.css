@@ -1992,3 +1992,11 @@ select:focus {
 .cover--gradient-6 { background: linear-gradient(120deg, #fccb90, #d57eeb); }
 .cover--gradient-7 { background: linear-gradient(120deg, #43e97b, #38f9d7); }
 .cover--gradient-8 { background: linear-gradient(120deg, #30cfd0, #330867); }
+
+/* Un disegno SVG senza larghezza propria (per esempio con width="100%") occupa tutta la riga,
+   finché non lo si ridimensiona: altrimenti il contenitore, che si adatta al contenuto, sarebbe largo zero. */
+.rich-editor .tiptap [data-resize-container]:has(img[src$='.svg']:not([style*='width'])),
+.rich-editor .tiptap [data-resize-container]:has(img[src$='.svg']:not([style*='width'])) [data-resize-wrapper],
+.rich-editor .tiptap img[src$='.svg']:not([style*='width']) {
+  width: 100%;
+}

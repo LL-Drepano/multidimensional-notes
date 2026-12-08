@@ -223,7 +223,7 @@ struct Imported {
 #[tauri::command]
 fn import_markdown(state: State<AppState>, dir: String) -> CmdResult<Imported> {
     modify(&state, |s| {
-        let report = s.import_markdown(std::path::Path::new(&dir))?;
+        let report = s.import_markdown(std::path::Path::new(&dir), Some(&state.files_dir))?;
         Ok(Imported { data: s.load()?, message: report.summary(), report })
     })
 }

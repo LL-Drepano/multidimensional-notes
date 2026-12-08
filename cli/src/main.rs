@@ -627,7 +627,7 @@ fn run(cli: Cli) -> AnyResult<()> {
             out.done(&format!("«{}» eliminato.", label(&b)), Value::Null);
         }
         Command::Import { dir } => {
-            let report = store.import_markdown(&dir)?;
+            let report = store.import_markdown(&dir, Some(&files_dir))?;
             out.done(&report.summary(), serde_json::to_value(&report)?);
         }
         Command::Export { dir } => {

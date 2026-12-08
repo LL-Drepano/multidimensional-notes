@@ -33,10 +33,12 @@ pub fn name_of(reference: &str) -> Option<&str> {
 }
 
 /// Salva un file nella cartella con un nome nuovo, ricavato dal nome
-/// originale più otto caratteri casuali; restituisce il nome.
+/// originale più otto caratteri casuali; restituisce il nome. L'estensione
+/// viene dal contenuto, se è un'immagine riconosciuta: per esempio Notion
+/// esporta come `.png` anche disegni SVG.
 pub fn save(dir: &Path, original: &str, bytes: &[u8]) -> Result<String> {
     std::fs::create_dir_all(dir)?;
-    let name = unique_name(original);
+    let name = unique_name(original, image_extension(bytes));
     std::fs::write(dir.join(&name), bytes)?;
     Ok(name)
 }
@@ -48,14 +50,31 @@ pub fn copy(dir: &Path, source: &Path) -> Result<String> {
     save(dir, &original, &bytes)
 }
 
-fn unique_name(original: &str) -> String {
+/// Estensione del formato di un'immagine, riconosciuto dai primi byte del file.
+pub fn image_extension(bytes: &[u8]) -> Option<&'static str> {
+    let start = String::from_utf8_lossy(&bytes[..bytes.len().min(512)]);
+    let text = start.trim_start_matches('\u{feff}').trim_start();
+    match bytes {
+        [0x89, b'P', b'N', b'G', ..] => Some("png"),
+        [0xFF, 0xD8, 0xFF, ..] => Some("jpg"),
+        [b'G', b'I', b'F', b'8', ..] => Some("gif"),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("webp"),
+        [b'B', b'M', ..] => Some("bmp"),
+        [_, _, _, _, b'f', b't', b'y', b'p', b'a', b'v', b'i', b'f', ..] => Some("avif"),
+        _ if text.starts_with("<svg") || (text.starts_with("<?xml") && text.contains("<svg")) => Some("svg"),
+        _ => None,
+    }
+}
+
+fn unique_name(original: &str, detected: Option<&str>) -> String {
     let path = Path::new(original);
-    let extension = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(str::to_lowercase)
-        .filter(|e| !e.is_empty() && e.len() <= 5 && e.chars().all(|c| c.is_ascii_alphanumeric()))
-        .unwrap_or_else(|| "bin".to_string());
+    let extension = detected.map(str::to_string).unwrap_or_else(|| {
+        path.extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_lowercase)
+            .filter(|e| !e.is_empty() && e.len() <= 5 && e.chars().all(|c| c.is_ascii_alphanumeric()))
+            .unwrap_or_else(|| "bin".to_string())
+    });
     let stem: String = path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -111,6 +130,12 @@ mod tests {
         let other = save(dir.path(), "../../strano<>", b"x").unwrap();
         assert!(is_safe_name(&other) && other.ends_with(".bin"), "{other}");
         assert_ne!(save(dir.path(), "Schema di rete.PNG", b"abc").unwrap(), name);
+        // Il formato vero vince sull'estensione del nome.
+        let svg = save(dir.path(), "download.png", b"<svg viewBox='0 0 1 1'></svg>").unwrap();
+        assert!(svg.ends_with(".svg"), "{svg}");
+        assert_eq!(image_extension(b"\x89PNG\r\n"), Some("png"));
+        assert_eq!(image_extension(b"\xFF\xD8\xFF\xE0"), Some("jpg"));
+        assert_eq!(image_extension(b"testo"), None);
     }
 
     #[test]
