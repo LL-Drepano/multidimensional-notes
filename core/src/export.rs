@@ -57,6 +57,7 @@ fn inline(node: &Value) -> String {
 fn inline_node(node: &Value) -> String {
     match kind(node) {
         "hardBreak" => "  \n".to_string(),
+        "inlineMath" => format!("${}$", node.pointer("/attrs/latex").and_then(Value::as_str).unwrap_or("")),
         "text" => {
             let mut text = node.get("text").and_then(Value::as_str).unwrap_or("").to_string();
             let all: Vec<&Value> = node.get("marks").and_then(Value::as_array).into_iter().flatten().collect();
@@ -174,6 +175,11 @@ fn node_to_markdown(node: &Value, indent: &str) -> String {
             let code: Vec<String> =
                 doc_to_text(node).lines().map(|l| if l.is_empty() { String::new() } else { format!("{indent}{l}") }).collect();
             format!("{indent}```{language}\n{}\n{indent}```", code.join("\n"))
+        }
+        "blockMath" => {
+            let latex = node.pointer("/attrs/latex").and_then(Value::as_str).unwrap_or("");
+            let lines: Vec<String> = latex.lines().map(|l| format!("{indent}{l}")).collect();
+            format!("{indent}$$\n{}\n{indent}$$", lines.join("\n"))
         }
         "horizontalRule" => format!("{indent}---"),
         _ => format!("{indent}{}", inline(node)),
@@ -517,6 +523,19 @@ mod tests {
             doc_to_markdown(&doc),
             "- [x] fatto\n- [ ] da fare\n\n> [!note] ⚠️\n> Attenzione\n>\n> seconda riga\n\n> [!summary]- Interprete\n> contenuto\n\n> citazione"
         );
+    }
+
+    #[test]
+    fn esporta_le_formule() {
+        let doc = json!({ "type": "doc", "content": [
+            { "type": "paragraph", "content": [
+                { "type": "text", "text": "Sia " },
+                { "type": "inlineMath", "attrs": { "latex": "x^2" } },
+            ] },
+            { "type": "blockMath", "attrs": { "latex": "a\n+ b" } },
+        ] });
+        assert_eq!(doc_to_markdown(&doc), "Sia $x^2$\n\n$$\na\n+ b\n$$");
+        assert_eq!(crate::doc_to_plain_text(&doc), "Sia x^2\na\n+ b");
     }
 
     #[test]

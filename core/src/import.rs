@@ -100,7 +100,11 @@ const PART_OF: &str = "parte di";
 const MAX_TOGGLE_TITLE: usize = 100;
 
 fn options() -> Options {
-    Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_WIKILINKS
+    Options::ENABLE_TABLES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_WIKILINKS
+        | Options::ENABLE_MATH
 }
 
 /// Pagina citata da un riferimento.
@@ -329,6 +333,17 @@ impl<'a> Builder<'a> {
         false
     }
 
+    /// Formula LaTeX (passo 4.5): diventa un nodo dell'editor, o resta testo
+    /// tra «$» dove si raccoglie solo testo (per esempio nel codice).
+    fn math(&mut self, kind: &str, latex: &str) {
+        let latex = clean_latex(latex);
+        let source = if kind == "inlineMath" { format!("${latex}$") } else { format!("$${latex}$$") };
+        if latex.is_empty() || self.capture(&source) {
+            return;
+        }
+        self.inline(json!({ "type": kind, "attrs": { "latex": latex } }));
+    }
+
     fn text(&mut self, text: &str) {
         if text.is_empty() || self.capture(text) {
             return;
@@ -382,8 +397,9 @@ impl<'a> Builder<'a> {
             }
             Event::TaskListMarker(done) => self.text(if done { "☑ " } else { "☐ " }),
             Event::FootnoteReference(label) => self.text(&format!("[^{label}]")),
-            Event::InlineMath(t) => self.text(&format!("${t}$")),
-            Event::DisplayMath(t) => self.text(&format!("$${t}$$")),
+            Event::InlineMath(t) => self.math("inlineMath", &t),
+            // Per ora la formula su una riga propria resta nel paragrafo: la separa `finish_frame`.
+            Event::DisplayMath(t) => self.math("blockMath", &t),
         }
     }
 
@@ -519,6 +535,19 @@ fn finish_frame(frame: Frame) -> Vec<Value> {
                 children.push(json!({ "type": "paragraph" }));
             }
             vec![json!({ "type": "callout", "attrs": { "icon": icon, "color": "gray" }, "content": children })]
+        }
+        FrameKind::Inline if children.iter().any(|c| c["type"] == "blockMath") => {
+            if node["type"] == "paragraph" {
+                return split_block_math(children);
+            }
+            // In un titolo la formula resta nella riga.
+            for child in &mut children {
+                if child["type"] == "blockMath" {
+                    child["type"] = json!("inlineMath");
+                }
+            }
+            node["content"] = Value::Array(children);
+            vec![node]
         }
         FrameKind::Block | FrameKind::Inline | FrameKind::Implicit => {
             match node["type"].as_str() {
@@ -705,6 +734,50 @@ fn take_refs(nodes: &mut [Value], refs: &mut Vec<Target>) {
             take_refs(children, refs);
         }
     }
+}
+
+/// Divide un paragrafo che contiene formule su una riga propria: ogni
+/// formula diventa un nodo a sé, il testo intorno resta in paragrafi.
+fn split_block_math(children: Vec<Value>) -> Vec<Value> {
+    let mut out = Vec::new();
+    let mut line = Vec::new();
+    let flush = |line: &mut Vec<Value>, out: &mut Vec<Value>| {
+        // Gli a capo e gli spazi accanto alla formula non servono più.
+        while line.last().is_some_and(is_blank_inline) {
+            line.pop();
+        }
+        let start = line.iter().position(|n| !is_blank_inline(n)).unwrap_or(line.len());
+        let content: Vec<Value> = line.drain(..).skip(start).collect();
+        if !content.is_empty() {
+            out.push(json!({ "type": "paragraph", "content": content }));
+        }
+    };
+    for child in children {
+        if child["type"] == "blockMath" {
+            flush(&mut line, &mut out);
+            out.push(child);
+        } else {
+            line.push(child);
+        }
+    }
+    flush(&mut line, &mut out);
+    out
+}
+
+fn is_blank_inline(node: &Value) -> bool {
+    node["type"] == "hardBreak" || (node["type"] == "text" && node["text"].as_str().is_some_and(|t| t.trim().is_empty()))
+}
+
+/// Testo LaTeX di una formula, senza spazi ai lati. Notion esporta una
+/// formula in corsivo come `$*x*$`: gli asterischi non fanno parte della formula.
+fn clean_latex(latex: &str) -> String {
+    let mut latex = latex.trim();
+    for wrapper in ["**", "*", "_"] {
+        if latex.len() > 2 * wrapper.len() && latex.starts_with(wrapper) && latex.ends_with(wrapper) {
+            latex = latex[wrapper.len()..latex.len() - wrapper.len()].trim();
+        }
+    }
+    latex.to_string()
 }
 
 /// Nome del linguaggio di un blocco di codice come lo usa l'editor (i nomi
@@ -1340,6 +1413,22 @@ mod tests {
         let quote = &file.text[1]["content"];
         assert_eq!(quote[0]["attrs"]["level"], 4);
         assert_eq!(quote[1]["attrs"]["level"], 4);
+    }
+
+    #[test]
+    fn le_formule_diventano_nodi_dell_editor() {
+        let source = "Sia $x^2$ e $*y*$.\n\n$$\n\\hat{y} = w_1x_1\n$$\n\nCosto $3 >= 1000 e $5.\n\n- voce\n\n    $$\nx=a\n    $$\n\n    dopo\n";
+        let file = parse_file(Path::new("Prova.md"), source).unwrap();
+        let n = &file.text;
+        assert_eq!(n[0]["content"][1], json!({ "type": "inlineMath", "attrs": { "latex": "x^2" } }));
+        assert_eq!(n[0]["content"][3], json!({ "type": "inlineMath", "attrs": { "latex": "y" } }));
+        assert_eq!(n[1], json!({ "type": "blockMath", "attrs": { "latex": "\\hat{y} = w_1x_1" } }));
+        // Due «$» con uno spazio prima del secondo non sono una formula.
+        assert_eq!(plain_text(&n[2]), "Costo $3 >= 1000 e $5.");
+        let item = &n[3]["content"][0]["content"];
+        let kinds: Vec<&str> = item.as_array().unwrap().iter().map(|c| c["type"].as_str().unwrap()).collect();
+        assert_eq!(kinds, ["paragraph", "blockMath", "paragraph"]);
+        assert_eq!(item[1]["attrs"]["latex"], "x=a");
     }
 
     #[test]

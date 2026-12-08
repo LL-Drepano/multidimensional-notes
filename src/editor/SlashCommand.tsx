@@ -89,6 +89,13 @@ export const SlashCommand = Extension.create({
       Suggestion<BlockType>({
         editor: this.editor,
         char: '/',
+        // Come in Notion il menu resta aperto anche dopo uno spazio («/formula nella riga»),
+        // finché il testo scritto dopo «/» corrisponde a qualche elemento.
+        allowSpaces: true,
+        allow: ({ state, range }) => {
+          const query = state.doc.textBetween(range.from + 1, range.to)
+          return !query.includes(' ') || filterBlockTypes(query).length > 0
+        },
         items: ({ query }) => filterBlockTypes(query),
         command: ({ editor, range, props }) => {
           props.apply(editor.chain().focus().deleteRange(range))

@@ -56,6 +56,7 @@ export function FormatMenu({ editor }: { editor: Editor }) {
       {button('S', 'Barrato (Ctrl+Maiusc+S)', state.strike, () => chain().toggleStrike().run(), 'format-menu__strike')}
       {button('<>', 'Codice dentro la riga (Ctrl+E)', state.code, () => chain().toggleCode().run(), 'format-menu__code')}
       {button('Link', 'Link', state.link, editLink)}
+      {button('√x', 'Trasforma in formula (Ctrl+Maiusc+E)', false, () => chain().selectionToMath().run(), 'format-menu__math')}
       <span className="format-menu__colors">
         {button('A', 'Colore del testo e dello sfondo', colorsOpen, () => setColorsOpen(!colorsOpen), 'format-menu__color')}
         {colorsOpen && (

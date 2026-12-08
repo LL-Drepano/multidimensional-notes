@@ -291,6 +291,9 @@ pub fn doc_to_plain_text(doc: &Value) -> String {
     if let Some(text) = doc.get("text").and_then(Value::as_str) {
         return text.to_string();
     }
+    if let Some(latex) = formula(doc) {
+        return latex.to_string();
+    }
     let kind = doc.get("type").and_then(Value::as_str).unwrap_or("");
     if kind == "hardBreak" {
         return "\n".to_string();
@@ -307,10 +310,20 @@ pub fn doc_to_text(doc: &Value) -> String {
     if let Some(text) = doc.get("text").and_then(Value::as_str) {
         return text.to_string();
     }
+    if let Some(latex) = formula(doc) {
+        return latex.to_string();
+    }
     let children = doc.get("content").and_then(Value::as_array);
     let parts: Vec<String> = children.into_iter().flatten().map(doc_to_text).collect();
     let separator = if doc.get("type").and_then(Value::as_str) == Some("doc") { "\n" } else { "" };
     parts.join(separator)
+}
+
+/// Testo LaTeX di una formula (passo 4.5): così la ricerca trova anche le formule.
+fn formula(node: &Value) -> Option<&str> {
+    matches!(node.get("type").and_then(Value::as_str), Some("inlineMath" | "blockMath"))
+        .then(|| node.pointer("/attrs/latex").and_then(Value::as_str))
+        .flatten()
 }
 
 fn now() -> i64 {

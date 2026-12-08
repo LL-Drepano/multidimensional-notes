@@ -14,11 +14,15 @@ describe('menu «/»', () => {
     expect(ids('elenco')).toEqual(['bullet', 'ordered'])
     expect(ids('callout')).toEqual(['callout'])
     expect(ids('nessuno')).toEqual([])
+    expect(ids('formula')).toEqual(['math', 'inline-math'])
+    expect(ids('formula nella')).toEqual(['inline-math'])
+    expect(ids('latex')).toEqual(['math', 'inline-math'])
   })
 
   it('la linea di separazione non trasforma un paragrafo', () => {
     const turnInto = BLOCK_TYPES.filter((t) => t.turnInto).map((t) => t.id)
     expect(turnInto).not.toContain('divider')
+    expect(turnInto).not.toContain('math')
     expect(turnInto).toContain('toggle')
   })
 })

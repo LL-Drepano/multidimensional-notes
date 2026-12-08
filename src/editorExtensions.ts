@@ -1,11 +1,13 @@
 import { Details, DetailsContent, DetailsSummary } from '@tiptap/extension-details'
 import { TaskItem, TaskList } from '@tiptap/extension-list'
+import { BlockMath, InlineMath } from '@tiptap/extension-mathematics'
 import { BackgroundColor, Color, TextStyle } from '@tiptap/extension-text-style'
 import { Extension } from '@tiptap/core'
 import { Placeholder } from '@tiptap/extensions'
 import StarterKit from '@tiptap/starter-kit'
 import { Callout } from './editor/Callout'
 import { CodeBlock } from './editor/CodeBlock'
+import { MathEditing } from './editor/MathEditing'
 import { SlashCommand } from './editor/SlashCommand'
 import { PerspectiveHighlights } from './highlights'
 
@@ -39,6 +41,11 @@ export function editorExtensions(placeholder: string) {
     DetailsContent,
     ToggleEnter,
     Callout,
+    // Formule LaTeX mostrate con KaTeX (passo 4.5); un errore nella formula la mostra in rosso.
+    // La formula su una riga propria usa la modalità «display», con frazioni e somme grandi.
+    BlockMath.configure({ katexOptions: { displayMode: true, throwOnError: false } }),
+    InlineMath.configure({ katexOptions: { throwOnError: false } }),
+    MathEditing,
     SlashCommand,
     Placeholder.configure({
       placeholder: ({ node }) => (node.type.name === 'detailsSummary' ? 'Titolo del toggle' : placeholder),

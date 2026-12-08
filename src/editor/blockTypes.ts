@@ -90,6 +90,20 @@ export const BLOCK_TYPES: BlockType[] = [
     turnInto: true,
   },
   {
+    id: 'math',
+    label: 'Formula',
+    icon: '∑',
+    keywords: ['formula', 'equazione', 'equation', 'math', 'latex', 'tex'],
+    apply: (c) => c.insertContent({ type: 'blockMath', attrs: { latex: '' } }).editMath().run(),
+  },
+  {
+    id: 'inline-math',
+    label: 'Formula nella riga',
+    icon: '√x',
+    keywords: ['formula', 'equazione', 'inline', 'math', 'latex', 'tex'],
+    apply: (c) => c.insertContent({ type: 'inlineMath', attrs: { latex: '' } }).editMath().run(),
+  },
+  {
     id: 'divider',
     label: 'Linea di separazione',
     icon: '—',

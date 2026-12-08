@@ -1500,3 +1500,86 @@ select:focus {
 .hljs-deletion {
   color: var(--danger);
 }
+
+/* Formule (passo 4.5): KaTeX disegna la formula, un clic apre il riquadro per scriverla. */
+
+.rich-editor .tiptap .tiptap-mathematics-render--editable {
+  cursor: pointer;
+  border-radius: 4px;
+  transition: background 0.1s;
+}
+
+.rich-editor .tiptap .tiptap-mathematics-render--editable:hover {
+  background: var(--hover);
+}
+
+.rich-editor .tiptap span.tiptap-mathematics-render {
+  padding: 0 0.1em;
+}
+
+.rich-editor .tiptap div.tiptap-mathematics-render {
+  display: block;
+  text-align: center;
+  padding: 0.5rem 0;
+  margin: 0.3rem 0;
+  overflow-x: auto;
+}
+
+.rich-editor .tiptap .tiptap-mathematics-render[data-latex='']::before {
+  content: 'Formula vuota';
+  color: var(--faint);
+  font-style: italic;
+}
+
+.rich-editor .tiptap .inline-math-error,
+.rich-editor .tiptap .block-math-error {
+  color: var(--danger);
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+}
+
+.math-popover {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 45;
+  width: min(28rem, calc(100vw - 2rem));
+  padding: 0.5rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+}
+
+.math-popover__input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--text);
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.4rem 0.5rem;
+}
+
+.math-popover__bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 0.4rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.math-popover__done {
+  border: none;
+  border-radius: 4px;
+  padding: 0.25rem 0.7rem;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
