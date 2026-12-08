@@ -1339,3 +1339,164 @@ select:focus {
     padding: 1.5rem 1rem;
   }
 }
+
+/* Blocchi di codice (passo 4.4): barra con linguaggio e «Copia», colori della sintassi. */
+
+:root,
+[data-theme='light'] {
+  --hl-keyword: #d73a49;
+  --hl-string: #22863a;
+  --hl-number: #005cc5;
+  --hl-comment: #6a737d;
+  --hl-title: #6f42c1;
+  --hl-builtin: #e36209;
+  --hl-variable: #005cc5;
+}
+
+[data-theme='dark'] {
+  --hl-keyword: #ff7b72;
+  --hl-string: #a5d6ff;
+  --hl-number: #79c0ff;
+  --hl-comment: #8b949e;
+  --hl-title: #d2a8ff;
+  --hl-builtin: #ffa657;
+  --hl-variable: #79c0ff;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme='system'] {
+    --hl-keyword: #ff7b72;
+    --hl-string: #a5d6ff;
+    --hl-number: #79c0ff;
+    --hl-comment: #8b949e;
+    --hl-title: #d2a8ff;
+    --hl-builtin: #ffa657;
+    --hl-variable: #79c0ff;
+  }
+}
+
+[data-theme='paper'] {
+  --hl-keyword: #a3473a;
+  --hl-string: #4f6b2c;
+  --hl-number: #2f6380;
+  --hl-comment: #8c7f6a;
+  --hl-title: #6b4f8a;
+  --hl-builtin: #9a5b1e;
+  --hl-variable: #2f6380;
+}
+
+.rich-editor .tiptap .code-block {
+  position: relative;
+  margin: 0.5rem 0;
+}
+
+.rich-editor .tiptap .code-block pre {
+  margin: 0;
+  padding-top: 2rem;
+  color: var(--text);
+  tab-size: 4;
+}
+
+.code-block__bar {
+  position: absolute;
+  top: 0.3rem;
+  left: 0.5rem;
+  right: 0.5rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: var(--font-default);
+  font-size: 0.75rem;
+  user-select: none;
+}
+
+.code-block__language,
+.code-block__copy {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  padding: 0.1rem 0.4rem;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.code-block__language:hover,
+.code-block__copy:hover {
+  background: var(--hover);
+}
+
+/* Come in Notion, «Copia» compare solo passando con il mouse sul blocco. */
+.code-block__copy {
+  opacity: 0;
+}
+
+.code-block:hover .code-block__copy,
+.code-block__copy:focus-visible {
+  opacity: 1;
+}
+
+.code-block__language option {
+  background: var(--card);
+  color: var(--text);
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-doctag,
+.hljs-meta .hljs-keyword {
+  color: var(--hl-keyword);
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-meta .hljs-string {
+  color: var(--hl-string);
+}
+
+.hljs-number,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-link {
+  color: var(--hl-number);
+}
+
+.hljs-comment,
+.hljs-quote,
+.hljs-meta {
+  color: var(--hl-comment);
+}
+
+.hljs-comment {
+  font-style: italic;
+}
+
+.hljs-title,
+.hljs-section,
+.hljs-selector-id,
+.hljs-selector-class {
+  color: var(--hl-title);
+}
+
+.hljs-built_in,
+.hljs-type,
+.hljs-class .hljs-title,
+.hljs-title.class_ {
+  color: var(--hl-builtin);
+}
+
+.hljs-variable,
+.hljs-template-variable,
+.hljs-attr,
+.hljs-attribute,
+.hljs-params,
+.hljs-property {
+  color: var(--hl-variable);
+}
+
+.hljs-deletion {
+  color: var(--danger);
+}

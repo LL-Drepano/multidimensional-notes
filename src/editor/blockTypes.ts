@@ -82,6 +82,14 @@ export const BLOCK_TYPES: BlockType[] = [
     turnInto: true,
   },
   {
+    id: 'code',
+    label: 'Codice',
+    icon: '</>',
+    keywords: ['codice', 'code', 'programma', 'script'],
+    apply: (c) => c.clearNodes().setCodeBlock().run(),
+    turnInto: true,
+  },
+  {
     id: 'divider',
     label: 'Linea di separazione',
     icon: '—',

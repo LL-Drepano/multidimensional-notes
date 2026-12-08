@@ -168,7 +168,13 @@ fn node_to_markdown(node: &Value, indent: &str) -> String {
             let content = children(node).find(|c| kind(c) == "detailsContent").map(blocks_to_markdown).unwrap_or_default();
             quoted(&format!("[!summary]{} {summary}\n{content}", if open { "+" } else { "-" }), indent)
         }
-        "codeBlock" => format!("{indent}```\n{}\n{indent}```", doc_to_text(node)),
+        "codeBlock" => {
+            // Il linguaggio va dopo «```», come lo leggono Obsidian e GitHub; il testo semplice non ne ha bisogno.
+            let language = node.pointer("/attrs/language").and_then(Value::as_str).filter(|l| *l != "plaintext").unwrap_or("");
+            let code: Vec<String> =
+                doc_to_text(node).lines().map(|l| if l.is_empty() { String::new() } else { format!("{indent}{l}") }).collect();
+            format!("{indent}```{language}\n{}\n{indent}```", code.join("\n"))
+        }
         "horizontalRule" => format!("{indent}---"),
         _ => format!("{indent}{}", inline(node)),
     }
@@ -510,6 +516,24 @@ mod tests {
         assert_eq!(
             doc_to_markdown(&doc),
             "- [x] fatto\n- [ ] da fare\n\n> [!note] ⚠️\n> Attenzione\n>\n> seconda riga\n\n> [!summary]- Interprete\n> contenuto\n\n> citazione"
+        );
+    }
+
+    #[test]
+    fn esporta_il_codice_con_il_linguaggio() {
+        let code = |language: Value, text: &str| json!({ "type": "codeBlock", "attrs": { "language": language }, "content": [{ "type": "text", "text": text }] });
+        let doc = json!({ "type": "doc", "content": [
+            code(json!("python"), "def f():\n    return 1"),
+            code(json!("plaintext"), "testo"),
+            code(Value::Null, "senza"),
+            { "type": "bulletList", "content": [{ "type": "listItem", "content": [
+                { "type": "paragraph", "content": [{ "type": "text", "text": "voce" }] },
+                code(json!("bash"), "ls\n\npwd"),
+            ] }] },
+        ] });
+        assert_eq!(
+            doc_to_markdown(&doc),
+            "```python\ndef f():\n    return 1\n```\n\n```\ntesto\n```\n\n```\nsenza\n```\n\n- voce\n  ```bash\n  ls\n\n  pwd\n  ```"
         );
     }
 

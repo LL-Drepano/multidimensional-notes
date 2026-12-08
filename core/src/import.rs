@@ -396,7 +396,7 @@ impl<'a> Builder<'a> {
             Tag::BlockQuote(_) => self.start_block(json!({ "type": "blockquote" }), FrameKind::Block),
             Tag::CodeBlock(kind) => {
                 let language = match kind {
-                    CodeBlockKind::Fenced(info) => info.split_whitespace().next().map(str::to_string),
+                    CodeBlockKind::Fenced(info) => info.split_whitespace().next().map(code_language),
                     CodeBlockKind::Indented => None,
                 };
                 self.start_block(json!({ "type": "codeBlock", "attrs": { "language": language } }), FrameKind::Code)
@@ -705,6 +705,32 @@ fn take_refs(nodes: &mut [Value], refs: &mut Vec<Target>) {
             take_refs(children, refs);
         }
     }
+}
+
+/// Nome del linguaggio di un blocco di codice come lo usa l'editor (i nomi
+/// di highlight.js, passo 4.4): per esempio Notion scrive «plain text» e
+/// «c++», l'editor usa «plaintext» e «cpp».
+fn code_language(name: &str) -> String {
+    let name = name.to_lowercase();
+    let known = match name.as_str() {
+        "plain" | "text" | "txt" => "plaintext",
+        "c++" => "cpp",
+        "c#" => "csharp",
+        "sh" | "shell" | "zsh" => "bash",
+        "ps1" | "pwsh" | "ps" => "powershell",
+        "py" => "python",
+        "js" => "javascript",
+        "ts" => "typescript",
+        "yml" => "yaml",
+        "html" => "xml",
+        "rs" => "rust",
+        "docker" => "dockerfile",
+        "tex" => "latex",
+        "md" => "markdown",
+        "toml" => "ini",
+        _ => return name,
+    };
+    known.to_string()
 }
 
 /// Porta i titoli del testo al livello dell'editor: il livello `base + 1`
@@ -1322,6 +1348,7 @@ mod tests {
         assert_eq!(wiki_title("cartella/Pagina.md#Sezione"), "Pagina");
         assert_eq!(file_key(Path::new("a/b/../C D.md")), "a/c d.md");
         assert_eq!(strip_notion_id("Python 3c8d0f295ae88045b682f64e2e7ca9e8"), ("Python".to_string(), true));
+        assert_eq!([code_language("Plain"), code_language("C++"), code_language("shell"), code_language("SQL")], ["plaintext", "cpp", "bash", "sql"]);
         assert_eq!(strip_notion_id("Python 3"), ("Python 3".to_string(), false));
         assert_eq!(front_matter_tags("title: x\ntags:\n  - Uno\n  - \"due tre\"\naltro: y"), ["due-tre", "uno"]);
         assert_eq!(split_front_matter("---\na: 1\n---\ntesto"), ("a: 1", "testo"));

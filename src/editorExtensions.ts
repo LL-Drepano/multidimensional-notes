@@ -5,6 +5,7 @@ import { Extension } from '@tiptap/core'
 import { Placeholder } from '@tiptap/extensions'
 import StarterKit from '@tiptap/starter-kit'
 import { Callout } from './editor/Callout'
+import { CodeBlock } from './editor/CodeBlock'
 import { SlashCommand } from './editor/SlashCommand'
 import { PerspectiveHighlights } from './highlights'
 
@@ -21,7 +22,10 @@ export function editorExtensions(placeholder: string) {
       heading: { levels: [1, 2, 3, 4] },
       // Un clic su un link serve a modificare il testo; il link si apre dal menu.
       link: { openOnClick: false, autolink: true, defaultProtocol: 'https' },
+      // Il blocco di codice con linguaggio e colori della sintassi è in editor/CodeBlock.tsx (passo 4.4).
+      codeBlock: false,
     }),
+    CodeBlock,
     // Colore del testo e colore di sfondo (passo 4.2): si salvano come attributi del segno «textStyle».
     TextStyle,
     Color,
