@@ -106,9 +106,6 @@ export interface Data {
   kinds: string[]
 }
 
-/** Tipi di collegamento proposti all'inizio. L'utente può aggiungerne altri. */
-export const DEFAULT_KINDS = ['implementazione', 'fondamento matematico', 'esempio', 'parte di']
-
 /** Risultato di una ricerca: le parole trovate nell'estratto sono tra MARK_START e MARK_END. */
 export interface SearchHit {
   block: Block
@@ -117,19 +114,6 @@ export interface SearchHit {
 
 export const MARK_START = '\uE000'
 export const MARK_END = '\uE001'
-
-export function newId(): Id {
-  return crypto.randomUUID()
-}
-
-export function textToDoc(text: string): JSONContent {
-  return {
-    type: 'doc',
-    content: text
-      ? [{ type: 'paragraph', content: [{ type: 'text', text }] }]
-      : [{ type: 'paragraph' }],
-  }
-}
 
 /** Testo semplice di un documento Tiptap, per anteprime ed elenchi. */
 export function docToText(doc: JSONContent): string {
@@ -143,62 +127,4 @@ export function blockLabel(block: Block): string {
   const text = docToText(block.content).trim()
   if (!text) return 'Blocco senza testo'
   return text.length > 40 ? `${text.slice(0, 40)}…` : text
-}
-
-/** Dati iniziali: l'esempio del Transformer della pagina Notion. */
-export function demoData(): Data {
-  const now = Date.now()
-  const page = (id: Id, title: string): Block => ({
-    id,
-    title,
-    content: textToDoc(''),
-    pinned: true,
-    createdAt: now,
-    updatedAt: now,
-    tags: [],
-    condition: null,
-  })
-  const blocks: Block[] = [
-    page('python', 'Python'),
-    page('matematica', 'Matematica'),
-    page('machine-learning', 'Machine Learning'),
-    page('reti-neurali', 'Reti neurali'),
-    {
-      id: 'transformer',
-      title: 'Transformer',
-      content: textToDoc(
-        "Un Transformer è un'architettura di deep learning basata sull'attenzione, formalizzata tramite operazioni matematiche e implementabile in Python.",
-      ),
-      pinned: false,
-      createdAt: now,
-      updatedAt: now,
-      tags: [],
-      condition: null,
-    },
-  ]
-  const perspectives: [Id, string, string, string][] = [
-    ['machine-learning', 'Apprendimento di rappresentazioni dai dati.', 'esempio', 'architettura di deep learning'],
-    ['python', 'Implementazione tramite PyTorch e tensori.', 'implementazione', 'implementabile in Python'],
-    ['reti-neurali', 'Attenzione, strati feed-forward, connessioni residuali.', 'esempio', "basata sull'attenzione"],
-    [
-      'matematica',
-      'Prodotti scalari, algebra lineare, softmax.',
-      'fondamento matematico',
-      'formalizzata tramite operazioni matematiche',
-    ],
-  ]
-  const links: Link[] = perspectives.map(([topicId, perspective, kind, highlight]) => ({
-    id: `transformer-${topicId}`,
-    blockId: 'transformer',
-    topicId,
-    perspective,
-    order: 0,
-    kind,
-    highlight,
-  }))
-  return {
-    blocks: Object.fromEntries(blocks.map((b) => [b.id, b])),
-    links: Object.fromEntries(links.map((l) => [l.id, l])),
-    kinds: [...DEFAULT_KINDS],
-  }
 }

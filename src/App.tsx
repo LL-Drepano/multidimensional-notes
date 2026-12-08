@@ -1,3 +1,4 @@
+import { isTauri } from '@tauri-apps/api/core'
 import { useEffect } from 'react'
 import { GraphView } from './components/GraphView'
 import { PageView } from './components/PageView'
@@ -6,6 +7,18 @@ import { TagView } from './components/TagView'
 import { useStore } from './store'
 
 export default function App() {
+  // L'interfaccia usa i comandi dell'app desktop: in un browser normale non può leggere le note.
+  if (!isTauri()) {
+    return (
+      <p className="loading">
+        Questa interfaccia funziona solo dentro l'app desktop. Per avviarla durante lo sviluppo: npm run desktop.
+      </p>
+    )
+  }
+  return <NotesApp />
+}
+
+function NotesApp() {
   const currentId = useStore((s) => s.currentId)
   const loaded = useStore((s) => s.loaded)
   const error = useStore((s) => s.error)

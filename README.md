@@ -23,12 +23,6 @@ npm run desktop
 
 Il primo avvio compila la parte in Rust e richiede qualche minuto. I dati sono salvati in `%APPDATA%\multidimensional-notes\notes.db`; la variabile d'ambiente `MDNOTES_DB` permette di usare un altro file.
 
-Per lavorare solo sull'interfaccia si può usare anche il browser, con i dati nel `localStorage`:
-
-```powershell
-npm run dev
-```
-
 ## Importazione
 
 Il pulsante «Importa da Markdown…» della barra laterale, o il comando `mdnotes import CARTELLA`, importa i file `.md` di una cartella e delle sue sottocartelle. Ogni file diventa una pagina e ogni sezione un blocco della pagina; i riferimenti `[[Pagina]]` e i link ad altri file `.md` diventano collegamenti. Se esiste già una pagina con lo stesso titolo, i blocchi nuovi vanno in quella pagina; importare di nuovo la stessa cartella non crea doppioni.
@@ -43,8 +37,8 @@ Il pulsante «Importa da Markdown…» della barra laterale, o il comando `mdnot
 
 - `npm run desktop`: avvia l'app desktop in modalità sviluppo.
 - `npm run desktop:build`: crea l'installatore dell'app desktop.
-- `npm run dev`: avvia solo l'interfaccia nel browser.
-- `npm test`: esegue i test delle operazioni sui dati in TypeScript (modalità browser).
+- `npm run dev`: avvia il server Vite dell'interfaccia; lo usa `npm run desktop`. Aperta in un browser normale, l'interfaccia mostra solo un avviso, perché legge le note attraverso l'app desktop.
+- `npm test`: esegue i test della parte in TypeScript.
 - `cargo test`: esegue i test della libreria Rust.
 - `npm run build`: controlla i tipi e crea la versione di produzione dell'interfaccia in `dist`.
 
@@ -55,9 +49,9 @@ Il pulsante «Importa da Markdown…» della barra laterale, o il comando `mdnot
 - `ai/skill/`: skill che spiega a Claude come usare `mdnotes`.
 - `scripts/install-ai-tool.ps1`: installa `mdnotes` e la skill.
 - `src-tauri/`: app desktop Tauri; espone all'interfaccia le operazioni di `mdnotes-core`.
-- `src/backend.ts`: sceglie dove stanno i dati (app desktop o browser).
+- `src/backend.ts`: comandi dell'app desktop usati dall'interfaccia.
 - `src/store.ts`: stato dell'interfaccia (Zustand).
-- `src/model.ts`, `src/operations.ts`: tipi dei dati e operazioni usate in modalità browser.
+- `src/model.ts`, `src/operations.ts`: tipi dei dati e funzioni che ricavano dai dati caricati ciò che l'interfaccia mostra.
 - `src/components/`: barra laterale, pagina, blocco ed editor (Tiptap).
 
 ## Modello dati

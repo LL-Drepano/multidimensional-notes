@@ -1,78 +1,70 @@
 import { describe, expect, it } from 'vitest'
-import { demoData, docToText, textToDoc } from './model'
+import { docToText, highlightNeedsReview, normalizeTag, ruleIsComplete } from './model'
 import * as ops from './operations'
+import { demoData, textToDoc, withBlock, withLink } from './testData'
 
-describe('dati di esempio', () => {
-  it('collegano il blocco Transformer alle quattro pagine', () => {
-    const data = demoData()
-    const topics = ops.linksOfBlock(data, 'transformer').map((l) => l.topicId).sort()
-    expect(topics).toEqual(['machine-learning', 'matematica', 'python', 'reti-neurali'])
+describe('dati mostrati dall\'interfaccia', () => {
+  it('i blocchi di una pagina sono in ordine e le prospettive di un blocco in ordine di titolo', () => {
+    const data = withLink(withBlock(demoData(), { id: 'nuovo' }), 'nuovo', 'python')
+    expect(ops.linksOfTopic(data, 'python').map((l) => l.blockId)).toEqual(['transformer', 'nuovo'])
+    expect(ops.linksOfBlock(data, 'transformer').map((l) => l.topicId)).toEqual([
+      'machine-learning',
+      'matematica',
+      'python',
+      'reti-neurali',
+    ])
+  })
+
+  it('i tag si contano', () => {
+    let data = withBlock(demoData(), { id: 'transformer', title: 'Transformer', tags: ['da-studiare', 'esame'] })
+    data = withBlock(data, { id: 'python', title: 'Python', tags: ['da-studiare'] })
+    expect(ops.allTags(data)).toEqual([
+      ['da-studiare', 2],
+      ['esame', 1],
+    ])
+    expect(normalizeTag('  #Da Studiare ')).toBe('da-studiare')
+    expect(normalizeTag(' # ')).toBe('')
   })
 })
 
-describe('testo condiviso', () => {
-  it('una modifica fatta da una pagina si vede in tutte le pagine, senza copie', () => {
-    let data = demoData()
-    data = ops.setContent(data, 'transformer', textToDoc('Testo nuovo'))
+describe('modifiche applicate subito mentre si scrive', () => {
+  it('una modifica del testo vale per il blocco in tutte le pagine, senza copie', () => {
+    const data = ops.setContent(demoData(), 'transformer', textToDoc('Testo nuovo'))
     for (const page of ['python', 'matematica', 'machine-learning', 'reti-neurali']) {
       const [link] = ops.linksOfTopic(data, page)
       expect(docToText(data.blocks[link.blockId].content)).toBe('Testo nuovo')
     }
-    const transformerBlocks = Object.values(data.blocks).filter((b) => b.title === 'Transformer')
-    expect(transformerBlocks).toHaveLength(1)
   })
 
-  it('non modifica i dati ricevuti', () => {
+  it('non modificano i dati ricevuti', () => {
     const data = demoData()
     const before = JSON.stringify(data)
     ops.setContent(data, 'transformer', textToDoc('Altro'))
+    ops.setPerspective(data, 'transformer-python', 'Altro')
     expect(JSON.stringify(data)).toBe(before)
   })
-})
 
-describe('prospettive', () => {
   it('ogni argomento ha il suo testo aggiuntivo', () => {
-    let data = demoData()
-    data = ops.setPerspective(data, 'transformer-python', 'Usa torch.nn.MultiheadAttention.')
+    const data = ops.setPerspective(demoData(), 'transformer-python', 'Usa torch.nn.MultiheadAttention.')
     expect(data.links['transformer-python'].perspective).toBe('Usa torch.nn.MultiheadAttention.')
     expect(data.links['transformer-matematica'].perspective).toBe('Prodotti scalari, algebra lineare, softmax.')
   })
-})
 
-describe('collegamenti', () => {
-  it('non duplicano un collegamento esistente e non collegano un blocco a sé stesso', () => {
-    const data = demoData()
-    expect(ops.link(data, 'transformer', 'python')).toBe(data)
-    expect(ops.link(data, 'python', 'python')).toBe(data)
-  })
-
-  it('mettono un nuovo blocco in fondo alla pagina', () => {
+  it('una modifica dentro un passaggio evidenziato lo rende «da rivedere»', () => {
     let data = demoData()
-    const r = ops.createBlock(data)
-    data = ops.link(r.data, r.id, 'python')
-    expect(ops.linksOfTopic(data, 'python').map((l) => l.blockId)).toEqual(['transformer', r.id])
+    const python = data.links['transformer-python']
+    expect(highlightNeedsReview(python, data.blocks.transformer)).toBe(false)
+    data = ops.setContent(data, 'transformer', textToDoc('Un Transformer si scrive in Python.'))
+    expect(highlightNeedsReview(python, data.blocks.transformer)).toBe(true)
   })
 
-  it('permettono di cambiare l’ordine dei blocchi', () => {
-    let data = demoData()
-    const r = ops.createBlock(data)
-    data = ops.link(r.data, r.id, 'python')
-    const newLink = ops.linksOfTopic(data, 'python')[1]
-    data = ops.move(data, newLink.id, -1)
-    expect(ops.linksOfTopic(data, 'python').map((l) => l.blockId)).toEqual([r.id, 'transformer'])
-  })
-
-  it('anche una pagina può essere collegata a un’altra pagina', () => {
-    const data = ops.link(demoData(), 'reti-neurali', 'machine-learning')
-    const blocks = ops.linksOfTopic(data, 'machine-learning').map((l) => l.blockId)
-    expect(blocks).toContain('reti-neurali')
-  })
-})
-
-describe('eliminazione', () => {
-  it('elimina il blocco e tutti i suoi collegamenti', () => {
-    const data = ops.deleteBlock(demoData(), 'transformer')
-    expect(data.blocks.transformer).toBeUndefined()
-    expect(Object.values(data.links)).toHaveLength(0)
+  it('la condizione di una pagina dinamica si applica e si toglie', () => {
+    const rule = { type: 'tag' as const, tag: 'esame', not: false }
+    let data = ops.setCondition(demoData(), 'python', { mode: 'all', rules: [rule] })
+    expect(data.blocks.python.condition?.rules).toEqual([rule])
+    data = ops.setCondition(data, 'python', null)
+    expect(data.blocks.python.condition).toBeNull()
+    expect(ruleIsComplete(rule)).toBe(true)
+    expect(ruleIsComplete({ type: 'text', words: ' ,; ', not: false })).toBe(false)
   })
 })

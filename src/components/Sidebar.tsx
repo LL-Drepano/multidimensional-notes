@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react'
-import { backend } from '../backend'
 import { blockLabel } from '../model'
 import { allTags } from '../operations'
 import { useStore } from '../store'
@@ -64,16 +63,14 @@ export function Sidebar() {
         <input value={newTitle} placeholder="Nuova pagina…" onChange={(e) => setNewTitle(e.target.value)} />
         <button type="submit">Crea</button>
       </form>
-      {backend.kind === 'desktop' && (
-        <button
-          type="button"
-          className="nav-item"
-          title="Ogni file diventa una pagina e ogni sezione un blocco della pagina"
-          onClick={() => store.importMarkdown()}
-        >
-          Importa da Markdown…
-        </button>
-      )}
+      <button
+        type="button"
+        className="nav-item"
+        title="Ogni file diventa una pagina e ogni sezione un blocco della pagina"
+        onClick={() => store.importMarkdown()}
+      >
+        Importa da Markdown…
+      </button>
 
       {tags.length > 0 && (
         <>
