@@ -1,12 +1,12 @@
 //! Esportazione delle note in file leggibili senza l'app: un file Markdown
 //! per ogni pagina e un file JSON con tutti i dati.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::{Block, Data, Error, Result, doc_to_text};
+use crate::{Block, Data, Error, Result, doc_to_text, files};
 
 /// Nome del file JSON con tutti i dati.
 pub const JSON_FILE: &str = "notes.json";
@@ -182,6 +182,14 @@ fn node_to_markdown(node: &Value, indent: &str) -> String {
             format!("{indent}$$\n{}\n{indent}$$", lines.join("\n"))
         }
         "horizontalRule" => format!("{indent}---"),
+        "image" => {
+            // Obsidian legge la larghezza scritta dopo il testo alternativo: `![testo|300](file)`.
+            let attr = |name: &str| node.pointer(&format!("/attrs/{name}")).cloned().unwrap_or(Value::Null);
+            let alt = attr("alt").as_str().unwrap_or("").replace(['[', ']', '|'], " ").trim().to_string();
+            let width = attr("width").as_f64().map(|w| format!("|{}", w.round() as i64)).unwrap_or_default();
+            let src = attr("src").as_str().unwrap_or("").replace(' ', "%20");
+            format!("{indent}![{alt}{width}]({src})")
+        }
         "table" => table_to_markdown(node, indent),
         _ => format!("{indent}{}", inline(node)),
     }
@@ -270,9 +278,14 @@ fn label(block: &Block) -> String {
 }
 
 /// Esporta tutti i dati nella cartella indicata. Restituisce il numero di
-/// file Markdown scritti.
-pub fn export(data: &Data, dir: &Path) -> Result<usize> {
+/// file Markdown scritti. Se c'è la cartella dei file delle note, le
+/// immagini e le copertine usate si copiano nella sottocartella `files`
+/// dell'esportazione, così i riferimenti `files/<nome>` valgono anche lì.
+pub fn export(data: &Data, dir: &Path, files_dir: Option<&Path>) -> Result<usize> {
     std::fs::create_dir_all(dir)?;
+    if let Some(source) = files_dir {
+        copy_files(data, source, &dir.join("files"))?;
+    }
 
     // File JSON con tutti i dati, più il testo semplice di ogni blocco.
     let blocks: Vec<Value> = data
@@ -319,8 +332,14 @@ pub fn export(data: &Data, dir: &Path) -> Result<usize> {
     let mut written = HashSet::new();
     for page in &pages {
         let tags_line = if page.tags.is_empty() { String::new() } else { format!("tags: [{}]\n", page.tags.join(", ")) };
-        let mut md =
-            format!("---\n{ID_KEY}: {}\npinned: {}\n{tags_line}---\n\n# {}\n", page.id, page.pinned, page.title.trim());
+        let icon_line = if page.icon.is_empty() { String::new() } else { format!("icon: \"{}\"\n", page.icon) };
+        let cover_line = if page.cover.is_empty() { String::new() } else { format!("cover: \"{}\"\n", page.cover) };
+        let mut md = format!(
+            "---\n{ID_KEY}: {}\npinned: {}\n{tags_line}{icon_line}{cover_line}---\n\n# {}\n",
+            page.id,
+            page.pinned,
+            page.title.trim()
+        );
         let parents: Vec<String> = links_of_block(data, &page.id).map(|l| link_to(&l.topic_id)).collect();
         if !parents.is_empty() {
             md += &format!("\nCollegata a: {}\n", parents.join(", "));
@@ -366,6 +385,29 @@ pub fn export(data: &Data, dir: &Path) -> Result<usize> {
         }
     }
     Ok(pages.len())
+}
+
+/// Copia nella cartella `to` i file usati dalle immagini e dalle copertine,
+/// se non ci sono già con la stessa dimensione.
+fn copy_files(data: &Data, from: &Path, to: &Path) -> Result<()> {
+    let mut names = BTreeSet::new();
+    for block in data.blocks.values() {
+        files::referenced(&block.content, &mut names);
+        if let Some(name) = files::name_of(&block.cover) {
+            names.insert(name.to_string());
+        }
+    }
+    for name in names {
+        let source = from.join(&name);
+        let Ok(meta) = std::fs::metadata(&source) else { continue };
+        let target = to.join(&name);
+        if std::fs::metadata(&target).is_ok_and(|m| m.len() == meta.len()) {
+            continue;
+        }
+        std::fs::create_dir_all(to)?;
+        std::fs::copy(&source, &target)?;
+    }
+    Ok(())
 }
 
 /// Sezione `##` di un blocco nel file di una pagina. `link` è il collegamento
@@ -433,7 +475,7 @@ mod tests {
     fn esporta_una_pagina_markdown_per_argomento_e_il_json() {
         let dir = tempfile::tempdir().unwrap();
         let s = Store::open_in_memory().unwrap();
-        let n = export(&s.load().unwrap(), dir.path()).unwrap();
+        let n = export(&s.load().unwrap(), dir.path(), None).unwrap();
         assert_eq!(n, 5); // quattro pagine più il blocco Transformer, che ha un titolo
         let python = std::fs::read_to_string(dir.path().join("Python.md")).unwrap();
         assert!(python.starts_with("---\nmdnotes-id: python\n"));
@@ -459,7 +501,7 @@ mod tests {
         let s = Store::open_in_memory().unwrap();
         s.add_tag("python", "linguaggio").unwrap();
         s.add_tag("transformer", "da-studiare").unwrap();
-        export(&s.load().unwrap(), dir.path()).unwrap();
+        export(&s.load().unwrap(), dir.path(), None).unwrap();
         let python = std::fs::read_to_string(dir.path().join("Python.md")).unwrap();
         assert!(python.contains("pinned: true\ntags: [linguaggio]\n---"));
         assert!(python.contains("\nTag: #da-studiare\n"));
@@ -477,7 +519,7 @@ mod tests {
         // Un blocco collegato a mano compare una volta sola, con la sua prospettiva.
         s.link("python", &page, "Linguaggio da ripassare").unwrap();
         s.add_tag("python", "da-studiare").unwrap();
-        export(&s.load().unwrap(), dir.path()).unwrap();
+        export(&s.load().unwrap(), dir.path(), None).unwrap();
         let md = std::fs::read_to_string(dir.path().join("Da studiare.md")).unwrap();
         assert!(md.contains("\n*Pagina dinamica. Condizione: ha il tag «da-studiare».*\n"), "{md}");
         assert!(md.contains("\n## Transformer\n"));
@@ -496,10 +538,10 @@ mod tests {
         let mut s = Store::open_in_memory().unwrap();
         let id = s.create_block("Da eliminare", None, true).unwrap();
         std::fs::write(dir.path().join("Mio file.md"), "appunti miei").unwrap();
-        export(&s.load().unwrap(), dir.path()).unwrap();
+        export(&s.load().unwrap(), dir.path(), None).unwrap();
         assert!(dir.path().join("Da eliminare.md").exists());
         s.delete_block(&id).unwrap();
-        export(&s.load().unwrap(), dir.path()).unwrap();
+        export(&s.load().unwrap(), dir.path(), None).unwrap();
         assert!(!dir.path().join("Da eliminare.md").exists());
         assert_eq!(std::fs::read_to_string(dir.path().join("Mio file.md")).unwrap(), "appunti miei");
     }
@@ -510,7 +552,7 @@ mod tests {
         let mut s = Store::open_in_memory().unwrap();
         s.create_block("A/B: prova?", None, false).unwrap();
         s.create_block("python", None, false).unwrap();
-        export(&s.load().unwrap(), dir.path()).unwrap();
+        export(&s.load().unwrap(), dir.path(), None).unwrap();
         assert!(dir.path().join("A_B_ prova_.md").exists());
         assert_eq!(file_stem(&"x".repeat(300)).chars().count(), MAX_STEM_CHARS);
         assert_eq!(file_stem("con"), "con_");
@@ -554,6 +596,27 @@ mod tests {
             doc_to_markdown(&doc),
             "- [x] fatto\n- [ ] da fare\n\n> [!note] ⚠️\n> Attenzione\n>\n> seconda riga\n\n> [!summary]- Interprete\n> contenuto\n\n> citazione"
         );
+    }
+
+    #[test]
+    fn esporta_immagini_icona_e_copertina() {
+        let doc = json!({ "type": "doc", "content": [
+            { "type": "image", "attrs": { "src": "files/schema 1.png", "alt": "Schema [rete]", "width": 320.4 } },
+            { "type": "image", "attrs": { "src": "https://example.com/a.png", "alt": null, "width": null } },
+        ] });
+        assert_eq!(doc_to_markdown(&doc), "![Schema  rete|320](files/schema%201.png)\n\n![](https://example.com/a.png)");
+
+        let notes = tempfile::tempdir().unwrap();
+        let files_dir = notes.path().join("files");
+        let name = files::save(&files_dir, "copertina.png", b"png").unwrap();
+        let s = Store::open_in_memory().unwrap();
+        s.set_icon("python", "🐍").unwrap();
+        s.set_cover("python", &format!("files/{name}")).unwrap();
+        let out = tempfile::tempdir().unwrap();
+        export(&s.load().unwrap(), out.path(), Some(&files_dir)).unwrap();
+        let md = std::fs::read_to_string(out.path().join("Python.md")).unwrap();
+        assert!(md.contains("icon: \"🐍\"\n") && md.contains(&format!("cover: \"files/{name}\"\n")), "{md}");
+        assert_eq!(std::fs::read(out.path().join("files").join(&name)).unwrap(), b"png");
     }
 
     #[test]

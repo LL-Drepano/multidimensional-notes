@@ -27,6 +27,14 @@ export interface Backend {
   setPinned(id: Id, pinned: boolean): Promise<Data>
   /** Carattere della pagina: vuoto (predefinito), «serif» o «mono». */
   setFont(id: Id, font: string): Promise<Data>
+  /** Icona della pagina: un'emoji, oppure vuoto. */
+  setIcon(id: Id, icon: string): Promise<Data>
+  /** Copertina della pagina: «files/<nome>», «gradient:N» oppure vuoto. */
+  setCover(id: Id, cover: string): Promise<Data>
+  /** Salva un file incollato o trascinato nella cartella dei file; restituisce il riferimento «files/<nome>». */
+  saveFile(file: File): Promise<string>
+  /** Chiede un'immagine sul disco e la copia nella cartella dei file; null se l'utente chiude la finestra. */
+  pickImage(): Promise<string | null>
   link(blockId: Id, topicId: Id): Promise<Data>
   unlink(linkId: Id): Promise<Data>
   setPerspective(linkId: Id, perspective: string): Promise<void>
@@ -63,6 +71,24 @@ export const backend: Backend = {
   setTitle: (id, title) => invoke('set_title', { id, title }),
   setPinned: (id, pinned) => invoke('set_pinned', { id, pinned }),
   setFont: (id, font) => invoke('set_font', { id, font }),
+  setIcon: (id, icon) => invoke('set_icon', { id, icon }),
+  setCover: (id, cover) => invoke('set_cover', { id, cover }),
+  saveFile: async (file) => {
+    // I byte del file arrivano a Rust così come sono, senza passare dal JSON.
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    const name = await invoke<string>('save_file', bytes, {
+      headers: { 'x-file-name': encodeURIComponent(file.name || 'immagine.png') },
+    })
+    return `files/${name}`
+  },
+  pickImage: async () => {
+    const path = await open({
+      title: 'Immagine',
+      filters: [{ name: 'Immagini', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif'] }],
+    })
+    if (typeof path !== 'string') return null
+    return `files/${await invoke<string>('copy_file', { path })}`
+  },
   link: (blockId, topicId) => invoke('link', { blockId, topicId }),
   unlink: (linkId) => invoke('unlink', { linkId }),
   setPerspective: (linkId, perspective) => invoke('set_perspective', { linkId, perspective }),

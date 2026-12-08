@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { blockLabel, type Id } from '../model'
 import { linksOfBlock, linksOfTopic } from '../operations'
 import { useStore } from '../store'
@@ -6,7 +6,10 @@ import { localGraph } from '../graph'
 import { BlockCard } from './BlockCard'
 import { ConditionEditor } from './ConditionEditor'
 import { DynamicResults } from './DynamicResults'
+import { EmojiPicker } from './EmojiPicker'
 import { GraphCanvas } from './GraphCanvas'
+import { randomGradient } from '../covers'
+import { PageCover } from './PageCover'
 import { PageMenu } from './PageMenu'
 import { RichEditor } from './RichEditor'
 import { TagEditor } from './TagEditor'
@@ -18,6 +21,9 @@ export function PageView({ id }: { id: Id }) {
   const kinds = useStore((s) => s.kinds)
   const store = useStore.getState()
   const page = blocks[id]
+  // Pagina per cui è aperta la scelta dell'icona: cambiando pagina il riquadro si chiude.
+  const [pickerFor, setPickerFor] = useState<Id | null>(null)
+  const picker = pickerFor === id
 
   const children = useMemo(() => linksOfTopic({ blocks, links, kinds }, id), [blocks, links, kinds, id])
   const childIds = useMemo(() => children.map((l) => l.blockId), [children])
@@ -40,7 +46,44 @@ export function PageView({ id }: { id: Id }) {
 
   return (
     <main className={`page font-${page.font || 'default'}`}>
-      <header className="page__header reveal">
+      {page.cover && <PageCover page={page} />}
+      <header className={page.cover ? 'page__header page__header--cover reveal' : 'page__header reveal'}>
+        {page.icon && (
+          <button type="button" className="page__icon" title="Cambia icona" onClick={() => setPickerFor(id)}>
+            {page.icon}
+          </button>
+        )}
+        {(!page.icon || !page.cover) && (
+          <div className="page__add">
+            {!page.icon && (
+              <button type="button" className="page__add-button" onClick={() => setPickerFor(id)}>
+                ☺ Aggiungi icona
+              </button>
+            )}
+            {!page.cover && (
+              <button type="button" className="page__add-button" onClick={() => store.setCover(id, randomGradient())}>
+                ▭ Aggiungi copertina
+              </button>
+            )}
+          </div>
+        )}
+        {picker && (
+          <EmojiPicker
+            onPick={(emoji) => {
+              store.setIcon(id, emoji)
+              setPickerFor(null)
+            }}
+            onRemove={
+              page.icon
+                ? () => {
+                    store.setIcon(id, '')
+                    setPickerFor(null)
+                  }
+                : undefined
+            }
+            onClose={() => setPickerFor(null)}
+          />
+        )}
         <div className="page__title-row">
           <input
             className="page__title"

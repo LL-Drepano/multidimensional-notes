@@ -1,4 +1,5 @@
 import type { ChainedCommands } from '@tiptap/core'
+import { insertImageFromDisk } from './Image'
 
 /**
  * Tipi di elemento che si possono inserire con il menu «/» o scegliere con
@@ -109,6 +110,19 @@ export const BLOCK_TYPES: BlockType[] = [
     icon: '▦',
     keywords: ['tabella', 'table', 'griglia'],
     apply: (c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
+  },
+  {
+    id: 'image',
+    label: 'Immagine',
+    icon: '🖼',
+    keywords: ['immagine', 'image', 'foto', 'figura', 'picture'],
+    apply: (c) =>
+      c
+        .command(({ editor }) => {
+          void insertImageFromDisk(editor)
+          return true
+        })
+        .run(),
   },
   {
     id: 'divider',

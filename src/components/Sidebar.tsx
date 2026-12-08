@@ -30,6 +30,7 @@ export function Sidebar() {
         className={view === 'page' && b.id === currentId ? 'nav-item nav-item--active' : 'nav-item'}
         onClick={() => store.open(b.id)}
       >
+        {b.icon && <span className="nav-item__icon">{b.icon}</span>}
         {blockLabel(b)}
         {b.condition && <span className="sidebar__count"> · dinamica</span>}
       </button>

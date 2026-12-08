@@ -8,6 +8,8 @@ import { Placeholder } from '@tiptap/extensions'
 import StarterKit from '@tiptap/starter-kit'
 import { Callout } from './editor/Callout'
 import { CodeBlock } from './editor/CodeBlock'
+import { EmojiSuggestion } from './editor/EmojiSuggestion'
+import { ImageFiles, NoteImage } from './editor/Image'
 import { MathEditing } from './editor/MathEditing'
 import { SlashCommand } from './editor/SlashCommand'
 import { PerspectiveHighlights } from './highlights'
@@ -47,6 +49,10 @@ export function editorExtensions(placeholder: string) {
     BlockMath.configure({ katexOptions: { displayMode: true, throwOnError: false } }),
     InlineMath.configure({ katexOptions: { throwOnError: false } }),
     MathEditing,
+    // Immagini incollate, trascinate o scelte dal disco, ed emoji con «:» (passo 4.7).
+    NoteImage,
+    ImageFiles,
+    EmojiSuggestion,
     // Tabelle (passo 4.6): le colonne si allargano trascinando il bordo destro di una cella.
     TableKit.configure({ table: { resizable: true, cellMinWidth: 60 } }),
     SlashCommand,

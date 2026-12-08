@@ -25,6 +25,10 @@ export interface Block {
   condition: Condition | null
   /** Carattere della pagina: vuoto (predefinito), «serif» o «mono». */
   font: string
+  /** Icona della pagina: un'emoji, oppure vuoto. */
+  icon: string
+  /** Copertina della pagina: vuoto, un'immagine («files/<nome>») o una sfumatura («gradient:1» … «gradient:8»). */
+  cover: string
 }
 
 /**

@@ -39,6 +39,8 @@ interface State extends Data {
   setPinned: (id: Id, pinned: boolean) => void
   /** Carattere della pagina: vuoto (predefinito), «serif» o «mono». */
   setFont: (id: Id, font: string) => void
+  setIcon: (id: Id, icon: string) => void
+  setCover: (id: Id, cover: string) => void
   /** Tema dell'interfaccia (chiaro, scuro, carta o come Windows). */
   theme: Theme
   setTheme: (theme: Theme) => void
@@ -164,6 +166,8 @@ export const useStore = create<State>()((set, get) => {
     setTitle: (id, title) => textEdit((d) => ops.setTitle(d, id, title), backend.setTitle(id, title)),
     setPinned: (id, pinned) => structural(backend.setPinned(id, pinned)),
     setFont: (id, font) => structural(backend.setFont(id, font)),
+    setIcon: (id, icon) => structural(backend.setIcon(id, icon)),
+    setCover: (id, cover) => structural(backend.setCover(id, cover)),
     theme: savedTheme(),
     setTheme: (theme) => {
       applyTheme(theme)

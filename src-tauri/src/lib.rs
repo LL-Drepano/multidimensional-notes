@@ -3,12 +3,13 @@
 //! I comandi sono funzioni sincrone, quindi Tauri li esegue uno alla volta
 //! nell'ordine in cui arrivano dall'interfaccia.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use mdnotes_core::export::{default_export_dir, export};
+use mdnotes_core::files;
 use mdnotes_core::import::ImportReport;
 use mdnotes_core::{Condition, Data, SearchHit, Store, default_db_path};
 use serde::Serialize;
@@ -19,6 +20,8 @@ struct AppState {
     store: Mutex<Store>,
     db_path: String,
     export_dir: PathBuf,
+    /// Cartella delle immagini e delle copertine, accanto al database.
+    files_dir: PathBuf,
     /// Vero quando i dati sono cambiati dopo l'ultima esportazione.
     dirty: AtomicBool,
 }
@@ -92,6 +95,69 @@ fn set_title(state: State<AppState>, id: String, title: String) -> CmdResult<()>
 #[tauri::command]
 fn set_font(state: State<AppState>, id: String, font: String) -> CmdResult<Data> {
     change(&state, |s| s.set_font(&id, &font))
+}
+
+#[tauri::command]
+fn set_icon(state: State<AppState>, id: String, icon: String) -> CmdResult<Data> {
+    change(&state, |s| s.set_icon(&id, &icon))
+}
+
+#[tauri::command]
+fn set_cover(state: State<AppState>, id: String, cover: String) -> CmdResult<Data> {
+    change(&state, |s| s.set_cover(&id, &cover))
+}
+
+/// Salva nella cartella dei file un file incollato o trascinato nell'app.
+/// I byte arrivano così come sono, senza essere trasformati in JSON; il nome
+/// originale arriva nell'intestazione `x-file-name`, codificato come in un URL.
+/// Restituisce il nome del file salvato.
+#[tauri::command]
+fn save_file(state: State<AppState>, request: tauri::ipc::Request) -> CmdResult<String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("il file non è arrivato".into());
+    };
+    let name = request.headers().get("x-file-name").and_then(|v| v.to_str().ok()).map(decode).unwrap_or_default();
+    files::save(&state.files_dir, &name, bytes).map_err(|e| e.to_string())
+}
+
+/// Copia nella cartella dei file un file scelto sul disco; restituisce il nome del file copiato.
+#[tauri::command]
+fn copy_file(state: State<AppState>, path: String) -> CmdResult<String> {
+    files::copy(&state.files_dir, Path::new(&path)).map_err(|e| e.to_string())
+}
+
+/// Decodifica le sequenze `%XX` di un URL.
+fn decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = bytes.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
+        match (bytes[i], hex) {
+            (b'%', Some(byte)) => {
+                out.push(byte);
+                i += 3;
+            }
+            (byte, _) => {
+                out.push(byte);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Risposta del protocollo `mdfile`, con cui l'interfaccia mostra i file
+/// della cartella dei file: `http://mdfile.localhost/<nome>` in Windows.
+fn serve_file(dir: &Path, request: &tauri::http::Request<Vec<u8>>) -> tauri::http::Response<Vec<u8>> {
+    let name = decode(request.uri().path().trim_start_matches('/'));
+    let found = files::is_safe_name(&name).then(|| std::fs::read(dir.join(&name)).ok()).flatten();
+    let builder = tauri::http::Response::builder().header("Access-Control-Allow-Origin", "*");
+    let response = match found {
+        Some(bytes) => builder.header("Content-Type", files::mime_type(&name)).body(bytes),
+        None => builder.status(404).body(Vec::new()),
+    };
+    response.unwrap_or_else(|_| tauri::http::Response::new(Vec::new()))
 }
 
 #[tauri::command]
@@ -204,7 +270,8 @@ fn background_work(app: AppHandle) {
             }
             if state.dirty.swap(false, Ordering::SeqCst) {
                 let data = state.store.lock().map_err(|e| e.to_string()).and_then(|s| s.load().map_err(|e| e.to_string()));
-                let error = data.and_then(|d| export(&d, &state.export_dir).map_err(|e| e.to_string())).err();
+                let error =
+                    data.and_then(|d| export(&d, &state.export_dir, Some(&state.files_dir)).map_err(|e| e.to_string())).err();
                 if let Some(e) = &error {
                     log::warn!("esportazione non riuscita: {e}");
                 }
@@ -220,10 +287,14 @@ fn background_work(app: AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // La cartella dei file serve già al protocollo `mdfile`, che si registra prima di `setup`.
+    let files_dir = default_db_path().map(|p| files::files_dir(&p)).unwrap_or_else(|_| PathBuf::from("files"));
+    let served = files_dir.clone();
     tauri::Builder::default()
+        .register_uri_scheme_protocol("mdfile", move |_ctx, request| serve_file(&served, &request))
         // Finestra di scelta della cartella da importare.
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
+        .setup(move |app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;
             }
@@ -235,6 +306,7 @@ pub fn run() {
                 store: Mutex::new(store),
                 db_path: path.display().to_string(),
                 export_dir,
+                files_dir,
                 // La prima esportazione avviene all'avvio.
                 dirty: AtomicBool::new(true),
             });
@@ -251,6 +323,10 @@ pub fn run() {
             set_title,
             set_pinned,
             set_font,
+            set_icon,
+            set_cover,
+            save_file,
+            copy_file,
             link,
             unlink,
             set_perspective,

@@ -22,6 +22,8 @@ export function withBlock(data: Data, fields: Partial<Block> & { id: Id }): Data
     tags: [],
     condition: null,
     font: '',
+    icon: '',
+    cover: '',
     ...fields,
   }
   return { ...data, blocks: { ...data.blocks, [block.id]: block } }

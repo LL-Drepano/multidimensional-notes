@@ -290,6 +290,8 @@ fn run(cli: Cli) -> AnyResult<()> {
         Some(p) => p,
         None => default_db_path()?,
     };
+    // Immagini e copertine: l'esportazione le copia accanto ai file Markdown.
+    let files_dir = mdnotes_core::files::files_dir(&path);
     let out = Out { json: cli.json };
     if let Command::Path = cli.command {
         out.print(
@@ -630,7 +632,7 @@ fn run(cli: Cli) -> AnyResult<()> {
         }
         Command::Export { dir } => {
             let dir = dir.unwrap_or(export_dir.clone());
-            let pages = export(&store.load()?, &dir)?;
+            let pages = export(&store.load()?, &dir, Some(&files_dir))?;
             out.done(
                 &format!("Esportate {pages} pagine in {}.", dir.display()),
                 json!({ "dir": dir.display().to_string(), "pages": pages }),
@@ -638,7 +640,7 @@ fn run(cli: Cli) -> AnyResult<()> {
         }
     }
     // Dopo una modifica la cartella di esportazione resta aggiornata anche se l'app è chiusa.
-    if modifies && let Err(e) = store.load().map_err(|e| e.to_string()).and_then(|d| export(&d, &export_dir).map_err(|e| e.to_string())) {
+    if modifies && let Err(e) = store.load().map_err(|e| e.to_string()).and_then(|d| export(&d, &export_dir, Some(&files_dir)).map_err(|e| e.to_string())) {
         eprintln!("attenzione: esportazione in {} non riuscita: {e}", export_dir.display());
     }
     Ok(())

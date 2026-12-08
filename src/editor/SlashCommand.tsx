@@ -66,7 +66,7 @@ const SlashList = forwardRef<ListHandle, SuggestionProps<BlockType>>(function Sl
 })
 
 /** Mette l'elenco sotto il cursore; se sotto non c'è spazio, sopra. */
-function place(element: HTMLElement, rect: DOMRect | null | undefined) {
+export function place(element: HTMLElement, rect: DOMRect | null | undefined) {
   if (!rect) return
   const anchor = { getBoundingClientRect: () => rect }
   void computePosition(anchor, element, {

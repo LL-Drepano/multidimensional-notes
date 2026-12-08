@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub mod export;
+pub mod files;
 pub mod import;
 
 pub type Id = String;
@@ -41,10 +42,24 @@ pub struct Block {
     /// Carattere della pagina: vuoto (predefinito), `serif` o `mono` (vedi [`FONTS`]).
     #[serde(default)]
     pub font: String,
+    /// Icona della pagina: un'emoji, oppure vuoto.
+    #[serde(default)]
+    pub icon: String,
+    /// Copertina della pagina: vuoto, un'immagine (`files/<nome>`) o una
+    /// sfumatura (`gradient:1` … `gradient:8`, vedi [`set_cover`](Store::set_cover)).
+    #[serde(default)]
+    pub cover: String,
 }
 
 /// Caratteri che si possono scegliere per una pagina, oltre a quello predefinito (vuoto).
 pub const FONTS: [&str; 2] = ["serif", "mono"];
+
+/// Numero di sfumature che si possono scegliere come copertina di una pagina.
+pub const GRADIENTS: u32 = 8;
+
+/// Lunghezza massima, in caratteri, dell'icona di una pagina (un'emoji può
+/// essere fatta di più caratteri, per esempio con il colore della pelle).
+const MAX_ICON_CHARS: usize = 16;
 
 /// Condizione di una pagina dinamica: un elenco di regole, combinate secondo `mode`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -245,6 +260,10 @@ pub enum Error {
     EmptyTag,
     #[error("carattere sconosciuto: «{0}» (si può scegliere fra «serif», «mono» e quello predefinito)")]
     UnknownFont(String),
+    #[error("icona non valida: «{0}» (deve essere un'emoji)")]
+    InvalidIcon(String),
+    #[error("copertina non valida: «{0}» (deve essere un file della cartella «files» o una sfumatura da «gradient:1» a «gradient:8»)")]
+    InvalidCover(String),
     #[error("ci sono {count} blocchi con il titolo «{reference}»: usa l'identificativo")]
     Ambiguous { reference: String, count: usize },
     #[error("cartella dei dati dell'utente non trovata")]
@@ -372,7 +391,7 @@ CREATE VIRTUAL TABLE search_index USING fts5(
 ";
 
 const LINK_COLUMNS: &str = "id, block_id, topic_id, perspective, ord, kind, highlight";
-const BLOCK_COLUMNS: &str = "id, title, content, pinned, created_at, updated_at, condition, font";
+const BLOCK_COLUMNS: &str = "id, title, content, pinned, created_at, updated_at, condition, font, icon, cover";
 
 /// Accesso ai dati salvati in un database SQLite.
 pub struct Store {
@@ -451,6 +470,14 @@ impl Store {
             self.conn.execute_batch(
                 "ALTER TABLE blocks ADD COLUMN font TEXT NOT NULL DEFAULT '';
                  PRAGMA user_version = 6;",
+            )?;
+        }
+        if version < 7 {
+            // Icona e copertina della pagina (passo 4.7).
+            self.conn.execute_batch(
+                "ALTER TABLE blocks ADD COLUMN icon TEXT NOT NULL DEFAULT '';
+                 ALTER TABLE blocks ADD COLUMN cover TEXT NOT NULL DEFAULT '';
+                 PRAGMA user_version = 7;",
             )?;
         }
         // L'indice si costruisce quando lo schema è completo. Dalla versione 6 il
@@ -668,11 +695,13 @@ impl Store {
                 r.get::<_, i64>(5)?,
                 r.get::<_, String>(6)?,
                 r.get::<_, String>(7)?,
+                r.get::<_, String>(8)?,
+                r.get::<_, String>(9)?,
             ))
         })?;
         let mut blocks = Vec::new();
         for row in rows {
-            let (id, title, content, pinned, created_at, updated_at, condition, font) = row?;
+            let (id, title, content, pinned, created_at, updated_at, condition, font, icon, cover) = row?;
             blocks.push(Block {
                 id,
                 title,
@@ -683,6 +712,8 @@ impl Store {
                 tags: Vec::new(),
                 condition: if condition.is_empty() { None } else { Some(serde_json::from_str(&condition)?) },
                 font,
+                icon,
+                cover,
             });
         }
         let mut stmt = self.conn.prepare("SELECT tag FROM block_tags WHERE block_id = ?1 ORDER BY tag")?;
@@ -766,6 +797,27 @@ impl Store {
             return Err(Error::UnknownFont(font.to_string()));
         }
         self.update_block(id, "font", &font)
+    }
+
+    /// Sceglie l'icona della pagina: un'emoji, oppure vuoto per toglierla.
+    pub fn set_icon(&self, id: &str, icon: &str) -> Result<()> {
+        let icon = icon.trim();
+        if icon.chars().count() > MAX_ICON_CHARS || icon.chars().any(|c| c.is_ascii_alphanumeric() || c.is_control()) {
+            return Err(Error::InvalidIcon(icon.to_string()));
+        }
+        self.update_block(id, "icon", &icon)
+    }
+
+    /// Sceglie la copertina della pagina: un file della cartella dei file
+    /// (`files/<nome>`), una sfumatura (`gradient:1` … `gradient:8`), oppure
+    /// vuoto per toglierla.
+    pub fn set_cover(&self, id: &str, cover: &str) -> Result<()> {
+        let cover = cover.trim();
+        let gradient = cover.strip_prefix("gradient:").and_then(|n| n.parse::<u32>().ok()).is_some_and(|n| (1..=GRADIENTS).contains(&n));
+        if !cover.is_empty() && !gradient && files::name_of(cover).is_none() {
+            return Err(Error::InvalidCover(cover.to_string()));
+        }
+        self.update_block(id, "cover", &cover)
     }
 
     /// Rende il blocco una pagina dinamica con la condizione indicata;
@@ -1203,10 +1255,32 @@ mod tests {
         assert_eq!(found(&s, "prospettiva"), ["b"]);
         assert_eq!(s.kinds().unwrap(), DEFAULT_KINDS);
         let version: i64 = s.conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 6);
+        assert_eq!(version, 7);
         assert_eq!(s.block("a").unwrap().font, "");
+        assert_eq!(s.block("a").unwrap().icon, "");
+        assert_eq!(s.block("a").unwrap().cover, "");
         assert_eq!(s.link_by_id("l").unwrap().highlight, "");
         assert_eq!(s.block("a").unwrap().condition, None);
+    }
+
+    #[test]
+    fn icona_e_copertina_della_pagina() {
+        let s = Store::open_in_memory().unwrap();
+        s.set_icon("python", " 🐍 ").unwrap();
+        s.set_cover("python", "gradient:3").unwrap();
+        let b = s.block("python").unwrap();
+        assert_eq!((b.icon.as_str(), b.cover.as_str()), ("🐍", "gradient:3"));
+        s.set_cover("python", "files/schema-1a2b3c4d.png").unwrap();
+        assert_eq!(s.block("python").unwrap().cover, "files/schema-1a2b3c4d.png");
+        s.set_icon("python", "👍🏽").unwrap();
+        assert!(matches!(s.set_icon("python", "ciao"), Err(Error::InvalidIcon(_))));
+        for wrong in ["gradient:0", "gradient:9", "files/../notes.db", "C:/immagine.png"] {
+            assert!(matches!(s.set_cover("python", wrong), Err(Error::InvalidCover(_))), "{wrong}");
+        }
+        s.set_icon("python", "").unwrap();
+        s.set_cover("python", "").unwrap();
+        let b = s.block("python").unwrap();
+        assert_eq!((b.icon.as_str(), b.cover.as_str()), ("", ""));
     }
 
     fn linked(topic: &str, kind: &str) -> Rule {
