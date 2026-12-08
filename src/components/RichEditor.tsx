@@ -2,6 +2,7 @@ import { EditorContent, useEditor, type Editor, type JSONContent } from '@tiptap
 import { useEffect, useRef } from 'react'
 import { editorExtensions } from '../editorExtensions'
 import { highlightsAtCursor, highlightsKey, type HighlightSpec } from '../highlights'
+import { BlockHandle } from '../editor/BlockHandle'
 import { FormatMenu } from './FormatMenu'
 
 /** Testo selezionato e prospettive il cui passaggio evidenziato contiene il cursore. */
@@ -37,7 +38,7 @@ function selectionInfo(editor: Editor): SelectionInfo {
 export function RichEditor({
   content,
   onChange,
-  placeholder = 'Scrivi qui…',
+  placeholder = 'Scrivi, o premi «/» per inserire un elemento',
   highlights = NO_HIGHLIGHTS,
   onSelection,
 }: Props) {
@@ -75,6 +76,7 @@ export function RichEditor({
   return (
     <>
       {editor && <FormatMenu editor={editor} />}
+      {editor && <BlockHandle editor={editor} />}
       <EditorContent editor={editor} className="rich-editor" />
     </>
   )

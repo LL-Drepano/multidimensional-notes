@@ -249,8 +249,8 @@ impl<'a> Builder<'a> {
 
     /// Aggiunge il contenuto di un blocco HTML. Notion scrive un riquadro di
     /// avviso come un blocco `<aside>` con l'icona, poi il testo in Markdown,
-    /// poi un blocco `</aside>`: il primo blocco apre una citazione, l'ultimo
-    /// la chiude.
+    /// poi un blocco `</aside>`: il primo blocco apre un callout, l'ultimo
+    /// lo chiude.
     fn add_html(&mut self, html: &str) {
         let lower = html.to_lowercase();
         let opens = lower.matches("<aside").count();
@@ -258,13 +258,13 @@ impl<'a> Builder<'a> {
         let nodes = self.html_nodes(html);
         if opens > closes {
             self.close_implicit();
-            self.stack.push(Frame { node: json!({ "type": "blockquote" }), kind: FrameKind::Aside, children: nodes, text: String::new() });
+            self.stack.push(Frame { node: json!({ "type": "callout" }), kind: FrameKind::Aside, children: nodes, text: String::new() });
             return;
         }
         if opens > 0 && opens == closes {
             // Riquadro intero in un solo blocco HTML.
             self.close_implicit();
-            let frame = Frame { node: json!({ "type": "blockquote" }), kind: FrameKind::Aside, children: nodes, text: String::new() };
+            let frame = Frame { node: json!({ "type": "callout" }), kind: FrameKind::Aside, children: nodes, text: String::new() };
             for node in finish_frame(frame) {
                 self.add(node);
             }
@@ -502,22 +502,23 @@ fn finish_frame(frame: Frame) -> Vec<Value> {
         FrameKind::Html => Vec::new(),
         FrameKind::Table => children,
         FrameKind::Aside => {
-            // L'icona del riquadro (per esempio 💡) sta da sola nel primo paragrafo: la si unisce al paragrafo seguente.
-            let is_icon = |n: &Value| {
-                let t = plain_text(n);
-                n["type"] == "paragraph" && !t.is_empty() && t.chars().count() <= 3 && !t.chars().any(char::is_alphanumeric)
-            };
-            if children.len() > 1 && is_icon(&children[0]) && children[1]["type"] == "paragraph" {
-                let icon = plain_text(&children.remove(0));
-                let mut content = vec![json!({ "type": "text", "text": format!("{icon} ") })];
-                content.extend(children[0]["content"].as_array().cloned().unwrap_or_default());
-                children[0]["content"] = Value::Array(content);
+            // Il riquadro diventa un callout (passo 4.3). L'icona (per esempio 💡) sta da sola nel primo
+            // paragrafo, come la scrive Notion, oppure all'inizio del primo paragrafo: diventa l'icona del callout.
+            let is_icon = |t: &str| !t.is_empty() && t.chars().count() <= 3 && !t.is_ascii() && !t.chars().any(char::is_alphanumeric);
+            let mut icon = "💡".to_string();
+            if children.first().is_some_and(|n| n["type"] == "paragraph" && is_icon(&plain_text(n))) {
+                icon = plain_text(&children.remove(0));
+            } else if let Some(first) = children.first_mut().filter(|n| n["type"] == "paragraph").and_then(|n| n.pointer_mut("/content/0")) {
+                let text = first["text"].as_str().unwrap_or_default().to_string();
+                if let Some((head, rest)) = text.split_once(' ').filter(|(head, _)| first.get("marks").is_none() && is_icon(head)) {
+                    icon = head.to_string();
+                    first["text"] = json!(rest.trim_start());
+                }
             }
             if children.is_empty() {
                 children.push(json!({ "type": "paragraph" }));
             }
-            node["content"] = Value::Array(children);
-            vec![node]
+            vec![json!({ "type": "callout", "attrs": { "icon": icon, "color": "gray" }, "content": children })]
         }
         FrameKind::Block | FrameKind::Inline | FrameKind::Implicit => {
             match node["type"].as_str() {
@@ -1268,15 +1269,16 @@ mod tests {
         // Una definizione non diventa titolo: resta la prima riga del blocco.
         assert_eq!(doc_to_text(&blocks[2].content), "RAM = tavolo di lavoro\ndettaglio");
         let blocks: Vec<Block> = blocks.into_iter().filter(|b| !doc_to_text(&b.content).starts_with("RAM")).collect();
-        // Sottolineato e riquadro di avviso come citazione, con l'icona nel primo paragrafo.
+        // Sottolineato e riquadro di avviso come callout, con l'icona come attributo.
         let interprete = &blocks[0].content["content"];
         let testo = &interprete[0]["content"][0]["content"][0]["content"][1];
         assert_eq!(testo["text"], "testo");
         let marks: Vec<&str> = testo["marks"].as_array().unwrap().iter().map(|m| m["type"].as_str().unwrap()).collect();
         assert_eq!(marks, ["bold", "underline"]);
-        assert_eq!(interprete[1]["type"], "blockquote");
-        assert_eq!(plain_text(&interprete[1]), "💡 Gli eseguibili si chiamano .exe.");
-        assert_eq!(blocks[2].content["content"][0]["type"], "blockquote");
+        assert_eq!(interprete[1]["type"], "callout");
+        assert_eq!(interprete[1]["attrs"], json!({ "icon": "💡", "color": "gray" }));
+        assert_eq!(plain_text(&interprete[1]), "Gli eseguibili si chiamano .exe.");
+        assert_eq!(blocks[2].content["content"][0]["type"], "callout");
         assert_eq!(doc_to_text(&blocks[3].content), "LIST: sequenza di valoriSET: valori unici");
         assert_eq!(blocks[3].content["content"][0]["content"][1], json!({ "type": "hardBreak" }));
     }
@@ -1299,8 +1301,9 @@ mod tests {
         assert_eq!(doc_to_text(&n[6]), "☑ fatto☐ da fare");
         assert_eq!(plain_text(&n[7]), "[immagine: schema]");
         assert_eq!(n[8]["type"], "horizontalRule");
-        assert_eq!(n[9]["type"], "blockquote");
-        assert_eq!(plain_text(&n[9]), "💡 Nota con codice");
+        // L'icona sulla stessa riga del testo diventa l'icona del callout.
+        assert_eq!(n[9]["type"], "callout");
+        assert_eq!(plain_text(&n[9]), "Nota con codice");
         assert_eq!(n[9]["content"][0]["content"][1]["marks"][0]["type"], "code");
     }
 

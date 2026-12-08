@@ -146,18 +146,45 @@ fn node_to_markdown(node: &Value, indent: &str) -> String {
                 .collect::<Vec<_>>()
                 .join("\n")
         }
-        "blockquote" => children(node)
-            .map(|c| node_to_markdown(c, ""))
-            .collect::<Vec<_>>()
-            .join("\n\n")
-            .lines()
-            .map(|l| format!("{indent}> {l}"))
+        "taskList" => children(node)
+            .map(|item| {
+                let done = item.pointer("/attrs/checked").and_then(Value::as_bool).unwrap_or(false);
+                let marker = if done { "- [x] " } else { "- [ ] " };
+                let inner_indent = format!("{indent}      ");
+                let parts: Vec<String> = children(item).map(|c| node_to_markdown(c, &inner_indent)).collect();
+                format!("{indent}{marker}{}", parts.join("\n").trim_start())
+            })
             .collect::<Vec<_>>()
             .join("\n"),
+        "blockquote" => quoted(&blocks_to_markdown(node), indent),
+        // Callout e toggle diventano callout di Obsidian («> [!tipo] titolo»); il toggle si può chiudere («-»).
+        "callout" => {
+            let icon = node.pointer("/attrs/icon").and_then(Value::as_str).unwrap_or("💡");
+            quoted(&format!("[!note] {icon}\n{}", blocks_to_markdown(node)), indent)
+        }
+        "details" => {
+            let open = node.pointer("/attrs/open").and_then(Value::as_bool).unwrap_or(false);
+            let summary = children(node).find(|c| kind(c) == "detailsSummary").map(inline).unwrap_or_default();
+            let content = children(node).find(|c| kind(c) == "detailsContent").map(blocks_to_markdown).unwrap_or_default();
+            quoted(&format!("[!summary]{} {summary}\n{content}", if open { "+" } else { "-" }), indent)
+        }
         "codeBlock" => format!("{indent}```\n{}\n{indent}```", doc_to_text(node)),
         "horizontalRule" => format!("{indent}---"),
         _ => format!("{indent}{}", inline(node)),
     }
+}
+
+/// Elementi contenuti in un nodo, uno dopo l'altro, separati da una riga vuota.
+fn blocks_to_markdown(node: &Value) -> String {
+    children(node).map(|c| node_to_markdown(c, "")).filter(|b| !b.is_empty()).collect::<Vec<_>>().join("\n\n")
+}
+
+/// Testo citato: ogni riga comincia con «> ».
+fn quoted(text: &str, indent: &str) -> String {
+    text.lines()
+        .map(|l| if l.is_empty() { format!("{indent}>") } else { format!("{indent}> {l}") })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Lunghezza massima, in caratteri, del nome di un file esportato senza
@@ -463,6 +490,27 @@ mod tests {
         ] });
         assert_eq!(doc_to_markdown(&doc), "### Titolo\n\n**grassetto** e `codice`\n\n- uno\n- due");
         assert_eq!(doc_to_markdown(&text_to_doc("")), "");
+    }
+
+    #[test]
+    fn esporta_cose_da_fare_callout_e_toggle() {
+        let p = |t: &str| json!({ "type": "paragraph", "content": [{ "type": "text", "text": t }] });
+        let doc = json!({ "type": "doc", "content": [
+            { "type": "taskList", "content": [
+                { "type": "taskItem", "attrs": { "checked": true }, "content": [p("fatto")] },
+                { "type": "taskItem", "attrs": { "checked": false }, "content": [p("da fare")] },
+            ] },
+            { "type": "callout", "attrs": { "icon": "⚠️", "color": "gray" }, "content": [p("Attenzione"), p("seconda riga")] },
+            { "type": "details", "attrs": { "open": false }, "content": [
+                { "type": "detailsSummary", "content": [{ "type": "text", "text": "Interprete" }] },
+                { "type": "detailsContent", "content": [p("contenuto")] },
+            ] },
+            { "type": "blockquote", "content": [p("citazione")] },
+        ] });
+        assert_eq!(
+            doc_to_markdown(&doc),
+            "- [x] fatto\n- [ ] da fare\n\n> [!note] ⚠️\n> Attenzione\n>\n> seconda riga\n\n> [!summary]- Interprete\n> contenuto\n\n> citazione"
+        );
     }
 
     #[test]

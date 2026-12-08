@@ -67,7 +67,7 @@ export function PageView({ id }: { id: Id }) {
         key={id}
         content={page.content}
         onChange={(c) => store.setContent(id, c)}
-        placeholder="Testo della pagina (facoltativo)"
+        placeholder="Testo della pagina (facoltativo); premi «/» per inserire un elemento"
       />
 
       {condition && <ConditionEditor page={page} condition={condition} />}

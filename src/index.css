@@ -898,6 +898,196 @@ select:focus {
   font-weight: 600;
 }
 
+/* Menu «/», maniglia e «Trasforma in» (passo 4.3) */
+
+.slash-menu,
+.turn-into {
+  width: 230px;
+  max-height: 320px;
+  overflow-y: auto;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+  padding: 0.3rem;
+  display: flex;
+  flex-direction: column;
+  font-family: var(--font-default);
+  font-size: 0.9rem;
+  color: var(--text);
+}
+
+.slash-menu--empty {
+  padding: 0.5rem 0.7rem;
+  color: var(--muted);
+}
+
+.slash-menu__label {
+  margin: 0.2rem 0.4rem 0.2rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.slash-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  border: none;
+  text-align: left;
+  padding: 0.25rem 0.4rem;
+  border-radius: 4px;
+}
+
+.slash-menu__item--selected {
+  background: var(--hover);
+}
+
+.slash-menu__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  font-size: 0.8rem;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.drag-handle {
+  /* La posizione la calcola l'estensione; qui solo l'aspetto. */
+  z-index: 10;
+}
+
+.drag-handle__box {
+  position: relative;
+}
+
+.drag-handle__grip {
+  border: none;
+  color: var(--faint);
+  cursor: grab;
+  font-size: 0.8rem;
+  letter-spacing: -0.15em;
+  padding: 0.1rem 0.25rem;
+  line-height: 1;
+}
+
+.turn-into {
+  /* La posizione la calcola BlockHandle.tsx. */
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 40;
+}
+
+/* Callout, toggle e cose da fare (passo 4.3) */
+
+.callout {
+  display: flex;
+  gap: 0.6rem;
+  margin: 0.4rem 0;
+  padding: 0.8rem 0.9rem 0.8rem 0.7rem;
+  border-radius: 4px;
+  background: var(--bg-gray);
+}
+
+.callout__icon {
+  border: none;
+  font-size: 1.15rem;
+  line-height: 1.3;
+  padding: 0 0.2rem;
+  height: fit-content;
+}
+
+.callout__content {
+  flex: 1;
+  min-width: 0;
+}
+
+.callout__content > div > p:first-child,
+.callout__content > p:first-child {
+  margin-top: 0;
+}
+
+.rich-editor .tiptap .details {
+  display: flex;
+  gap: 0.3rem;
+  margin: 0.25rem 0;
+}
+
+.rich-editor .tiptap .details > button {
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.4rem;
+  height: 1.5rem;
+  padding: 0;
+  font-size: 0.65rem;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.rich-editor .tiptap .details > button::before {
+  content: '▶';
+  transition: transform 0.12s;
+}
+
+.rich-editor .tiptap .details.is-open > button::before {
+  transform: rotate(90deg);
+}
+
+.rich-editor .tiptap .details > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.rich-editor .tiptap .details summary {
+  list-style: none;
+  font-weight: 600;
+}
+
+.rich-editor .tiptap .details summary::-webkit-details-marker {
+  display: none;
+}
+
+.rich-editor .tiptap ul[data-type='taskList'] {
+  list-style: none;
+  padding-left: 0.2rem;
+}
+
+.rich-editor .tiptap ul[data-type='taskList'] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.rich-editor .tiptap ul[data-type='taskList'] li > label {
+  margin-top: 0.35rem;
+}
+
+.rich-editor .tiptap ul[data-type='taskList'] li > div {
+  flex: 1;
+}
+
+.rich-editor .tiptap ul[data-type='taskList'] li[data-checked='true'] > div {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.rich-editor .tiptap p.is-empty::before,
+.rich-editor .tiptap summary.is-empty::before {
+  content: attr(data-placeholder);
+  float: left;
+  color: var(--faint);
+  pointer-events: none;
+  height: 0;
+}
+
 /* Passaggio evidenziato di una prospettiva: visibile solo con la prospettiva aperta (decisione 2). */
 .rich-editor .hl--active {
   outline: 1.5px dashed var(--accent);

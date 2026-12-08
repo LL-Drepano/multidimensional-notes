@@ -1,0 +1,24 @@
+import { describe, expect, it } from 'vitest'
+import { BLOCK_TYPES, filterBlockTypes } from './blockTypes'
+
+describe('menu «/»', () => {
+  it('senza testo mostra tutti i tipi di elemento', () => {
+    expect(filterBlockTypes('  ')).toEqual(BLOCK_TYPES)
+  })
+
+  it('trova i tipi per nome italiano o inglese, senza distinguere le maiuscole', () => {
+    const ids = (q: string) => filterBlockTypes(q).map((t) => t.id)
+    expect(ids('Titolo')).toEqual(['h1', 'h2', 'h3', 'h4'])
+    expect(ids('h2')).toEqual(['h2'])
+    expect(ids('todo')).toEqual(['task'])
+    expect(ids('elenco')).toEqual(['bullet', 'ordered'])
+    expect(ids('callout')).toEqual(['callout'])
+    expect(ids('nessuno')).toEqual([])
+  })
+
+  it('la linea di separazione non trasforma un paragrafo', () => {
+    const turnInto = BLOCK_TYPES.filter((t) => t.turnInto).map((t) => t.id)
+    expect(turnInto).not.toContain('divider')
+    expect(turnInto).toContain('toggle')
+  })
+})

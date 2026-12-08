@@ -1,6 +1,11 @@
+import { Details, DetailsContent, DetailsSummary } from '@tiptap/extension-details'
+import { TaskItem, TaskList } from '@tiptap/extension-list'
 import { BackgroundColor, Color, TextStyle } from '@tiptap/extension-text-style'
+import { Extension } from '@tiptap/core'
 import { Placeholder } from '@tiptap/extensions'
 import StarterKit from '@tiptap/starter-kit'
+import { Callout } from './editor/Callout'
+import { SlashCommand } from './editor/SlashCommand'
 import { PerspectiveHighlights } from './highlights'
 
 /**
@@ -12,6 +17,8 @@ import { PerspectiveHighlights } from './highlights'
 export function editorExtensions(placeholder: string) {
   return [
     StarterKit.configure({
+      // Titoli di quattro livelli (passo 4.3).
+      heading: { levels: [1, 2, 3, 4] },
       // Un clic su un link serve a modificare il testo; il link si apre dal menu.
       link: { openOnClick: false, autolink: true, defaultProtocol: 'https' },
     }),
@@ -19,7 +26,44 @@ export function editorExtensions(placeholder: string) {
     TextStyle,
     Color,
     BackgroundColor,
-    Placeholder.configure({ placeholder }),
+    // Elementi del passo 4.3: cose da fare, toggle, callout e menu «/».
+    TaskList,
+    TaskItem.configure({ nested: true }),
+    // Con «persist» lo stato aperto o chiuso del toggle si salva nel testo.
+    Details.configure({ persist: true, HTMLAttributes: { class: 'details' } }),
+    DetailsSummary,
+    DetailsContent,
+    ToggleEnter,
+    Callout,
+    SlashCommand,
+    Placeholder.configure({
+      placeholder: ({ node }) => (node.type.name === 'detailsSummary' ? 'Titolo del toggle' : placeholder),
+      includeChildren: true,
+    }),
     PerspectiveHighlights,
   ]
 }
+
+/**
+ * Invio nel titolo di un toggle aperto che contiene solo un paragrafo vuoto
+ * (come un toggle appena creato) porta il cursore in quel paragrafo. Senza
+ * questa regola l'estensione dei toggle aggiunge un altro paragrafo e quello
+ * vuoto resta in fondo.
+ */
+const ToggleEnter = Extension.create({
+  name: 'toggleEnter',
+  priority: 1000,
+  addKeyboardShortcuts() {
+    return {
+      Enter: ({ editor }) => {
+        const { $head, empty } = editor.state.selection
+        if (!empty || $head.parent.type.name !== 'detailsSummary') return false
+        const details = $head.node(-1)
+        const content = details.lastChild
+        if (!details.attrs.open || content?.childCount !== 1 || content.firstChild?.content.size !== 0) return false
+        // Dopo il titolo comincia il contenuto del toggle: +1 entra nel contenuto, +1 nel paragrafo.
+        return editor.commands.setTextSelection($head.after() + 2)
+      },
+    }
+  },
+})
