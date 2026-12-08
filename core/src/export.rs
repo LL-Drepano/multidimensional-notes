@@ -120,15 +120,29 @@ fn node_to_markdown(node: &Value, indent: &str) -> String {
     }
 }
 
+/// Lunghezza massima, in caratteri, del nome di un file esportato senza
+/// estensione: Windows rifiuta i nomi di file troppo lunghi.
+const MAX_STEM_CHARS: usize = 100;
+
+/// Nomi che Windows riserva ai dispositivi e non accetta come nomi di file.
+const RESERVED: [&str; 22] = [
+    "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1",
+    "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+];
+
 /// Nome di file adatto a Windows, macOS e Linux.
 fn file_stem(title: &str) -> String {
     let cleaned: String = title
         .trim()
         .chars()
         .map(|c| if "<>:\"/\\|?*".contains(c) || c.is_control() { '_' } else { c })
+        .take(MAX_STEM_CHARS)
         .collect();
     let cleaned = cleaned.trim_end_matches(['.', ' ']).to_string();
-    if cleaned.is_empty() { "senza titolo".to_string() } else { cleaned }
+    if cleaned.is_empty() {
+        return "senza titolo".to_string();
+    }
+    if RESERVED.contains(&cleaned.to_lowercase().as_str()) { format!("{cleaned}_") } else { cleaned }
 }
 
 /// Nome con cui un blocco compare nei file esportati.
@@ -388,6 +402,8 @@ mod tests {
         s.create_block("python", None, false).unwrap();
         export(&s.load().unwrap(), dir.path()).unwrap();
         assert!(dir.path().join("A_B_ prova_.md").exists());
+        assert_eq!(file_stem(&"x".repeat(300)).chars().count(), MAX_STEM_CHARS);
+        assert_eq!(file_stem("con"), "con_");
         assert!(dir.path().join("python (2).md").exists() || dir.path().join("Python (2).md").exists());
     }
 

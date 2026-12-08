@@ -92,6 +92,13 @@ impl ImportReport {
 /// citata da un riferimento. Viene tolto prima di salvare il testo.
 const REFERENCE_MARK: &str = "mdnotesReference";
 
+/// Tipo dei collegamenti fra una sottopagina e la sua pagina madre (è uno dei tipi iniziali).
+const PART_OF: &str = "parte di";
+
+/// Lunghezza massima, in caratteri, della prima riga di un toggle di Notion
+/// che diventa il titolo del blocco.
+const MAX_TOGGLE_TITLE: usize = 100;
+
 fn options() -> Options {
     Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_WIKILINKS
 }
@@ -112,8 +119,16 @@ struct ParsedFile {
     key: String,
     title: String,
     tags: Vec<String>,
-    /// Il file è nella cartella scelta, non in una sottocartella.
-    top_level: bool,
+    /// Numero di cartelle fra la cartella scelta e il file.
+    depth: usize,
+    /// Chiave della cartella del file (vedi [`file_key`]).
+    dir_key: String,
+    /// Nome del file senza estensione e senza l'identificativo di Notion, in minuscolo.
+    name_key: String,
+    /// Cartella del file, se ce n'è una: chiave della cartella che la
+    /// contiene e nome della cartella come `name_key`. Serve a trovare la
+    /// pagina madre, cioè il file con lo stesso nome della cartella.
+    parent_folder: Option<(String, String)>,
     text: Vec<Value>,
     text_refs: Vec<Target>,
     sections: Vec<Section>,
@@ -142,6 +157,8 @@ enum FrameKind {
     Html,
     /// Tabella: ogni riga diventa un paragrafo.
     Table,
+    /// Riquadro di avviso di Notion (`<aside>` … `</aside>`): diventa una citazione.
+    Aside,
 }
 
 struct Frame {
@@ -160,6 +177,8 @@ struct Builder<'a> {
     image: Option<String>,
     row: Vec<String>,
     cell: Option<String>,
+    /// Numero di tag `<u>` aperti: il testo è sottolineato se è maggiore di zero.
+    underline: usize,
     /// Cartella del file, relativa alla cartella importata.
     dir: &'a Path,
 }
@@ -172,6 +191,7 @@ impl<'a> Builder<'a> {
             image: None,
             row: Vec::new(),
             cell: None,
+            underline: 0,
             dir,
         }
     }
@@ -205,6 +225,11 @@ impl<'a> Builder<'a> {
 
     fn end_block(&mut self) {
         self.close_implicit();
+        // Un riquadro di avviso rimasto aperto si chiude con l'elemento che lo contiene.
+        while self.top().kind == FrameKind::Aside {
+            self.end_frame();
+            self.close_implicit();
+        }
         self.end_frame();
     }
 
@@ -213,9 +238,46 @@ impl<'a> Builder<'a> {
             return;
         }
         let frame = self.stack.pop().expect("controllato sopra");
-        let nodes = if frame.kind == FrameKind::Html { self.html_nodes(&frame.text) } else { finish_frame(frame) };
+        if frame.kind == FrameKind::Html {
+            self.add_html(&frame.text);
+            return;
+        }
+        for node in finish_frame(frame) {
+            self.add(node);
+        }
+    }
+
+    /// Aggiunge il contenuto di un blocco HTML. Notion scrive un riquadro di
+    /// avviso come un blocco `<aside>` con l'icona, poi il testo in Markdown,
+    /// poi un blocco `</aside>`: il primo blocco apre una citazione, l'ultimo
+    /// la chiude.
+    fn add_html(&mut self, html: &str) {
+        let lower = html.to_lowercase();
+        let opens = lower.matches("<aside").count();
+        let closes = lower.matches("</aside>").count();
+        let nodes = self.html_nodes(html);
+        if opens > closes {
+            self.close_implicit();
+            self.stack.push(Frame { node: json!({ "type": "blockquote" }), kind: FrameKind::Aside, children: nodes, text: String::new() });
+            return;
+        }
+        if opens > 0 && opens == closes {
+            // Riquadro intero in un solo blocco HTML.
+            self.close_implicit();
+            let frame = Frame { node: json!({ "type": "blockquote" }), kind: FrameKind::Aside, children: nodes, text: String::new() };
+            for node in finish_frame(frame) {
+                self.add(node);
+            }
+            return;
+        }
         for node in nodes {
             self.add(node);
+        }
+        if closes > opens {
+            self.close_implicit();
+            if self.top().kind == FrameKind::Aside {
+                self.end_frame();
+            }
         }
     }
 
@@ -236,7 +298,7 @@ impl<'a> Builder<'a> {
     fn inline(&mut self, node: Value) {
         match self.top().kind {
             FrameKind::Inline | FrameKind::Implicit => self.add(node),
-            FrameKind::Block => {
+            FrameKind::Block | FrameKind::Aside => {
                 self.stack.push(Frame {
                     node: json!({ "type": "paragraph" }),
                     kind: FrameKind::Implicit,
@@ -271,7 +333,10 @@ impl<'a> Builder<'a> {
         if text.is_empty() || self.capture(text) {
             return;
         }
-        let marks: Vec<Value> = self.marks.iter().flatten().cloned().collect();
+        let mut marks: Vec<Value> = self.marks.iter().flatten().cloned().collect();
+        if self.underline > 0 {
+            marks.push(json!({ "type": "underline" }));
+        }
         let mut node = json!({ "type": "text", "text": text });
         if !marks.is_empty() {
             node["marks"] = Value::Array(marks);
@@ -292,13 +357,16 @@ impl<'a> Builder<'a> {
             Event::Html(t) => {
                 if !self.capture(&t) {
                     self.close_implicit();
-                    for node in self.html_nodes(&t) {
-                        self.add(node);
-                    }
+                    self.add_html(&t);
                 }
             }
             Event::InlineHtml(t) => {
-                if t.trim_start().to_lowercase().starts_with("<br") && !self.capture(" ") {
+                let tag = t.trim().to_lowercase();
+                if tag == "<u>" {
+                    self.underline += 1;
+                } else if tag == "</u>" {
+                    self.underline = self.underline.saturating_sub(1);
+                } else if tag.starts_with("<br") && !self.capture(" ") {
                     self.inline(json!({ "type": "hardBreak" }));
                 }
             }
@@ -430,9 +498,27 @@ fn finish_frame(frame: Frame) -> Vec<Value> {
             }
             vec![node]
         }
-        // I blocchi HTML li converte `Builder::html_nodes`.
+        // I blocchi HTML li converte `Builder::add_html`.
         FrameKind::Html => Vec::new(),
         FrameKind::Table => children,
+        FrameKind::Aside => {
+            // L'icona del riquadro (per esempio 💡) sta da sola nel primo paragrafo: la si unisce al paragrafo seguente.
+            let is_icon = |n: &Value| {
+                let t = plain_text(n);
+                n["type"] == "paragraph" && !t.is_empty() && t.chars().count() <= 3 && !t.chars().any(char::is_alphanumeric)
+            };
+            if children.len() > 1 && is_icon(&children[0]) && children[1]["type"] == "paragraph" {
+                let icon = plain_text(&children.remove(0));
+                let mut content = vec![json!({ "type": "text", "text": format!("{icon} ") })];
+                content.extend(children[0]["content"].as_array().cloned().unwrap_or_default());
+                children[0]["content"] = Value::Array(content);
+            }
+            if children.is_empty() {
+                children.push(json!({ "type": "paragraph" }));
+            }
+            node["content"] = Value::Array(children);
+            vec![node]
+        }
         FrameKind::Block | FrameKind::Inline | FrameKind::Implicit => {
             match node["type"].as_str() {
                 // Nello schema dell'editor una voce di elenco comincia sempre con un paragrafo.
@@ -639,6 +725,34 @@ fn doc(nodes: Vec<Value>) -> Value {
     json!({ "type": "doc", "content": content })
 }
 
+/// Dove va il prossimo contenuto di un file di Notion.
+#[derive(Debug, PartialEq)]
+enum Destination {
+    PageText,
+    /// L'ultimo blocco creato, che comincia con un titolo.
+    LastSection,
+    /// Un blocco senza titolo, da creare con il primo contenuto non vuoto.
+    NewSection,
+}
+
+fn put(node: Value, dest: &mut Destination, text: &mut Vec<Value>, sections: &mut Vec<Section>) {
+    match dest {
+        Destination::PageText => text.push(node),
+        Destination::LastSection => match sections.last_mut() {
+            Some(section) => section.nodes.push(node),
+            None => text.push(node),
+        },
+        Destination::NewSection => {
+            // Notion lascia spesso paragrafi vuoti: da soli non creano un blocco.
+            if node["type"] == "paragraph" && node.get("content").is_none() {
+                return;
+            }
+            sections.push(Section { title: String::new(), nodes: vec![node], refs: Vec::new() });
+            *dest = Destination::LastSection;
+        }
+    }
+}
+
 /// Legge un file. Restituisce il motivo per cui il file non va importato, se ce n'è uno.
 fn parse_file(rel: &Path, source: &str) -> std::result::Result<ParsedFile, String> {
     let source = source.replace("\r\n", "\n");
@@ -673,7 +787,48 @@ fn parse_file(rel: &Path, source: &str) -> std::result::Result<ParsedFile, Strin
         take_refs(std::slice::from_mut(&mut heading), &mut refs);
         Section { title: plain_text(&heading), nodes: Vec::new(), refs }
     };
-    if let Some(level) = nodes.iter().filter_map(heading_level).min() {
+    if from_notion {
+        // Nei file di Notion ogni titolo e ogni toggle (una voce di primo livello di un elenco puntato con un
+        // contenuto annidato) diventa un blocco, nell'ordine del file. Il testo che segue un toggle o una riga
+        // «---» va in un blocco senza titolo, così l'ordine di lettura resta quello di Notion.
+        let mut dest = Destination::PageText;
+        for node in nodes {
+            if heading_level(&node).is_some() {
+                sections.push(section_from(node));
+                dest = Destination::LastSection;
+            } else if node["type"] == "horizontalRule" && dest != Destination::PageText {
+                dest = Destination::NewSection;
+            } else if node["type"] == "bulletList" {
+                let mut plain = Vec::new();
+                for item in node["content"].as_array().cloned().unwrap_or_default() {
+                    let children = item["content"].as_array().cloned().unwrap_or_default();
+                    if children.len() > 1 && children[0]["type"] == "paragraph" {
+                        if !plain.is_empty() {
+                            let list = json!({ "type": "bulletList", "content": std::mem::take(&mut plain) });
+                            put(list, &mut dest, &mut text, &mut sections);
+                        }
+                        // Una prima riga lunga o una definizione («X = …») resta nel testo: un blocco con un
+                        // titolo è anche una pagina, e una frase intera non è un buon nome di pagina.
+                        let first = plain_text(&children[0]);
+                        let section = if first.chars().count() <= MAX_TOGGLE_TITLE && !first.contains(" = ") {
+                            Section { nodes: children[1..].to_vec(), ..section_from(children[0].clone()) }
+                        } else {
+                            Section { title: String::new(), nodes: children, refs: Vec::new() }
+                        };
+                        sections.push(section);
+                        dest = Destination::NewSection;
+                    } else {
+                        plain.push(item);
+                    }
+                }
+                if !plain.is_empty() {
+                    put(json!({ "type": "bulletList", "content": plain }), &mut dest, &mut text, &mut sections);
+                }
+            } else {
+                put(node, &mut dest, &mut text, &mut sections);
+            }
+        }
+    } else if let Some(level) = nodes.iter().filter_map(heading_level).min() {
         base = level;
         for node in nodes {
             if heading_level(&node) == Some(level) {
@@ -682,29 +837,6 @@ fn parse_file(rel: &Path, source: &str) -> std::result::Result<ParsedFile, Strin
                 section.nodes.push(node);
             } else {
                 text.push(node);
-            }
-        }
-    } else if from_notion {
-        // Toggle esportati da Notion: voci di primo livello di un elenco puntato con un contenuto annidato.
-        for node in nodes {
-            if node["type"] != "bulletList" {
-                text.push(node);
-                continue;
-            }
-            let items = node["content"].as_array().cloned().unwrap_or_default();
-            let mut plain_items = Vec::new();
-            for item in items {
-                let children = item["content"].as_array().cloned().unwrap_or_default();
-                if children.len() > 1 && children[0]["type"] == "paragraph" {
-                    let mut section = section_from(children[0].clone());
-                    section.nodes = children[1..].to_vec();
-                    sections.push(section);
-                } else {
-                    plain_items.push(item);
-                }
-            }
-            if !plain_items.is_empty() {
-                text.push(json!({ "type": "bulletList", "content": plain_items }));
             }
         }
     } else {
@@ -718,11 +850,19 @@ fn parse_file(rel: &Path, source: &str) -> std::result::Result<ParsedFile, Strin
         take_refs(&mut section.nodes, &mut section.refs);
         shift_headings(&mut section.nodes, base);
     }
+    // Una sottopagina di Notion sta in una cartella con lo stesso nome del file della pagina madre, accanto a quel file.
+    let parent_folder = dir.file_name().map(|name| {
+        let grandparent = dir.parent().unwrap_or(Path::new(""));
+        (file_key(grandparent), strip_notion_id(&name.to_string_lossy()).0.to_lowercase())
+    });
     Ok(ParsedFile {
         key: file_key(rel),
         title,
         tags: front_matter_tags(front),
-        top_level: rel.parent().is_none_or(|p| p.as_os_str().is_empty()),
+        depth: dir.components().count(),
+        dir_key: file_key(dir),
+        name_key: strip_notion_id(&stem).0.to_lowercase(),
+        parent_folder,
         text,
         text_refs,
         sections,
@@ -805,6 +945,8 @@ impl Store {
         }
         let before: BTreeSet<Id> = by_title.values().cloned().collect();
 
+        // Vengono fissate le pagine dei file meno annidati: di solito quelli della cartella scelta.
+        let top_depth = files.iter().map(|f| f.depth).min().unwrap_or(0);
         let mut by_file: HashMap<String, Id> = HashMap::new();
         let mut pages = Vec::new();
         let mut matched = BTreeSet::new();
@@ -818,7 +960,7 @@ impl Store {
                     id.clone()
                 }
                 None => {
-                    let id = self.create_block(&file.title, None, file.top_level)?;
+                    let id = self.create_block(&file.title, None, file.depth == top_depth)?;
                     report.pages_created += 1;
                     by_title.insert(key, id.clone());
                     id
@@ -829,17 +971,52 @@ impl Store {
         }
         report.pages_existing = matched.len();
 
-        let mut unresolved = BTreeSet::new();
-        for (file, page) in files.into_iter().zip(pages) {
-            if !file.text.is_empty() && doc_to_text(&self.block(&page)?.content).trim().is_empty() {
-                self.set_content(&page, &doc(file.text))?;
+        // Pagina madre di ogni file e sottopagine di ogni file, nell'ordine in
+        // cui la pagina madre le cita, poi in ordine di titolo.
+        let by_name: HashMap<(String, String), usize> =
+            files.iter().enumerate().map(|(i, f)| ((f.dir_key.clone(), f.name_key.clone()), i)).collect();
+        let mut children_of: Vec<Vec<usize>> = vec![Vec::new(); files.len()];
+        for (i, file) in files.iter().enumerate() {
+            if let Some(p) = file.parent_folder.as_ref().and_then(|k| by_name.get(k)).copied()
+                && p != i
+            {
+                children_of[p].push(i);
+            }
+        }
+        for (p, children) in children_of.iter_mut().enumerate() {
+            let parent = &files[p];
+            let cited: Vec<&String> = parent
+                .text_refs
+                .iter()
+                .chain(parent.sections.iter().flat_map(|s| &s.refs))
+                .filter_map(|t| match t {
+                    Target::File { key, .. } => Some(key),
+                    Target::Title(_) => None,
+                })
+                .collect();
+            children.sort_by_key(|&c| {
+                let position = cited.iter().position(|key| **key == files[c].key).unwrap_or(usize::MAX);
+                (position, files[c].title.to_lowercase())
+            });
+        }
+        // I riferimenti di una pagina madre alle sue sottopagine non diventano collegamenti: le collega già la gerarchia.
+        let child_pages: Vec<BTreeSet<Id>> =
+            children_of.iter().map(|children| children.iter().map(|&c| pages[c].clone()).collect()).collect();
+
+        // In ogni pagina compaiono, in quest'ordine: i blocchi del suo file, le sue sottopagine e infine i
+        // blocchi di altri file che la citano. Per questo i collegamenti si creano in tre passaggi.
+        // 1. Testo, tag e blocchi di ogni file; i riferimenti si mettono da parte.
+        let mut references: Vec<(Id, Vec<Target>, usize)> = Vec::new();
+        for (i, (file, page)) in files.into_iter().zip(&pages).enumerate() {
+            if !file.text.is_empty() && doc_to_text(&self.block(page)?.content).trim().is_empty() {
+                self.set_content(page, &doc(file.text))?;
             }
             for tag in &file.tags {
-                self.add_tag(&page, tag)?;
+                self.add_tag(page, tag)?;
             }
-            self.link_targets(&page, &file.text_refs, &by_title, &by_file, report, &mut unresolved)?;
+            references.push((page.clone(), file.text_refs, i));
             let children: Vec<Block> =
-                self.links_of_topic(&page)?.iter().filter_map(|l| self.block(&l.block_id).ok()).collect();
+                self.links_of_topic(page)?.iter().filter_map(|l| self.block(&l.block_id).ok()).collect();
             for section in file.sections {
                 let content = doc(section.nodes);
                 let text = doc_to_text(&content);
@@ -851,13 +1028,31 @@ impl Store {
                     }
                     None => {
                         let id = self.create_block(&section.title, Some(content), false)?;
-                        self.link(&id, &page, "")?;
+                        self.link(&id, page, "")?;
                         report.blocks_created += 1;
                         id
                     }
                 };
-                self.link_targets(&block, &section.refs, &by_title, &by_file, report, &mut unresolved)?;
+                references.push((block, section.refs, i));
             }
+        }
+
+        // 2. Ogni sottopagina compare nella pagina madre con il tipo «parte di».
+        for (p, children) in children_of.iter().enumerate() {
+            for &c in children {
+                if pages[c] != pages[p]
+                    && let Some(link) = self.link(&pages[c], &pages[p], "")?
+                {
+                    self.set_link_kind(&link, PART_OF)?;
+                    report.links_created += 1;
+                }
+            }
+        }
+
+        // 3. Riferimenti.
+        let mut unresolved = BTreeSet::new();
+        for (block, refs, i) in references {
+            self.link_targets(&block, &refs, &by_title, &by_file, &child_pages[i], report, &mut unresolved)?;
         }
         report.unresolved = unresolved.into_iter().collect();
         Ok(())
@@ -870,6 +1065,7 @@ impl Store {
         refs: &[Target],
         by_title: &HashMap<String, Id>,
         by_file: &HashMap<String, Id>,
+        skip: &BTreeSet<Id>,
         report: &mut ImportReport,
         unresolved: &mut BTreeSet<String>,
     ) -> Result<()> {
@@ -879,7 +1075,7 @@ impl Store {
                 Target::File { key, name } => (by_file.get(key), name),
             };
             match found {
-                Some(topic) if topic != block => {
+                Some(topic) if topic != block && !skip.contains(topic) => {
                     if self.link(block, topic, "")?.is_some() {
                         report.links_created += 1;
                     }
@@ -958,11 +1154,12 @@ mod tests {
         let python = page(&s, "Python");
         assert_eq!(doc_to_text(&python.content), "Testo della pagina, vedi Matematica.");
         assert_eq!(topics(&s, &python.id), ["Matematica"]);
-        // «Prodotto scalare» (dal file Algebra.md, letto prima) compare qui perché il suo testo cita Python.md.
+        // «Prodotto scalare» (dal file Algebra.md) compare qui perché il suo testo cita Python.md: viene dopo i
+        // blocchi del file Python.md.
         let blocks = children(&s, &python.id);
         let titles: Vec<&str> = blocks.iter().map(|b| b.title.as_str()).collect();
-        assert_eq!(titles, ["Transformer", "Prodotto scalare", "Liste", "Dizionari"]);
-        let blocks = &blocks[1..];
+        assert_eq!(titles, ["Transformer", "Liste", "Dizionari", "Prodotto scalare"]);
+        let blocks = &blocks[..3];
         let liste = &blocks[1].content["content"];
         assert_eq!(liste[0]["content"][1]["marks"][0]["type"], "bold");
         assert_eq!(liste[1], json!({ "type": "heading", "attrs": { "level": 1 }, "content": [{ "type": "text", "text": "Dettagli" }] }));
@@ -1014,24 +1211,74 @@ mod tests {
                 "# Strumenti\n\n- `python3 -c` = esegue un comando\n- **Interprete**\n    \n    - Il codice è testo\n    - PATH è una variabile\n- **Moduli**\n    \n    Vedi [Sotto](Strumenti%20{id}/Sotto%20{sub}.md) e [Assente](Assente%20{sub}.md).\n\nTesto finale.\n"
             ),
         );
+        // La sottopagina sta nella cartella «Strumenti» (qui con l'identificativo, come nelle esportazioni più vecchie).
         write(dir.path(), &format!("Strumenti {id}/Sotto {sub}.md"), "# Sotto\n\nSottopagina.\n");
         let mut s = Store::open_in_memory().unwrap();
         let report = s.import_markdown(dir.path()).unwrap();
-        assert_eq!((report.pages_created, report.blocks_created, report.links_created), (2, 2, 1));
+        assert_eq!((report.pages_created, report.blocks_created, report.links_created), (2, 3, 1));
         assert_eq!(report.unresolved, ["Assente"]);
 
         let page_ = page(&s, "Strumenti");
-        assert_eq!(doc_to_text(&page_.content), "python3 -c = esegue un comando\nTesto finale.");
+        assert!(page_.pinned);
+        assert_eq!(doc_to_text(&page_.content), "python3 -c = esegue un comando");
         assert_eq!(page_.content["content"][0]["type"], "bulletList");
+        // Toggle, testo che segue l'ultimo toggle (blocco senza titolo) e, in fondo, la sottopagina.
         let blocks = children(&s, &page_.id);
         let titles: Vec<&str> = blocks.iter().map(|b| b.title.as_str()).collect();
-        assert_eq!(titles, ["Interprete", "Moduli"]);
+        assert_eq!(titles, ["Interprete", "Moduli", "", "Sotto"]);
+        assert_eq!(doc_to_text(&blocks[2].content), "Testo finale.");
         let items = &blocks[0].content["content"][0];
         assert_eq!(items["type"], "bulletList");
         assert_eq!(plain_text(&items["content"][0]), "Il codice è testo");
         assert_eq!(plain_text(&items["content"][1]), "PATH è una variabile");
-        assert_eq!(topics(&s, &blocks[1].id), ["Sotto", "Strumenti"]);
-        assert!(!page(&s, "Sotto").pinned);
+        // Il riferimento dalla pagina madre alla sottopagina non crea un collegamento: c'è già quello della gerarchia.
+        assert_eq!(topics(&s, &blocks[1].id), ["Strumenti"]);
+        let sotto = page(&s, "Sotto");
+        assert!(!sotto.pinned);
+        assert_eq!(s.link_between(&sotto.id, &page_.id).unwrap().kind, "parte di");
+    }
+
+    #[test]
+    fn una_pagina_di_notion_con_toggle_titoli_e_separatori_resta_in_ordine() {
+        let dir = tempfile::tempdir().unwrap();
+        // Struttura della pagina Python esportata da Notion; la sottopagina sta in una cartella senza identificativo.
+        write(
+            dir.path(),
+            "Esportazione/Informatica 3c8d0f295ae88057952dc5e106e61ee1.md",
+            "# Informatica\n\n## Studio\n\nIntroduzione.\n\n---\n\nPrioritarie\n\n[Python](Informatica/Python%203c8d0f295ae88045b682f64e2e7ca9e8.md)\n",
+        );
+        write(
+            dir.path(),
+            "Esportazione/Informatica/Python 3c8d0f295ae88045b682f64e2e7ca9e8.md",
+            "# Python\n\n- **Interprete**\n    - Il codice è <u>**testo**</u>\n    \n    <aside>\n    💡\n    \n    Gli eseguibili si chiamano `.exe`.\n    \n    </aside>\n    \n- **Moduli**\n    - **Modulo**: file `.py`\n- **RAM** = tavolo di lavoro\n    - dettaglio\n\n#### Note di Claude:\n\n<aside>\n💡\n\n**Per capire**: bytecode.\n\n</aside>\n\n---\n\nLIST: sequenza di valori\nSET: valori unici\n",
+        );
+        let mut s = Store::open_in_memory().unwrap();
+        s.import_markdown(dir.path()).unwrap();
+
+        // La pagina madre: blocco della sezione, testo dopo «---» in un blocco senza titolo, poi la sottopagina.
+        let informatica = page(&s, "Informatica");
+        assert!(informatica.pinned, "i file meno annidati sono fissati anche dentro una cartella dell'esportazione");
+        let titles: Vec<String> = children(&s, &informatica.id).into_iter().map(|b| b.title).collect();
+        assert_eq!(titles, ["Studio", "", "Python"]);
+
+        // Python esiste già nei dati di esempio: riceve i blocchi dopo il Transformer.
+        let blocks: Vec<Block> = children(&s, "python").into_iter().filter(|b| b.id != "transformer").collect();
+        let titles: Vec<&str> = blocks.iter().map(|b| b.title.as_str()).collect();
+        assert_eq!(titles, ["Interprete", "Moduli", "", "Note di Claude:", ""]);
+        // Una definizione non diventa titolo: resta la prima riga del blocco.
+        assert_eq!(doc_to_text(&blocks[2].content), "RAM = tavolo di lavoro\ndettaglio");
+        let blocks: Vec<Block> = blocks.into_iter().filter(|b| !doc_to_text(&b.content).starts_with("RAM")).collect();
+        // Sottolineato e riquadro di avviso come citazione, con l'icona nel primo paragrafo.
+        let interprete = &blocks[0].content["content"];
+        let testo = &interprete[0]["content"][0]["content"][0]["content"][1];
+        assert_eq!(testo["text"], "testo");
+        let marks: Vec<&str> = testo["marks"].as_array().unwrap().iter().map(|m| m["type"].as_str().unwrap()).collect();
+        assert_eq!(marks, ["bold", "underline"]);
+        assert_eq!(interprete[1]["type"], "blockquote");
+        assert_eq!(plain_text(&interprete[1]), "💡 Gli eseguibili si chiamano .exe.");
+        assert_eq!(blocks[2].content["content"][0]["type"], "blockquote");
+        assert_eq!(doc_to_text(&blocks[3].content), "LIST: sequenza di valoriSET: valori unici");
+        assert_eq!(blocks[3].content["content"][0]["content"][1], json!({ "type": "hardBreak" }));
     }
 
     #[test]
@@ -1052,8 +1299,9 @@ mod tests {
         assert_eq!(doc_to_text(&n[6]), "☑ fatto☐ da fare");
         assert_eq!(plain_text(&n[7]), "[immagine: schema]");
         assert_eq!(n[8]["type"], "horizontalRule");
+        assert_eq!(n[9]["type"], "blockquote");
         assert_eq!(plain_text(&n[9]), "💡 Nota con codice");
-        assert_eq!(n[9]["content"][1]["marks"][0]["type"], "code");
+        assert_eq!(n[9]["content"][0]["content"][1]["marks"][0]["type"], "code");
     }
 
     #[test]
