@@ -82,6 +82,75 @@
   color-scheme: light;
 }
 
+/* Colori del testo e dello sfondo, gli stessi di Notion (passo 4.2, vedi colors.ts). */
+
+:root,
+[data-theme='light'],
+[data-theme='paper'] {
+  --c-gray: #787774;
+  --c-brown: #9f6b53;
+  --c-orange: #d9730d;
+  --c-yellow: #cb912f;
+  --c-green: #448361;
+  --c-blue: #337ea9;
+  --c-purple: #9065b0;
+  --c-pink: #c14c8a;
+  --c-red: #d44c47;
+  --bg-gray: #f1f1ef;
+  --bg-brown: #f4eeee;
+  --bg-orange: #fbecdd;
+  --bg-yellow: #fbf3db;
+  --bg-green: #edf3ec;
+  --bg-blue: #e7f3f8;
+  --bg-purple: #f4f0f7;
+  --bg-pink: #faf1f5;
+  --bg-red: #fdebec;
+}
+
+[data-theme='dark'] {
+  --c-gray: #9b9b9b;
+  --c-brown: #ba856f;
+  --c-orange: #c77d48;
+  --c-yellow: #ca9849;
+  --c-green: #529e72;
+  --c-blue: #5e87c9;
+  --c-purple: #9d68d3;
+  --c-pink: #d15796;
+  --c-red: #df5452;
+  --bg-gray: #2f2f2f;
+  --bg-brown: #4a3228;
+  --bg-orange: #5c3b23;
+  --bg-yellow: #564328;
+  --bg-green: #243d30;
+  --bg-blue: #143a4e;
+  --bg-purple: #3c2d49;
+  --bg-pink: #4e2c3c;
+  --bg-red: #522e2a;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme='system'] {
+    --c-gray: #9b9b9b;
+    --c-brown: #ba856f;
+    --c-orange: #c77d48;
+    --c-yellow: #ca9849;
+    --c-green: #529e72;
+    --c-blue: #5e87c9;
+    --c-purple: #9d68d3;
+    --c-pink: #d15796;
+    --c-red: #df5452;
+    --bg-gray: #2f2f2f;
+    --bg-brown: #4a3228;
+    --bg-orange: #5c3b23;
+    --bg-yellow: #564328;
+    --bg-green: #243d30;
+    --bg-blue: #143a4e;
+    --bg-purple: #3c2d49;
+    --bg-pink: #4e2c3c;
+    --bg-red: #522e2a;
+  }
+}
+
 :root {
   --font-default: ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif;
   --font-serif: 'Lyon-Text', Georgia, 'Iowan Old Style', ui-serif, serif;
@@ -722,6 +791,111 @@ select:focus {
   text-decoration: underline;
   text-decoration-color: var(--faint);
   text-underline-offset: 3px;
+}
+
+/* Menu sul testo selezionato (passo 4.2) */
+
+.format-menu {
+  display: flex;
+  align-items: center;
+  gap: 0.1rem;
+  padding: 0.2rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+  font-family: var(--font-default);
+  font-size: 0.85rem;
+  z-index: 30;
+}
+
+.format-menu__button {
+  border: none;
+  min-width: 1.8rem;
+  padding: 0.2rem 0.45rem;
+  border-radius: 4px;
+}
+
+.format-menu__button--active {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.format-menu__bold {
+  font-weight: 700;
+}
+
+.format-menu__italic {
+  font-style: italic;
+  font-family: var(--font-serif);
+}
+
+.format-menu__underline {
+  text-decoration: underline;
+}
+
+.format-menu__strike {
+  text-decoration: line-through;
+}
+
+.format-menu__code {
+  font-family: var(--font-mono);
+}
+
+.format-menu__color {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+}
+
+.format-menu__colors {
+  position: relative;
+}
+
+.format-menu__palette {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 200px;
+  max-height: 340px;
+  overflow-y: auto;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+  padding: 0.3rem;
+  display: flex;
+  flex-direction: column;
+}
+
+.format-menu__label {
+  margin: 0.4rem 0.3rem 0.1rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.format-menu__swatch {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  border: none;
+  text-align: left;
+  padding: 0.2rem 0.3rem;
+}
+
+.format-menu__swatch--active {
+  background: var(--hover);
+}
+
+.format-menu__sample {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-weight: 600;
 }
 
 /* Passaggio evidenziato di una prospettiva: visibile solo con la prospettiva aperta (decisione 2). */

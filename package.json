@@ -15,8 +15,10 @@
     "ai:install": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-ai-tool.ps1"
   },
   "dependencies": {
+    "@floating-ui/dom": "^1.8.0",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tiptap/extension-text-style": "^3.35.1",
     "@tiptap/extensions": "^3.35.1",
     "@tiptap/pm": "^3.35.1",
     "@tiptap/react": "^3.35.1",

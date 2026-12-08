@@ -59,28 +59,68 @@ fn inline_node(node: &Value) -> String {
         "hardBreak" => "  \n".to_string(),
         "text" => {
             let mut text = node.get("text").and_then(Value::as_str).unwrap_or("").to_string();
-            let marks: Vec<&str> = node
-                .get("marks")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .map(kind)
-                .collect();
+            let all: Vec<&Value> = node.get("marks").and_then(Value::as_array).into_iter().flatten().collect();
+            let marks: Vec<&str> = all.iter().map(|m| kind(m)).collect();
+            let attr = |mark: &str, name: &str| -> Option<String> {
+                all.iter()
+                    .find(|m| kind(m) == mark)
+                    .and_then(|m| m.pointer(&format!("/attrs/{name}")))
+                    .and_then(Value::as_str)
+                    .filter(|v| !v.is_empty())
+                    .map(str::to_string)
+            };
             if marks.contains(&"code") {
-                return format!("`{text}`");
+                text = format!("`{text}`");
+            } else {
+                if marks.contains(&"bold") {
+                    text = format!("**{text}**");
+                }
+                if marks.contains(&"italic") {
+                    text = format!("*{text}*");
+                }
+                if marks.contains(&"strike") {
+                    text = format!("~~{text}~~");
+                }
+                if marks.contains(&"underline") {
+                    text = format!("<u>{text}</u>");
+                }
+                // Colore di sfondo: è l'evidenziazione di Obsidian, «==testo==».
+                if attr("textStyle", "backgroundColor").is_some() {
+                    text = format!("=={text}==");
+                }
+                if let Some(color) = attr("textStyle", "color") {
+                    text = format!("<span style=\"color: {}\">{text}</span>", css_color(&color));
+                }
             }
-            if marks.contains(&"bold") {
-                text = format!("**{text}**");
-            }
-            if marks.contains(&"italic") {
-                text = format!("*{text}*");
-            }
-            if marks.contains(&"strike") {
-                text = format!("~~{text}~~");
+            if let Some(href) = attr("link", "href") {
+                text = format!("[{text}]({href})");
             }
             text
         }
         _ => inline(node),
+    }
+}
+
+/// Colori di Notion del tema chiaro, per i colori salvati come variabili CSS
+/// (`var(--c-red)`, vedi `src/colors.ts`): fuori dall'app le variabili non esistono.
+const TEXT_COLORS: [(&str, &str); 9] = [
+    ("gray", "#787774"),
+    ("brown", "#9f6b53"),
+    ("orange", "#d9730d"),
+    ("yellow", "#cb912f"),
+    ("green", "#448361"),
+    ("blue", "#337ea9"),
+    ("purple", "#9065b0"),
+    ("pink", "#c14c8a"),
+    ("red", "#d44c47"),
+];
+
+/// Colore CSS utilizzabile fuori dall'app.
+fn css_color(value: &str) -> String {
+    let name = value.strip_prefix("var(--c-").and_then(|v| v.strip_suffix(')'));
+    match name.and_then(|n| TEXT_COLORS.iter().find(|(c, _)| *c == n)) {
+        Some((_, hex)) => hex.to_string(),
+        None => value.to_string(),
     }
 }
 
@@ -423,5 +463,22 @@ mod tests {
         ] });
         assert_eq!(doc_to_markdown(&doc), "### Titolo\n\n**grassetto** e `codice`\n\n- uno\n- due");
         assert_eq!(doc_to_markdown(&text_to_doc("")), "");
+    }
+
+    #[test]
+    fn esporta_sottolineato_link_e_colori() {
+        let doc = json!({ "type": "doc", "content": [{ "type": "paragraph", "content": [
+            { "type": "text", "text": "sotto", "marks": [{ "type": "underline" }] },
+            { "type": "text", "text": " " },
+            { "type": "text", "text": "sito", "marks": [{ "type": "link", "attrs": { "href": "https://example.com" } }] },
+            { "type": "text", "text": " " },
+            { "type": "text", "text": "rosso", "marks": [{ "type": "textStyle", "attrs": { "color": "var(--c-red)" } }] },
+            { "type": "text", "text": " " },
+            { "type": "text", "text": "giallo", "marks": [{ "type": "textStyle", "attrs": { "color": null, "backgroundColor": "var(--bg-yellow)" } }] },
+        ] }] });
+        assert_eq!(
+            doc_to_markdown(&doc),
+            "<u>sotto</u> [sito](https://example.com) <span style=\"color: #d44c47\">rosso</span> ==giallo=="
+        );
     }
 }

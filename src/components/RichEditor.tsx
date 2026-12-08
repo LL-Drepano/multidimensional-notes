@@ -1,8 +1,8 @@
 import { EditorContent, useEditor, type Editor, type JSONContent } from '@tiptap/react'
-import { Placeholder } from '@tiptap/extensions'
-import StarterKit from '@tiptap/starter-kit'
 import { useEffect, useRef } from 'react'
-import { highlightsAtCursor, highlightsKey, PerspectiveHighlights, type HighlightSpec } from '../highlights'
+import { editorExtensions } from '../editorExtensions'
+import { highlightsAtCursor, highlightsKey, type HighlightSpec } from '../highlights'
+import { FormatMenu } from './FormatMenu'
 
 /** Testo selezionato e prospettive il cui passaggio evidenziato contiene il cursore. */
 export interface SelectionInfo {
@@ -49,7 +49,7 @@ export function RichEditor({
   }, [onChange, onSelection])
 
   const editor = useEditor({
-    extensions: [StarterKit, Placeholder.configure({ placeholder }), PerspectiveHighlights],
+    extensions: editorExtensions(placeholder),
     content,
     onUpdate: ({ editor }) => {
       onChangeRef.current(editor.getJSON())
@@ -72,5 +72,10 @@ export function RichEditor({
     editor.view.dispatch(tr)
   }, [editor, highlightsKeyString])
 
-  return <EditorContent editor={editor} className="rich-editor" />
+  return (
+    <>
+      {editor && <FormatMenu editor={editor} />}
+      <EditorContent editor={editor} className="rich-editor" />
+    </>
+  )
 }
