@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use mdnotes_core::export::{default_export_dir, export};
+use mdnotes_core::import::ImportReport;
 use mdnotes_core::{Condition, Data, SearchHit, Store, default_db_path};
 use serde::Serialize;
 use serde_json::Value;
@@ -140,6 +141,22 @@ fn dynamic_blocks(state: State<AppState>, page_id: String) -> CmdResult<Vec<Stri
     with(&state, |s| s.dynamic_blocks(&page_id))
 }
 
+#[derive(Serialize)]
+struct Imported {
+    data: Data,
+    report: ImportReport,
+    /// Riassunto dell'importazione da mostrare all'utente.
+    message: String,
+}
+
+#[tauri::command]
+fn import_markdown(state: State<AppState>, dir: String) -> CmdResult<Imported> {
+    modify(&state, |s| {
+        let report = s.import_markdown(std::path::Path::new(&dir))?;
+        Ok(Imported { data: s.load()?, message: report.summary(), report })
+    })
+}
+
 #[tauri::command]
 fn search(state: State<AppState>, query: String) -> CmdResult<Vec<SearchHit>> {
     with(&state, |s| s.search(&query))
@@ -199,6 +216,8 @@ fn background_work(app: AppHandle) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Finestra di scelta della cartella da importare.
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;
@@ -235,6 +254,7 @@ pub fn run() {
             remove_tag,
             set_condition,
             dynamic_blocks,
+            import_markdown,
             search,
             move_link,
             delete_block,

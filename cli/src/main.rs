@@ -165,6 +165,13 @@ enum Command {
         #[arg(long)]
         dir: Option<PathBuf>,
     },
+    /// Importa i file Markdown di una cartella e delle sue sottocartelle (per
+    /// esempio esportati da Notion o presi da Obsidian). Ogni file diventa
+    /// una pagina e ogni sezione un blocco della pagina; i riferimenti
+    /// [[Pagina]] e i link ad altri file .md diventano collegamenti. Una
+    /// pagina con lo stesso titolo di un file riceve i blocchi nuovi;
+    /// importare di nuovo la stessa cartella non crea doppioni.
+    Import { dir: PathBuf },
     /// Elimina un blocco da tutte le pagine.
     Delete {
         block: String,
@@ -615,6 +622,10 @@ fn run(cli: Cli) -> AnyResult<()> {
             }
             store.delete_block(&b.id)?;
             out.done(&format!("«{}» eliminato.", label(&b)), Value::Null);
+        }
+        Command::Import { dir } => {
+            let report = store.import_markdown(&dir)?;
+            out.done(&report.summary(), serde_json::to_value(&report)?);
         }
         Command::Export { dir } => {
             let dir = dir.unwrap_or(export_dir.clone());

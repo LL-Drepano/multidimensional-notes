@@ -8,6 +8,11 @@ interface State extends Data {
   loaded: boolean
   /** Ultimo errore restituito dal backend, mostrato in cima alla pagina. */
   error: string | null
+  /** Messaggio informativo mostrato in cima alla pagina, per esempio l'esito di un'importazione. */
+  notice: string | null
+  dismissNotice: () => void
+  /** Chiede una cartella e ne importa i file Markdown (solo nell'app desktop). */
+  importMarkdown: () => void
   /** Dove sono salvati i dati. */
   location: string
   /** Cartella di esportazione; vuota se l'esportazione non c'è. */
@@ -84,6 +89,7 @@ export const useStore = create<State>()((set, get) => {
     kinds: [],
     loaded: false,
     error: null,
+    notice: null,
     location: '',
     exportLocation: '',
     currentId: null,
@@ -123,6 +129,14 @@ export const useStore = create<State>()((set, get) => {
       }
     },
     dismissError: () => set({ error: null }),
+    dismissNotice: () => set({ notice: null }),
+    importMarkdown: () =>
+      backend
+        .importMarkdown()
+        .then((r) => {
+          if (r) set({ blocks: r.data.blocks, links: r.data.links, kinds: r.data.kinds, notice: r.message })
+        })
+        .catch(fail),
     open: (id) => {
       writeCurrent(id)
       set({ currentId: id, view: 'page' })

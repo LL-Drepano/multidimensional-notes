@@ -1,0 +1,1077 @@
+//! Importazione di una cartella di file Markdown, per esempio esportata da
+//! Notion o presa da una raccolta di note di Obsidian.
+//!
+//! Ogni file diventa una pagina. Il testo che precede la prima sezione
+//! diventa il testo della pagina e ogni sezione diventa un blocco collegato
+//! alla pagina. Le sezioni cominciano con i titoli del livello più alto usato
+//! nel file, di solito `##`. Nei file esportati da Notion senza titoli, le
+//! sezioni sono i toggle, che l'esportazione scrive come voci di elenco con
+//! un contenuto annidato. I riferimenti a un'altra pagina (`[[Pagina]]`, o un
+//! link a un altro file `.md` della cartella) diventano collegamenti con la
+//! prospettiva vuota.
+
+use std::collections::{BTreeSet, HashMap};
+use std::path::{Component, Path, PathBuf};
+
+use pulldown_cmark::{CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd};
+use serde::Serialize;
+use serde_json::{Value, json};
+
+use crate::{Block, Error, Id, Result, Store, doc_to_text, normalize_tag};
+
+/// Esito di un'importazione.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportReport {
+    /// File Markdown importati.
+    pub files: usize,
+    pub pages_created: usize,
+    /// Pagine che esistevano già con lo stesso titolo: i blocchi nuovi sono
+    /// stati aggiunti a queste pagine.
+    pub pages_existing: usize,
+    pub blocks_created: usize,
+    /// Sezioni non importate perché la pagina aveva già un blocco con lo
+    /// stesso titolo e lo stesso testo, per esempio dopo un'importazione
+    /// precedente della stessa cartella.
+    pub blocks_existing: usize,
+    pub links_created: usize,
+    /// Pagine citate nei riferimenti ma non trovate, senza ripetizioni.
+    pub unresolved: Vec<String>,
+    /// File non importati, con il motivo.
+    pub skipped: Vec<SkippedFile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SkippedFile {
+    pub path: String,
+    pub reason: String,
+}
+
+fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+impl ImportReport {
+    /// Riassunto in italiano, da mostrare all'utente.
+    pub fn summary(&self) -> String {
+        let mut s = format!(
+            "Importazione completata: {} letti, {}, {} e {}.",
+            count(self.files, "file", "file"),
+            count(self.pages_created, "pagina nuova", "pagine nuove"),
+            count(self.blocks_created, "blocco nuovo", "blocchi nuovi"),
+            count(self.links_created, "collegamento nuovo", "collegamenti nuovi"),
+        );
+        if self.pages_existing > 0 {
+            s += &format!(
+                " {} già con lo stesso titolo di un file: l'importazione {} invece di crearne {}.",
+                count(self.pages_existing, "pagina esisteva", "pagine esistevano"),
+                if self.pages_existing == 1 { "l'ha usata" } else { "le ha usate" },
+                if self.pages_existing == 1 { "una nuova" } else { "di nuove" },
+            );
+        }
+        if self.blocks_existing > 0 {
+            s += &format!(
+                " {} già nella pagina e non {} di nuovo.",
+                count(self.blocks_existing, "sezione era", "sezioni erano"),
+                if self.blocks_existing == 1 { "è stata importata" } else { "sono state importate" }
+            );
+        }
+        if !self.unresolved.is_empty() {
+            let names: Vec<String> = self.unresolved.iter().map(|n| format!("«{n}»")).collect();
+            s += &format!(" Riferimenti a pagine non trovate: {}.", names.join(", "));
+        }
+        if !self.skipped.is_empty() {
+            let files: Vec<String> = self.skipped.iter().map(|f| format!("{} ({})", f.path, f.reason)).collect();
+            s += &format!(" File non importati: {}.", files.join("; "));
+        }
+        s
+    }
+}
+
+/// Nome del segno provvisorio che, nel testo convertito, ricorda la pagina
+/// citata da un riferimento. Viene tolto prima di salvare il testo.
+const REFERENCE_MARK: &str = "mdnotesReference";
+
+fn options() -> Options {
+    Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS | Options::ENABLE_WIKILINKS
+}
+
+/// Pagina citata da un riferimento.
+#[derive(Debug, Clone, PartialEq)]
+enum Target {
+    /// Titolo, da `[[Pagina]]`.
+    Title(String),
+    /// Chiave di un file della cartella (vedi [`file_key`]), da un link a un
+    /// file `.md`, e nome del file da mostrare se il file non c'è.
+    File { key: String, name: String },
+}
+
+/// Un file letto e diviso in testo della pagina e sezioni.
+#[derive(Debug)]
+struct ParsedFile {
+    key: String,
+    title: String,
+    tags: Vec<String>,
+    /// Il file è nella cartella scelta, non in una sottocartella.
+    top_level: bool,
+    text: Vec<Value>,
+    text_refs: Vec<Target>,
+    sections: Vec<Section>,
+}
+
+#[derive(Debug)]
+struct Section {
+    title: String,
+    nodes: Vec<Value>,
+    refs: Vec<Target>,
+}
+
+// ---- Conversione da Markdown a documento Tiptap --------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum FrameKind {
+    /// Nodo che contiene altri blocchi (documento, elenco, citazione…).
+    Block,
+    /// Nodo che contiene testo (paragrafo, titolo).
+    Inline,
+    /// Paragrafo aggiunto per il testo che sta direttamente in una voce di elenco.
+    Implicit,
+    /// Blocco di codice: raccoglie il testo così com'è.
+    Code,
+    /// Blocco HTML: raccoglie il testo e poi toglie i tag.
+    Html,
+    /// Tabella: ogni riga diventa un paragrafo.
+    Table,
+}
+
+struct Frame {
+    node: Value,
+    kind: FrameKind,
+    children: Vec<Value>,
+    text: String,
+}
+
+/// Costruisce i nodi Tiptap dagli eventi del parser Markdown.
+struct Builder<'a> {
+    stack: Vec<Frame>,
+    /// Segni attivi (grassetto, corsivo…); `None` per i segni che l'editor non ha.
+    marks: Vec<Option<Value>>,
+    /// Testo alternativo dell'immagine in corso.
+    image: Option<String>,
+    row: Vec<String>,
+    cell: Option<String>,
+    /// Cartella del file, relativa alla cartella importata.
+    dir: &'a Path,
+}
+
+impl<'a> Builder<'a> {
+    fn new(dir: &'a Path) -> Self {
+        Builder {
+            stack: vec![Frame { node: json!({ "type": "doc" }), kind: FrameKind::Block, children: Vec::new(), text: String::new() }],
+            marks: Vec::new(),
+            image: None,
+            row: Vec::new(),
+            cell: None,
+            dir,
+        }
+    }
+
+    /// Nodi del primo livello del documento.
+    fn finish(mut self) -> Vec<Value> {
+        while self.stack.len() > 1 {
+            self.end_block();
+        }
+        self.stack.pop().map(|f| f.children).unwrap_or_default()
+    }
+
+    fn top(&mut self) -> &mut Frame {
+        self.stack.last_mut().expect("il documento resta sempre nella pila")
+    }
+
+    fn add(&mut self, node: Value) {
+        self.top().children.push(node);
+    }
+
+    fn close_implicit(&mut self) {
+        if self.top().kind == FrameKind::Implicit {
+            self.end_frame();
+        }
+    }
+
+    fn start_block(&mut self, node: Value, kind: FrameKind) {
+        self.close_implicit();
+        self.stack.push(Frame { node, kind, children: Vec::new(), text: String::new() });
+    }
+
+    fn end_block(&mut self) {
+        self.close_implicit();
+        self.end_frame();
+    }
+
+    fn end_frame(&mut self) {
+        if self.stack.len() <= 1 {
+            return;
+        }
+        let frame = self.stack.pop().expect("controllato sopra");
+        let nodes = if frame.kind == FrameKind::Html { self.html_nodes(&frame.text) } else { finish_frame(frame) };
+        for node in nodes {
+            self.add(node);
+        }
+    }
+
+    /// Nodi di un blocco HTML: il testo senza i tag, letto a sua volta come
+    /// Markdown. Notion, per esempio, scrive i riquadri di avviso come
+    /// `<aside>` con dentro testo Markdown.
+    fn html_nodes(&self, html: &str) -> Vec<Value> {
+        let text = strip_html(html);
+        let text: Vec<&str> = text.lines().map(str::trim).collect();
+        let mut builder = Builder::new(self.dir);
+        for event in Parser::new_ext(&text.join("\n"), options()) {
+            builder.event(event);
+        }
+        builder.finish()
+    }
+
+    /// Aggiunge un nodo di testo, aprendo un paragrafo se serve.
+    fn inline(&mut self, node: Value) {
+        match self.top().kind {
+            FrameKind::Inline | FrameKind::Implicit => self.add(node),
+            FrameKind::Block => {
+                self.stack.push(Frame {
+                    node: json!({ "type": "paragraph" }),
+                    kind: FrameKind::Implicit,
+                    children: vec![node],
+                    text: String::new(),
+                });
+            }
+            FrameKind::Code | FrameKind::Html | FrameKind::Table => {}
+        }
+    }
+
+    /// Mette il testo nell'immagine, nella cella, nel codice o nell'HTML in
+    /// corso; restituisce falso se il testo va invece nel documento.
+    fn capture(&mut self, text: &str) -> bool {
+        if let Some(alt) = &mut self.image {
+            alt.push_str(text);
+            return true;
+        }
+        if let Some(cell) = &mut self.cell {
+            cell.push_str(text);
+            return true;
+        }
+        let top = self.top();
+        if matches!(top.kind, FrameKind::Code | FrameKind::Html) {
+            top.text.push_str(text);
+            return true;
+        }
+        false
+    }
+
+    fn text(&mut self, text: &str) {
+        if text.is_empty() || self.capture(text) {
+            return;
+        }
+        let marks: Vec<Value> = self.marks.iter().flatten().cloned().collect();
+        let mut node = json!({ "type": "text", "text": text });
+        if !marks.is_empty() {
+            node["marks"] = Value::Array(marks);
+        }
+        self.inline(node);
+    }
+
+    fn event(&mut self, event: Event) {
+        match event {
+            Event::Start(tag) => self.start(tag),
+            Event::End(tag) => self.end(tag),
+            Event::Text(t) => self.text(&t),
+            Event::Code(t) => {
+                if !t.is_empty() && !self.capture(&t) {
+                    self.inline(json!({ "type": "text", "text": t.to_string(), "marks": [{ "type": "code" }] }));
+                }
+            }
+            Event::Html(t) => {
+                if !self.capture(&t) {
+                    self.close_implicit();
+                    for node in self.html_nodes(&t) {
+                        self.add(node);
+                    }
+                }
+            }
+            Event::InlineHtml(t) => {
+                if t.trim_start().to_lowercase().starts_with("<br") && !self.capture(" ") {
+                    self.inline(json!({ "type": "hardBreak" }));
+                }
+            }
+            // In Markdown un a capo semplice vale come uno spazio, ma Notion e Obsidian lo mostrano come a capo.
+            Event::SoftBreak | Event::HardBreak => {
+                if !self.capture(" ") {
+                    self.inline(json!({ "type": "hardBreak" }));
+                }
+            }
+            Event::Rule => {
+                self.close_implicit();
+                self.add(json!({ "type": "horizontalRule" }));
+            }
+            Event::TaskListMarker(done) => self.text(if done { "☑ " } else { "☐ " }),
+            Event::FootnoteReference(label) => self.text(&format!("[^{label}]")),
+            Event::InlineMath(t) => self.text(&format!("${t}$")),
+            Event::DisplayMath(t) => self.text(&format!("$${t}$$")),
+        }
+    }
+
+    fn start(&mut self, tag: Tag) {
+        match tag {
+            Tag::Paragraph => self.start_block(json!({ "type": "paragraph" }), FrameKind::Inline),
+            Tag::Heading { level, .. } => {
+                self.start_block(json!({ "type": "heading", "attrs": { "level": level as u8 } }), FrameKind::Inline)
+            }
+            Tag::BlockQuote(_) => self.start_block(json!({ "type": "blockquote" }), FrameKind::Block),
+            Tag::CodeBlock(kind) => {
+                let language = match kind {
+                    CodeBlockKind::Fenced(info) => info.split_whitespace().next().map(str::to_string),
+                    CodeBlockKind::Indented => None,
+                };
+                self.start_block(json!({ "type": "codeBlock", "attrs": { "language": language } }), FrameKind::Code)
+            }
+            Tag::HtmlBlock => self.start_block(json!({}), FrameKind::Html),
+            Tag::List(first) => {
+                let node = match first {
+                    Some(n) => json!({ "type": "orderedList", "attrs": { "start": n } }),
+                    None => json!({ "type": "bulletList" }),
+                };
+                self.start_block(node, FrameKind::Block)
+            }
+            Tag::Item => self.start_block(json!({ "type": "listItem" }), FrameKind::Block),
+            Tag::Table(_) => self.start_block(json!({}), FrameKind::Table),
+            Tag::TableHead | Tag::TableRow => self.row.clear(),
+            Tag::TableCell => self.cell = Some(String::new()),
+            Tag::Emphasis => self.marks.push(Some(json!({ "type": "italic" }))),
+            Tag::Strong => self.marks.push(Some(json!({ "type": "bold" }))),
+            Tag::Strikethrough => self.marks.push(Some(json!({ "type": "strike" }))),
+            Tag::Superscript | Tag::Subscript => self.marks.push(None),
+            Tag::Link { link_type, dest_url, .. } => {
+                let mark = self.link_mark(link_type, &dest_url);
+                self.marks.push(mark)
+            }
+            Tag::Image { .. } => self.image = Some(String::new()),
+            // Note a piè di pagina, elenchi di definizioni e metadati: le opzioni del parser non li attivano.
+            _ => {}
+        }
+    }
+
+    fn end(&mut self, tag: TagEnd) {
+        match tag {
+            TagEnd::Paragraph
+            | TagEnd::Heading(_)
+            | TagEnd::BlockQuote(_)
+            | TagEnd::CodeBlock
+            | TagEnd::HtmlBlock
+            | TagEnd::List(_)
+            | TagEnd::Item
+            | TagEnd::Table => self.end_block(),
+            TagEnd::TableHead | TagEnd::TableRow => {
+                let row = std::mem::take(&mut self.row);
+                if row.iter().any(|c| !c.is_empty()) {
+                    self.add(json!({ "type": "paragraph", "content": [{ "type": "text", "text": row.join(" | ") }] }));
+                }
+            }
+            TagEnd::TableCell => {
+                if let Some(cell) = self.cell.take() {
+                    self.row.push(cell.trim().to_string());
+                }
+            }
+            TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough | TagEnd::Superscript | TagEnd::Subscript | TagEnd::Link => {
+                self.marks.pop();
+            }
+            TagEnd::Image => {
+                if let Some(alt) = self.image.take() {
+                    let alt = alt.trim();
+                    self.text(&if alt.is_empty() { "[immagine]".to_string() } else { format!("[immagine: {alt}]") });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Segno per il testo di un link: link web, riferimento a un'altra
+    /// pagina, oppure nessun segno (per esempio per un link a un PDF).
+    fn link_mark(&self, link_type: LinkType, dest: &str) -> Option<Value> {
+        if let LinkType::WikiLink { .. } = link_type {
+            return Some(json!({ "type": REFERENCE_MARK, "attrs": { "title": wiki_title(dest) } }));
+        }
+        let dest = dest.trim();
+        if link_type == LinkType::Email {
+            return Some(json!({ "type": "link", "attrs": { "href": format!("mailto:{dest}") } }));
+        }
+        if dest.contains("://") || dest.starts_with("mailto:") {
+            return Some(json!({ "type": "link", "attrs": { "href": dest } }));
+        }
+        let path = percent_decode(dest.split('#').next().unwrap_or(""));
+        if path.to_lowercase().ends_with(".md") {
+            let path = self.dir.join(path);
+            let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            return Some(json!({
+                "type": REFERENCE_MARK,
+                "attrs": { "file": file_key(&path), "name": strip_notion_id(&stem).0 },
+            }));
+        }
+        None
+    }
+}
+
+/// Nodi prodotti da un elemento chiuso.
+fn finish_frame(frame: Frame) -> Vec<Value> {
+    let Frame { mut node, kind, mut children, text } = frame;
+    match kind {
+        FrameKind::Code => {
+            let code = text.trim_end_matches('\n');
+            if !code.is_empty() {
+                node["content"] = json!([{ "type": "text", "text": code }]);
+            }
+            vec![node]
+        }
+        // I blocchi HTML li converte `Builder::html_nodes`.
+        FrameKind::Html => Vec::new(),
+        FrameKind::Table => children,
+        FrameKind::Block | FrameKind::Inline | FrameKind::Implicit => {
+            match node["type"].as_str() {
+                // Nello schema dell'editor una voce di elenco comincia sempre con un paragrafo.
+                Some("listItem") if children.first().and_then(|c| c["type"].as_str()) != Some("paragraph") => {
+                    children.insert(0, json!({ "type": "paragraph" }))
+                }
+                Some("blockquote") if children.is_empty() => children.push(json!({ "type": "paragraph" })),
+                Some("bulletList" | "orderedList") if children.is_empty() => return Vec::new(),
+                _ => {}
+            }
+            if !children.is_empty() {
+                node["content"] = Value::Array(children);
+            }
+            vec![node]
+        }
+    }
+}
+
+/// Testo di un blocco HTML senza i tag, con le entità più comuni decodificate.
+fn strip_html(html: &str) -> String {
+    let mut out = String::new();
+    let mut tag = String::new();
+    let mut in_tag = false;
+    for c in html.chars() {
+        match c {
+            '<' => {
+                in_tag = true;
+                tag.clear();
+            }
+            '>' if in_tag => {
+                in_tag = false;
+                let name = tag.trim_start_matches('/').to_lowercase();
+                if name.starts_with("br") || name.starts_with('p') || name.starts_with("div") || name.starts_with("summary") {
+                    out.push('\n');
+                }
+            }
+            _ if in_tag => tag.push(c),
+            _ => out.push(c),
+        }
+    }
+    out.replace("&nbsp;", " ")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
+}
+
+/// Decodifica le sequenze `%XX` dei link (per esempio `%20` per lo spazio).
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let hex = |b: u8| (b as char).to_digit(16).map(|d| d as u8);
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(high), Some(low)) = (hex(bytes[i + 1]), hex(bytes[i + 2]))
+        {
+            out.push(high * 16 + low);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Titolo della pagina citata da `[[…]]`: senza l'eventuale cartella, la
+/// sezione dopo `#` e l'estensione `.md`.
+fn wiki_title(dest: &str) -> String {
+    let target = dest.split('#').next().unwrap_or("");
+    let name = target.rsplit(['/', '\\']).next().unwrap_or("");
+    let name = name.strip_suffix(".md").unwrap_or(name);
+    name.trim().to_string()
+}
+
+/// Chiave con cui si confrontano i percorsi dei file della cartella:
+/// relativa alla cartella, con `/` come separatore, in minuscolo.
+fn file_key(path: &Path) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for component in path.components() {
+        match component {
+            Component::Normal(p) => parts.push(p.to_string_lossy().to_lowercase()),
+            Component::ParentDir => {
+                parts.pop();
+            }
+            _ => {}
+        }
+    }
+    parts.join("/")
+}
+
+/// Toglie dal nome di un file esportato da Notion l'identificativo di 32
+/// cifre esadecimali che Notion aggiunge in fondo. Restituisce anche se il
+/// nome lo aveva, cioè se il file viene da Notion.
+fn strip_notion_id(stem: &str) -> (String, bool) {
+    if let Some((name, id)) = stem.trim().rsplit_once(' ')
+        && id.len() == 32
+        && id.chars().all(|c| c.is_ascii_hexdigit())
+    {
+        return (name.trim().to_string(), true);
+    }
+    (stem.trim().to_string(), false)
+}
+
+/// Intestazione YAML del file (tra due righe `---`) e resto del testo.
+fn split_front_matter(text: &str) -> (&str, &str) {
+    let Some(rest) = text.strip_prefix("---\n") else { return ("", text) };
+    if let Some(body) = rest.strip_prefix("---\n") {
+        return ("", body);
+    }
+    if let Some(end) = rest.find("\n---\n") {
+        return (&rest[..end], &rest[end + 5..]);
+    }
+    match rest.strip_suffix("\n---") {
+        Some(front) => (front, ""),
+        None => ("", text),
+    }
+}
+
+/// Tag scritti nell'intestazione YAML, come fa Obsidian: `tags: [a, b]`,
+/// `tags: a, b` oppure un elenco di righe `- a` sotto `tags:`.
+fn front_matter_tags(front: &str) -> Vec<String> {
+    let mut raw: Vec<String> = Vec::new();
+    let mut in_list = false;
+    for line in front.lines() {
+        if in_list {
+            if let Some(item) = line.trim_start().strip_prefix("- ") {
+                raw.push(item.to_string());
+                continue;
+            }
+            in_list = false;
+        }
+        let Some(value) = line.strip_prefix("tags:").or_else(|| line.strip_prefix("tag:")) else { continue };
+        let value = value.trim();
+        if value.is_empty() {
+            in_list = true;
+        } else {
+            raw.extend(value.trim_start_matches('[').trim_end_matches(']').split(',').map(str::to_string));
+        }
+    }
+    let mut tags: Vec<String> =
+        raw.iter().filter_map(|t| normalize_tag(t.trim().trim_matches(['"', '\'']))).collect();
+    tags.sort();
+    tags.dedup();
+    tags
+}
+
+fn heading_level(node: &Value) -> Option<u64> {
+    (node["type"] == "heading").then(|| node["attrs"]["level"].as_u64()).flatten()
+}
+
+fn plain_text(node: &Value) -> String {
+    doc_to_text(node).trim().to_string()
+}
+
+/// Toglie dai nodi i segni dei riferimenti e restituisce le pagine citate.
+fn take_refs(nodes: &mut [Value], refs: &mut Vec<Target>) {
+    for node in nodes {
+        if let Some(marks) = node.get_mut("marks").and_then(Value::as_array_mut) {
+            marks.retain(|m| {
+                if m["type"] != REFERENCE_MARK {
+                    return true;
+                }
+                if let Some(title) = m["attrs"]["title"].as_str() {
+                    refs.push(Target::Title(title.to_string()));
+                }
+                if let Some(key) = m["attrs"]["file"].as_str() {
+                    let name = m["attrs"]["name"].as_str().unwrap_or(key).to_string();
+                    refs.push(Target::File { key: key.to_string(), name });
+                }
+                false
+            });
+            if marks.is_empty()
+                && let Some(object) = node.as_object_mut()
+            {
+                object.remove("marks");
+            }
+        }
+        if let Some(children) = node.get_mut("content").and_then(Value::as_array_mut) {
+            take_refs(children, refs);
+        }
+    }
+}
+
+/// Porta i titoli del testo al livello dell'editor: il livello `base + 1`
+/// del Markdown diventa il livello 1. È l'inverso dell'esportazione, che
+/// scrive i titoli di livello 1 dei blocchi come `###`.
+fn shift_headings(nodes: &mut [Value], base: u64) {
+    for node in nodes {
+        if let Some(level) = heading_level(node) {
+            node["attrs"]["level"] = json!(level.saturating_sub(base).clamp(1, 6));
+        }
+        if let Some(children) = node.get_mut("content").and_then(Value::as_array_mut) {
+            shift_headings(children, base);
+        }
+    }
+}
+
+fn doc(nodes: Vec<Value>) -> Value {
+    let content = if nodes.is_empty() { vec![json!({ "type": "paragraph" })] } else { nodes };
+    json!({ "type": "doc", "content": content })
+}
+
+/// Legge un file. Restituisce il motivo per cui il file non va importato, se ce n'è uno.
+fn parse_file(rel: &Path, source: &str) -> std::result::Result<ParsedFile, String> {
+    let source = source.replace("\r\n", "\n");
+    let (front, body) = split_front_matter(&source);
+    if front.lines().any(|l| l.starts_with("mdnotes-id:")) {
+        return Err("è un file esportato da Multidimensional Notes".to_string());
+    }
+    let stem = rel.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let (file_title, from_notion) = strip_notion_id(&stem);
+    let dir = rel.parent().unwrap_or(Path::new(""));
+    let mut builder = Builder::new(dir);
+    for event in Parser::new_ext(body, options()) {
+        builder.event(event);
+    }
+    let mut nodes = builder.finish();
+
+    // Il titolo è il primo titolo `#`, se il file comincia con quello (come fa Notion); altrimenti il nome del file.
+    let mut title = file_title;
+    if nodes.first().and_then(heading_level) == Some(1) {
+        let first = nodes.remove(0);
+        let text = plain_text(&first);
+        if !text.is_empty() {
+            title = text;
+        }
+    }
+
+    let mut text = Vec::new();
+    let mut sections: Vec<Section> = Vec::new();
+    let mut base = 1;
+    let section_from = |mut heading: Value| {
+        let mut refs = Vec::new();
+        take_refs(std::slice::from_mut(&mut heading), &mut refs);
+        Section { title: plain_text(&heading), nodes: Vec::new(), refs }
+    };
+    if let Some(level) = nodes.iter().filter_map(heading_level).min() {
+        base = level;
+        for node in nodes {
+            if heading_level(&node) == Some(level) {
+                sections.push(section_from(node));
+            } else if let Some(section) = sections.last_mut() {
+                section.nodes.push(node);
+            } else {
+                text.push(node);
+            }
+        }
+    } else if from_notion {
+        // Toggle esportati da Notion: voci di primo livello di un elenco puntato con un contenuto annidato.
+        for node in nodes {
+            if node["type"] != "bulletList" {
+                text.push(node);
+                continue;
+            }
+            let items = node["content"].as_array().cloned().unwrap_or_default();
+            let mut plain_items = Vec::new();
+            for item in items {
+                let children = item["content"].as_array().cloned().unwrap_or_default();
+                if children.len() > 1 && children[0]["type"] == "paragraph" {
+                    let mut section = section_from(children[0].clone());
+                    section.nodes = children[1..].to_vec();
+                    sections.push(section);
+                } else {
+                    plain_items.push(item);
+                }
+            }
+            if !plain_items.is_empty() {
+                text.push(json!({ "type": "bulletList", "content": plain_items }));
+            }
+        }
+    } else {
+        text = nodes;
+    }
+
+    let mut text_refs = Vec::new();
+    take_refs(&mut text, &mut text_refs);
+    shift_headings(&mut text, base);
+    for section in &mut sections {
+        take_refs(&mut section.nodes, &mut section.refs);
+        shift_headings(&mut section.nodes, base);
+    }
+    Ok(ParsedFile {
+        key: file_key(rel),
+        title,
+        tags: front_matter_tags(front),
+        top_level: rel.parent().is_none_or(|p| p.as_os_str().is_empty()),
+        text,
+        text_refs,
+        sections,
+    })
+}
+
+/// File `.md` della cartella e delle sottocartelle, con il percorso relativo
+/// alla cartella, in ordine. I file e le cartelle nascosti (il cui nome
+/// comincia con un punto, come `.obsidian`) non vengono letti.
+fn markdown_files(root: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    let mut pending = vec![PathBuf::new()];
+    while let Some(rel) = pending.pop() {
+        for entry in std::fs::read_dir(root.join(&rel))? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') {
+                continue;
+            }
+            let path = rel.join(&name);
+            if entry.file_type()?.is_dir() {
+                pending.push(path);
+            } else if name.to_lowercase().ends_with(".md") {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+impl Store {
+    /// Importa i file Markdown della cartella `dir` e delle sue
+    /// sottocartelle (vedi la descrizione del modulo). Se esiste già una
+    /// pagina con lo stesso titolo di un file, i blocchi nuovi vanno in
+    /// quella pagina, e il testo del file diventa il testo della pagina solo
+    /// se la pagina non ne ha uno. Le pagine dei file della cartella scelta
+    /// vengono fissate nella barra laterale. Se qualcosa non va, il database
+    /// resta com'era prima dell'importazione.
+    pub fn import_markdown(&mut self, dir: &Path) -> Result<ImportReport> {
+        let unreadable = |e: std::io::Error| Error::ImportDir { dir: dir.display().to_string(), reason: e.to_string() };
+        let files = markdown_files(dir).map_err(unreadable)?;
+        let mut report = ImportReport::default();
+        let mut parsed = Vec::new();
+        for rel in files {
+            let shown = rel.to_string_lossy().replace('\\', "/");
+            match std::fs::read_to_string(dir.join(&rel)) {
+                Ok(text) => match parse_file(&rel, &text) {
+                    Ok(file) => parsed.push(file),
+                    Err(reason) => report.skipped.push(SkippedFile { path: shown, reason }),
+                },
+                Err(_) => report.skipped.push(SkippedFile {
+                    path: shown,
+                    reason: "non si può leggere come testo UTF-8".to_string(),
+                }),
+            }
+        }
+        report.files = parsed.len();
+        self.conn.execute_batch("BEGIN IMMEDIATE")?;
+        match self.import_files(parsed, &mut report) {
+            Ok(()) => {
+                self.conn.execute_batch("COMMIT")?;
+                Ok(report)
+            }
+            Err(e) => {
+                let _ = self.conn.execute_batch("ROLLBACK");
+                Err(e)
+            }
+        }
+    }
+
+    fn import_files(&mut self, files: Vec<ParsedFile>, report: &mut ImportReport) -> Result<()> {
+        // Pagine esistenti per titolo, senza distinguere maiuscole e minuscole: se più pagine hanno lo stesso titolo vale la più vecchia.
+        let data = self.load()?;
+        let mut existing: Vec<&Block> = data.blocks.values().filter(|b| !b.title.trim().is_empty()).collect();
+        existing.sort_by_key(|b| b.created_at);
+        let mut by_title: HashMap<String, Id> = HashMap::new();
+        for block in existing {
+            by_title.entry(block.title.trim().to_lowercase()).or_insert_with(|| block.id.clone());
+        }
+        let before: BTreeSet<Id> = by_title.values().cloned().collect();
+
+        let mut by_file: HashMap<String, Id> = HashMap::new();
+        let mut pages = Vec::new();
+        let mut matched = BTreeSet::new();
+        for file in &files {
+            let key = file.title.to_lowercase();
+            let id = match by_title.get(&key) {
+                Some(id) => {
+                    if before.contains(id) {
+                        matched.insert(id.clone());
+                    }
+                    id.clone()
+                }
+                None => {
+                    let id = self.create_block(&file.title, None, file.top_level)?;
+                    report.pages_created += 1;
+                    by_title.insert(key, id.clone());
+                    id
+                }
+            };
+            by_file.insert(file.key.clone(), id.clone());
+            pages.push(id);
+        }
+        report.pages_existing = matched.len();
+
+        let mut unresolved = BTreeSet::new();
+        for (file, page) in files.into_iter().zip(pages) {
+            if !file.text.is_empty() && doc_to_text(&self.block(&page)?.content).trim().is_empty() {
+                self.set_content(&page, &doc(file.text))?;
+            }
+            for tag in &file.tags {
+                self.add_tag(&page, tag)?;
+            }
+            self.link_targets(&page, &file.text_refs, &by_title, &by_file, report, &mut unresolved)?;
+            let children: Vec<Block> =
+                self.links_of_topic(&page)?.iter().filter_map(|l| self.block(&l.block_id).ok()).collect();
+            for section in file.sections {
+                let content = doc(section.nodes);
+                let text = doc_to_text(&content);
+                let same = children.iter().find(|b| b.title.trim() == section.title && doc_to_text(&b.content) == text);
+                let block = match same {
+                    Some(b) => {
+                        report.blocks_existing += 1;
+                        b.id.clone()
+                    }
+                    None => {
+                        let id = self.create_block(&section.title, Some(content), false)?;
+                        self.link(&id, &page, "")?;
+                        report.blocks_created += 1;
+                        id
+                    }
+                };
+                self.link_targets(&block, &section.refs, &by_title, &by_file, report, &mut unresolved)?;
+            }
+        }
+        report.unresolved = unresolved.into_iter().collect();
+        Ok(())
+    }
+
+    /// Collega il blocco alle pagine citate nei suoi riferimenti.
+    fn link_targets(
+        &mut self,
+        block: &str,
+        refs: &[Target],
+        by_title: &HashMap<String, Id>,
+        by_file: &HashMap<String, Id>,
+        report: &mut ImportReport,
+        unresolved: &mut BTreeSet<String>,
+    ) -> Result<()> {
+        for target in refs {
+            let (found, name) = match target {
+                Target::Title(title) => (by_title.get(&title.to_lowercase()), title),
+                Target::File { key, name } => (by_file.get(key), name),
+            };
+            match found {
+                Some(topic) if topic != block => {
+                    if self.link(block, topic, "")?.is_some() {
+                        report.links_created += 1;
+                    }
+                }
+                Some(_) => {}
+                None => {
+                    if !name.is_empty() {
+                        unresolved.insert(name.clone());
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Store, doc_to_text};
+
+    fn write(dir: &Path, rel: &str, text: &str) {
+        let path = dir.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    fn page(s: &Store, title: &str) -> Block {
+        s.resolve(title).unwrap()
+    }
+
+    fn children(s: &Store, page_id: &str) -> Vec<Block> {
+        s.links_of_topic(page_id).unwrap().iter().map(|l| s.block(&l.block_id).unwrap()).collect()
+    }
+
+    fn topics(s: &Store, block_id: &str) -> Vec<String> {
+        s.links_of_block(block_id).unwrap().iter().map(|l| s.block(&l.topic_id).unwrap().title).collect()
+    }
+
+    /// Cartella in stile Obsidian. I dati di esempio hanno già le pagine Python e Matematica.
+    fn obsidian_folder() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        write(
+            d,
+            "Python.md",
+            "Testo della pagina, vedi [[Matematica]].\n\n## Liste\n\nLe liste sono **ordinate**.\n\n### Dettagli\n\n- uno\n- due\n\n## Dizionari\n\nVedi [[Algebra|l'algebra]] e [[Inesistente]].\n",
+        );
+        write(
+            d,
+            "Algebra.md",
+            "---\ntags: [esame, \"Da Studiare\"]\n---\nVettori e matrici.\n\n## Prodotto scalare\n\nSi usa in [Python](Python.md).\n",
+        );
+        write(d, "sotto/Nota.md", "# Titolo vero\n\nUn link [esterno](https://example.com).\n");
+        write(d, ".obsidian/nascosta.md", "## Non va importata\n");
+        write(d, "Esportata.md", "---\nmdnotes-id: abc\npinned: true\n---\n\n# Esportata\n");
+        write(d, "immagine.png", "non è Markdown");
+        dir
+    }
+
+    #[test]
+    fn importa_pagine_sezioni_e_riferimenti() {
+        let dir = obsidian_folder();
+        let mut s = Store::open_in_memory().unwrap();
+        let report = s.import_markdown(dir.path()).unwrap();
+        assert_eq!(report.files, 3);
+        assert_eq!(report.pages_created, 2, "{report:?}");
+        assert_eq!(report.pages_existing, 1);
+        assert_eq!(report.blocks_created, 3);
+        assert_eq!(report.links_created, 3);
+        assert_eq!(report.unresolved, ["Inesistente"]);
+        assert_eq!(report.skipped.len(), 1);
+        assert_eq!(report.skipped[0].path, "Esportata.md");
+
+        // La pagina Python esisteva già: riceve il testo, che era vuoto, e i blocchi dopo il Transformer.
+        let python = page(&s, "Python");
+        assert_eq!(doc_to_text(&python.content), "Testo della pagina, vedi Matematica.");
+        assert_eq!(topics(&s, &python.id), ["Matematica"]);
+        // «Prodotto scalare» (dal file Algebra.md, letto prima) compare qui perché il suo testo cita Python.md.
+        let blocks = children(&s, &python.id);
+        let titles: Vec<&str> = blocks.iter().map(|b| b.title.as_str()).collect();
+        assert_eq!(titles, ["Transformer", "Prodotto scalare", "Liste", "Dizionari"]);
+        let blocks = &blocks[1..];
+        let liste = &blocks[1].content["content"];
+        assert_eq!(liste[0]["content"][1]["marks"][0]["type"], "bold");
+        assert_eq!(liste[1], json!({ "type": "heading", "attrs": { "level": 1 }, "content": [{ "type": "text", "text": "Dettagli" }] }));
+        assert_eq!(liste[2]["type"], "bulletList");
+        assert_eq!(liste[2]["content"][1]["content"][0]["content"][0]["text"], "due");
+        assert_eq!(doc_to_text(&blocks[2].content), "Vedi l'algebra e Inesistente.");
+        assert_eq!(topics(&s, &blocks[2].id), ["Algebra", "Python"]);
+
+        // Pagina nuova con i tag dell'intestazione, fissata perché sta nella cartella scelta.
+        let algebra = page(&s, "Algebra");
+        assert!(algebra.pinned);
+        assert_eq!(algebra.tags, ["da-studiare", "esame"]);
+        let scalar = &children(&s, &algebra.id)[0];
+        assert_eq!(scalar.title, "Prodotto scalare");
+        assert_eq!(topics(&s, &scalar.id), ["Algebra", "Python"]);
+
+        // Il titolo viene dalla prima riga «#»; la pagina di una sottocartella non è fissata.
+        let nota = page(&s, "Titolo vero");
+        assert!(!nota.pinned);
+        let link = &nota.content["content"][0]["content"][1];
+        assert_eq!(link["marks"][0], json!({ "type": "link", "attrs": { "href": "https://example.com" } }));
+        assert!(s.resolve("Non va importata").is_err());
+    }
+
+    #[test]
+    fn importare_due_volte_non_duplica_niente() {
+        let dir = obsidian_folder();
+        let mut s = Store::open_in_memory().unwrap();
+        s.import_markdown(dir.path()).unwrap();
+        let before = s.load().unwrap();
+        let again = s.import_markdown(dir.path()).unwrap();
+        assert_eq!((again.pages_created, again.blocks_created, again.links_created), (0, 0, 0));
+        assert_eq!(again.pages_existing, 3);
+        assert_eq!(again.blocks_existing, 3);
+        let after = s.load().unwrap();
+        assert_eq!(after.blocks.len(), before.blocks.len());
+        assert_eq!(after.links.len(), before.links.len());
+    }
+
+    #[test]
+    fn nei_file_di_notion_i_toggle_diventano_blocchi() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = "3c8d0f295ae88045b682f64e2e7ca9e8";
+        let sub = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        write(
+            dir.path(),
+            &format!("Strumenti {id}.md"),
+            &format!(
+                "# Strumenti\n\n- `python3 -c` = esegue un comando\n- **Interprete**\n    \n    - Il codice è testo\n    - PATH è una variabile\n- **Moduli**\n    \n    Vedi [Sotto](Strumenti%20{id}/Sotto%20{sub}.md) e [Assente](Assente%20{sub}.md).\n\nTesto finale.\n"
+            ),
+        );
+        write(dir.path(), &format!("Strumenti {id}/Sotto {sub}.md"), "# Sotto\n\nSottopagina.\n");
+        let mut s = Store::open_in_memory().unwrap();
+        let report = s.import_markdown(dir.path()).unwrap();
+        assert_eq!((report.pages_created, report.blocks_created, report.links_created), (2, 2, 1));
+        assert_eq!(report.unresolved, ["Assente"]);
+
+        let page_ = page(&s, "Strumenti");
+        assert_eq!(doc_to_text(&page_.content), "python3 -c = esegue un comando\nTesto finale.");
+        assert_eq!(page_.content["content"][0]["type"], "bulletList");
+        let blocks = children(&s, &page_.id);
+        let titles: Vec<&str> = blocks.iter().map(|b| b.title.as_str()).collect();
+        assert_eq!(titles, ["Interprete", "Moduli"]);
+        let items = &blocks[0].content["content"][0];
+        assert_eq!(items["type"], "bulletList");
+        assert_eq!(plain_text(&items["content"][0]), "Il codice è testo");
+        assert_eq!(plain_text(&items["content"][1]), "PATH è una variabile");
+        assert_eq!(topics(&s, &blocks[1].id), ["Sotto", "Strumenti"]);
+        assert!(!page(&s, "Sotto").pinned);
+    }
+
+    #[test]
+    fn converte_gli_elementi_del_markdown_nello_schema_dell_editor() {
+        let source = "Prima riga\nseconda con `codice` e ~~barrato~~.\n\n```python\nprint(1)\n```\n\n3. tre\n4. quattro\n\n> citazione\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n- [x] fatto\n- [ ] da fare\n\n![schema](img.png)\n\n---\n\n<aside>\n💡 Nota con `codice`\n</aside>\n";
+        let file = parse_file(Path::new("Prova.md"), source).unwrap();
+        assert_eq!(file.title, "Prova");
+        let n = &file.text;
+        assert_eq!(n[0]["content"][1], json!({ "type": "hardBreak" }));
+        assert_eq!(n[0]["content"][3], json!({ "type": "text", "text": "codice", "marks": [{ "type": "code" }] }));
+        assert_eq!(n[0]["content"][5]["marks"][0]["type"], "strike");
+        assert_eq!(n[1], json!({ "type": "codeBlock", "attrs": { "language": "python" }, "content": [{ "type": "text", "text": "print(1)" }] }));
+        assert_eq!(n[2]["type"], "orderedList");
+        assert_eq!(n[2]["attrs"]["start"], 3);
+        assert_eq!(n[3]["type"], "blockquote");
+        assert_eq!(plain_text(&n[4]), "a | b");
+        assert_eq!(plain_text(&n[5]), "1 | 2");
+        assert_eq!(doc_to_text(&n[6]), "☑ fatto☐ da fare");
+        assert_eq!(plain_text(&n[7]), "[immagine: schema]");
+        assert_eq!(n[8]["type"], "horizontalRule");
+        assert_eq!(plain_text(&n[9]), "💡 Nota con codice");
+        assert_eq!(n[9]["content"][1]["marks"][0]["type"], "code");
+    }
+
+    #[test]
+    fn piccole_funzioni_di_supporto() {
+        assert_eq!(percent_decode("Pagina%20%C3%A8%2F%zz%"), "Pagina è/%zz%");
+        assert_eq!(wiki_title("cartella/Pagina.md#Sezione"), "Pagina");
+        assert_eq!(file_key(Path::new("a/b/../C D.md")), "a/c d.md");
+        assert_eq!(strip_notion_id("Python 3c8d0f295ae88045b682f64e2e7ca9e8"), ("Python".to_string(), true));
+        assert_eq!(strip_notion_id("Python 3"), ("Python 3".to_string(), false));
+        assert_eq!(front_matter_tags("title: x\ntags:\n  - Uno\n  - \"due tre\"\naltro: y"), ["due-tre", "uno"]);
+        assert_eq!(split_front_matter("---\na: 1\n---\ntesto"), ("a: 1", "testo"));
+        assert_eq!(split_front_matter("niente"), ("", "niente"));
+    }
+
+    #[test]
+    fn una_cartella_che_non_esiste_da_un_errore() {
+        let mut s = Store::open_in_memory().unwrap();
+        let missing = std::env::temp_dir().join("mdnotes-cartella-che-non-esiste");
+        assert!(matches!(s.import_markdown(&missing), Err(Error::ImportDir { .. })));
+    }
+}

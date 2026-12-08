@@ -54,6 +54,7 @@ Every BLOCK or TOPIC argument is a block id or a block title (case is ignored). 
 | `mdnotes condition PAGE --clear` | Make PAGE a normal page again (blocks linked by hand stay). |
 | `mdnotes pin BLOCK` / `mdnotes unpin BLOCK` | Add to or remove from the sidebar. |
 | `mdnotes delete BLOCK --yes` | Delete a block from every page. |
+| `mdnotes import DIR` | Import the Markdown files of DIR and its subfolders (for example a Notion export or an Obsidian vault). Each file becomes a page (title: the first `# ` line, else the file name without Notion's id); the text before the first section becomes the page text; each section (headings of the highest level used in the file, usually `##`; in Notion files without headings, the toggles) becomes a block linked to the page; `[[Page]]` and links to other `.md` files become links. A page with the same title receives the new blocks; importing the same folder again creates no duplicates. Pages of files in DIR itself are pinned. |
 | `mdnotes export [--dir DIR]` | Rewrite the export folder (one Markdown file per page and `notes.json`). Commands that change notes already do it. |
 | `mdnotes path` | Paths of the database and of the export folder. |
 
@@ -66,4 +67,5 @@ Add `--json` to any command to get JSON instead of text; use it when you need id
 - When the user wants a page that collects blocks by topic, link type, tag or words, use a dynamic page (`condition`) instead of linking the blocks one by one. Do not link blocks to a dynamic page by hand to make them appear there: give them what the condition requires (for example the tag).
 - `set-text` replaces the whole main text: rewrite it from the current text, keeping what the user did not ask to change.
 - Delete a block (`delete --yes`) or remove it from a page (`unlink`) only when the user asked for it in the chat.
+- Import a folder (`import`) only when the user asked for it, and report the summary the command prints, including pages not found and files skipped.
 - After changing notes, tell the user what you changed, naming the blocks and pages.

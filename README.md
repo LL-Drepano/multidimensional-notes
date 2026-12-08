@@ -2,7 +2,7 @@
 
 App per appunti in cui un blocco di testo compare in più pagine senza essere duplicato. Ogni pagina di argomento mostra il blocco con la sua prospettiva, cioè un testo aggiuntivo specifico per quell'argomento.
 
-Stato: Fase 2 completata, comprese le evidenziazioni: ogni prospettiva può evidenziare un passaggio del testo principale, e l'app avvisa quando lo si modifica. Fase 3: vista «Grafo» di tutti i blocchi e grafo della pagina, disegnati con Cytoscape.js (passo 3.1); tag sui blocchi, elencati nella barra laterale (passo 3.2); pagine dinamiche, che mostrano i blocchi che soddisfano una condizione (passo 3.3). L'app desktop (Tauri) salva i dati in un database SQLite; lo strumento a riga di comando `mdnotes` permette anche a un'AI di leggere e modificare le note. I collegamenti hanno un tipo (per esempio «implementazione») e la barra laterale ha una ricerca che usa un indice di testo salvato nel database.
+Stato: Fase 2 completata, comprese le evidenziazioni: ogni prospettiva può evidenziare un passaggio del testo principale, e l'app avvisa quando lo si modifica. Fase 3: vista «Grafo» di tutti i blocchi e grafo della pagina, disegnati con Cytoscape.js (passo 3.1); tag sui blocchi, elencati nella barra laterale (passo 3.2); pagine dinamiche, che mostrano i blocchi che soddisfano una condizione (passo 3.3); importazione di una cartella di file Markdown, per esempio esportata da Notion o presa da Obsidian (passo 3.4). L'app desktop (Tauri) salva i dati in un database SQLite; lo strumento a riga di comando `mdnotes` permette anche a un'AI di leggere e modificare le note. I collegamenti hanno un tipo (per esempio «implementazione») e la barra laterale ha una ricerca che usa un indice di testo salvato nel database.
 
 ## Esportazione
 
@@ -28,6 +28,10 @@ Per lavorare solo sull'interfaccia si può usare anche il browser, con i dati ne
 ```powershell
 npm run dev
 ```
+
+## Importazione
+
+Il pulsante «Importa da Markdown…» della barra laterale, o il comando `mdnotes import CARTELLA`, importa i file `.md` di una cartella e delle sue sottocartelle. Ogni file diventa una pagina e ogni sezione un blocco della pagina; i riferimenti `[[Pagina]]` e i link ad altri file `.md` diventano collegamenti. Se esiste già una pagina con lo stesso titolo, i blocchi nuovi vanno in quella pagina; importare di nuovo la stessa cartella non crea doppioni.
 
 ## Strumento a riga di comando e AI
 

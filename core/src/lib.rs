@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub mod export;
+pub mod import;
 
 pub type Id = String;
 
@@ -240,6 +241,8 @@ pub enum Error {
     Ambiguous { reference: String, count: usize },
     #[error("cartella dei dati dell'utente non trovata")]
     NoDataDir,
+    #[error("impossibile leggere la cartella «{dir}»: {reason}")]
+    ImportDir { dir: String, reason: String },
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

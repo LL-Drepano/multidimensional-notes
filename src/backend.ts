@@ -1,5 +1,6 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { open } from '@tauri-apps/plugin-dialog'
 import type { JSONContent } from '@tiptap/react'
 import { DEFAULT_KINDS, demoData, type Condition, type Data, type Id, type SearchHit } from './model'
 import * as ops from './operations'
@@ -38,6 +39,12 @@ export interface Backend {
   setCondition(id: Id, condition: Condition | null): Promise<void>
   /** Blocchi che soddisfano la condizione della pagina dinamica, in ordine. */
   dynamicBlocks(pageId: Id): Promise<Id[]>
+  /**
+   * Chiede una cartella e ne importa i file Markdown. Restituisce i dati
+   * aggiornati e il riassunto dell'importazione, oppure null se l'utente
+   * chiude la finestra senza scegliere. Solo nell'app desktop.
+   */
+  importMarkdown(): Promise<{ data: Data; message: string } | null>
   search(query: string): Promise<SearchHit[]>
   move(linkId: Id, direction: -1 | 1): Promise<Data>
   deleteBlock(id: Id): Promise<Data>
@@ -66,6 +73,11 @@ const desktopBackend: Backend = {
   removeTag: (blockId, tag) => invoke('remove_tag', { blockId, tag }),
   setCondition: (id, condition) => invoke('set_condition', { id, condition }),
   dynamicBlocks: (pageId) => invoke('dynamic_blocks', { pageId }),
+  importMarkdown: async () => {
+    const dir = await open({ directory: true, title: 'Cartella di file Markdown da importare' })
+    if (typeof dir !== 'string') return null
+    return invoke('import_markdown', { dir })
+  },
   search: (query) => invoke('search', { query }),
   move: (linkId, direction) => invoke('move_link', { linkId, direction }),
   deleteBlock: (id) => invoke('delete_block', { id }),
@@ -133,6 +145,8 @@ function createBrowserBackend(): Backend {
     removeTag: (blockId, tag) => apply((d) => ops.removeTag(d, blockId, tag)),
     setCondition: async (id, condition) => void save(ops.setCondition(data, id, condition)),
     dynamicBlocks: async (pageId) => ops.dynamicBlocks(data, pageId),
+    // Il browser non può leggere una cartella del computer.
+    importMarkdown: async () => null,
     search: async (query) => ops.search(data, query),
     move: (linkId, direction) => apply((d) => ops.move(d, linkId, direction)),
     deleteBlock: (id) => apply((d) => ops.deleteBlock(d, id)),

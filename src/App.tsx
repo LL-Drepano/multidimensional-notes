@@ -9,6 +9,7 @@ export default function App() {
   const currentId = useStore((s) => s.currentId)
   const loaded = useStore((s) => s.loaded)
   const error = useStore((s) => s.error)
+  const notice = useStore((s) => s.notice)
   const view = useStore((s) => s.view)
 
   useEffect(() => {
@@ -25,6 +26,14 @@ export default function App() {
           <div className="error" role="alert">
             <span>Errore: {error}</span>
             <button type="button" onClick={() => useStore.getState().dismissError()}>
+              Chiudi
+            </button>
+          </div>
+        )}
+        {notice && (
+          <div className="notice" role="status">
+            <span>{notice}</span>
+            <button type="button" onClick={() => useStore.getState().dismissNotice()}>
               Chiudi
             </button>
           </div>
