@@ -23,6 +23,8 @@ export interface Block {
    * soddisfano. null per le pagine normali e per gli altri blocchi.
    */
   condition: Condition | null
+  /** Carattere della pagina: vuoto (predefinito), «serif» o «mono». */
+  font: string
 }
 
 /**

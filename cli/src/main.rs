@@ -11,7 +11,8 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand, ValueEnum};
 use mdnotes_core::export::{default_export_dir, export};
 use mdnotes_core::{
-    Block, Condition, Error, MARK_END, MARK_START, Mode, Rule, Store, Test, default_db_path, doc_to_text, text_to_doc,
+    Block, Condition, Error, MARK_END, MARK_START, Mode, Rule, Store, Test, default_db_path, doc_to_plain_text,
+    doc_to_text, text_to_doc,
 };
 use serde_json::{Value, json};
 
@@ -352,7 +353,7 @@ fn run(cli: Cli) -> AnyResult<()> {
                 .iter()
                 .map(|l| json!({ "blockId": l.block_id, "block": title_of(&l.block_id), "perspective": l.perspective }))
                 .collect();
-            let text = doc_to_text(&b.content);
+            let text = doc_to_plain_text(&b.content);
             let found: Vec<Value> = store
                 .dynamic_blocks(&b.id)?
                 .iter()

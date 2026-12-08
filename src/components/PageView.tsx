@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { blockLabel, EMPTY_RULE, type Id } from '../model'
+import { blockLabel, type Id } from '../model'
 import { linksOfBlock, linksOfTopic } from '../operations'
 import { useStore } from '../store'
 import { localGraph } from '../graph'
@@ -7,6 +7,7 @@ import { BlockCard } from './BlockCard'
 import { ConditionEditor } from './ConditionEditor'
 import { DynamicResults } from './DynamicResults'
 import { GraphCanvas } from './GraphCanvas'
+import { PageMenu } from './PageMenu'
 import { RichEditor } from './RichEditor'
 import { TagEditor } from './TagEditor'
 
@@ -38,51 +39,29 @@ export function PageView({ id }: { id: Id }) {
   ))
 
   return (
-    <main className="page">
-      <header className="page__header">
-        <input
-          className="page__title"
-          value={page.title}
-          placeholder="Titolo della pagina"
-          onChange={(e) => store.setTitle(id, e.target.value)}
-        />
-        <label className="page__pin">
-          <input type="checkbox" checked={page.pinned} onChange={(e) => store.setPinned(id, e.target.checked)} />
-          Fissata nella barra laterale
-        </label>
-        {condition ? (
-          <button
-            type="button"
-            title="Togli la condizione: la pagina mostrerà solo i blocchi collegati a mano"
-            onClick={() => {
-              if (confirm('Rendere normale la pagina? La condizione andrà persa; i blocchi collegati a mano restano.'))
-                store.setCondition(id, null)
-            }}
-          >
-            Rendi normale
-          </button>
-        ) : (
-          <button
-            type="button"
-            title="Mostra i blocchi che soddisfano una condizione, invece dei blocchi collegati a mano"
-            onClick={() => store.setCondition(id, { mode: 'all', rules: [EMPTY_RULE] })}
-          >
-            Rendi dinamica
-          </button>
+    <main className={`page font-${page.font || 'default'}`}>
+      <header className="page__header reveal">
+        <div className="page__title-row">
+          <input
+            className="page__title"
+            value={page.title}
+            placeholder="Senza titolo"
+            onChange={(e) => store.setTitle(id, e.target.value)}
+          />
+          <PageMenu page={page} />
+        </div>
+        <TagEditor block={page} />
+        {parents.length > 0 && (
+          <p className="page__parents">
+            Collegata a{' '}
+            {parents.map((l) => (
+              <button key={l.id} type="button" className="link-chip" onClick={() => store.open(l.topicId)}>
+                {blockLabel(blocks[l.topicId])}
+              </button>
+            ))}
+          </p>
         )}
       </header>
-      <TagEditor block={page} />
-
-      {parents.length > 0 && (
-        <p className="page__parents">
-          Collegata a:{' '}
-          {parents.map((l) => (
-            <button key={l.id} type="button" className="chip" onClick={() => store.open(l.topicId)}>
-              {blockLabel(blocks[l.topicId])}
-            </button>
-          ))}
-        </p>
-      )}
 
       <RichEditor
         key={id}
@@ -94,7 +73,7 @@ export function PageView({ id }: { id: Id }) {
       {condition && <ConditionEditor page={page} condition={condition} />}
 
       {graph.edges.length > 0 && (
-        <details className="page__graph" open>
+        <details className="page__graph">
           <summary>Grafo della pagina</summary>
           <GraphCanvas graph={graph} focusId={id} onOpen={(target) => store.open(target)} />
         </details>

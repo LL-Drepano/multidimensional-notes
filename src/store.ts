@@ -3,6 +3,7 @@ import { create } from 'zustand'
 import { backend } from './backend'
 import type { Condition, Data, Id } from './model'
 import * as ops from './operations'
+import { applyTheme, savedTheme, type Theme } from './theme'
 
 interface State extends Data {
   loaded: boolean
@@ -36,6 +37,11 @@ interface State extends Data {
   setContent: (id: Id, content: JSONContent) => void
   setTitle: (id: Id, title: string) => void
   setPinned: (id: Id, pinned: boolean) => void
+  /** Carattere della pagina: vuoto (predefinito), «serif» o «mono». */
+  setFont: (id: Id, font: string) => void
+  /** Tema dell'interfaccia (chiaro, scuro, carta o come Windows). */
+  theme: Theme
+  setTheme: (theme: Theme) => void
   /** Rende il blocco una pagina dinamica con la condizione indicata; null la fa tornare normale. */
   setCondition: (id: Id, condition: Condition | null) => void
   link: (blockId: Id, topicId: Id) => void
@@ -157,6 +163,12 @@ export const useStore = create<State>()((set, get) => {
     setContent: (id, content) => textEdit((d) => ops.setContent(d, id, content), backend.setContent(id, content)),
     setTitle: (id, title) => textEdit((d) => ops.setTitle(d, id, title), backend.setTitle(id, title)),
     setPinned: (id, pinned) => structural(backend.setPinned(id, pinned)),
+    setFont: (id, font) => structural(backend.setFont(id, font)),
+    theme: savedTheme(),
+    setTheme: (theme) => {
+      applyTheme(theme)
+      set({ theme })
+    },
     // Le caselle delle regole si aggiornano a ogni tasto: come per il testo, la modifica si applica subito in locale.
     setCondition: (id, condition) =>
       textEdit((d) => ops.setCondition(d, id, condition), backend.setCondition(id, condition)),

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { blockLabel } from '../model'
 import { allTags } from '../operations'
 import { useStore } from '../store'
+import { THEMES, type Theme } from '../theme'
 import { Search } from './Search'
 
 export function Sidebar() {
@@ -11,6 +12,7 @@ export function Sidebar() {
   const exportLocation = useStore((s) => s.exportLocation)
   const view = useStore((s) => s.view)
   const currentTag = useStore((s) => s.currentTag)
+  const theme = useStore((s) => s.theme)
   const store = useStore.getState()
   const [newTitle, setNewTitle] = useState('')
 
@@ -96,23 +98,39 @@ export function Sidebar() {
         <ul>{all.map(item)}</ul>
       </details>
 
-      <button
-        type="button"
-        className="sidebar__reset"
-        onClick={() => {
-          if (confirm('Ripristinare i dati di esempio? Le modifiche fatte andranno perse.')) store.resetDemo()
-        }}
-      >
-        Ripristina i dati di esempio
-      </button>
-      <p className="sidebar__location" title={location}>
-        Dati salvati in: {location}
-      </p>
-      {exportLocation && (
-        <p className="sidebar__location" title={exportLocation}>
-          Copia in Markdown e JSON in: {exportLocation}
-        </p>
-      )}
+      <footer className="sidebar__footer">
+        <label className="sidebar__theme">
+          Tema
+          <select value={theme} onChange={(e) => store.setTheme(e.target.value as Theme)}>
+            {THEMES.map((t) => (
+              <option key={t.value} value={t.value}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <details className="sidebar__data">
+          <summary>Dati</summary>
+          <p className="sidebar__location" title={location}>
+            Note salvate in: {location}
+          </p>
+          {exportLocation && (
+            <p className="sidebar__location" title={exportLocation}>
+              Copia in Markdown e JSON in: {exportLocation}
+            </p>
+          )}
+          <button
+            type="button"
+            className="sidebar__reset danger"
+            onClick={() => {
+              if (confirm('Cancellare tutte le note e rimettere i dati di esempio? Le note attuali andranno perse.'))
+                store.resetDemo()
+            }}
+          >
+            Ripristina i dati di esempio
+          </button>
+        </details>
+      </footer>
     </nav>
   )
 }

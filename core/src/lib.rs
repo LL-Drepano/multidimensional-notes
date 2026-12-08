@@ -38,7 +38,13 @@ pub struct Block {
     /// soddisfano. `None` per le pagine normali e per gli altri blocchi.
     #[serde(default)]
     pub condition: Option<Condition>,
+    /// Carattere della pagina: vuoto (predefinito), `serif` o `mono` (vedi [`FONTS`]).
+    #[serde(default)]
+    pub font: String,
 }
+
+/// Caratteri che si possono scegliere per una pagina, oltre a quello predefinito (vuoto).
+pub const FONTS: [&str; 2] = ["serif", "mono"];
 
 /// Condizione di una pagina dinamica: un elenco di regole, combinate secondo `mode`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -237,6 +243,8 @@ pub enum Error {
     HighlightNotInText(String),
     #[error("il tag è vuoto")]
     EmptyTag,
+    #[error("carattere sconosciuto: «{0}» (si può scegliere fra «serif», «mono» e quello predefinito)")]
+    UnknownFont(String),
     #[error("ci sono {count} blocchi con il titolo «{reference}»: usa l'identificativo")]
     Ambiguous { reference: String, count: usize },
     #[error("cartella dei dati dell'utente non trovata")]
@@ -273,6 +281,25 @@ pub fn text_to_doc(text: &str) -> Value {
         })
         .collect();
     json!({ "type": "doc", "content": paragraphs })
+}
+
+/// Testo di un documento Tiptap con un a capo fra un elemento e l'altro (paragrafi, voci di
+/// elenco, celle…) e al posto degli a capo dentro un paragrafo. A differenza di
+/// [`doc_to_text`], le parole di due voci di elenco vicine restano separate: serve alla
+/// ricerca e a mostrare il testo fuori dall'editor.
+pub fn doc_to_plain_text(doc: &Value) -> String {
+    if let Some(text) = doc.get("text").and_then(Value::as_str) {
+        return text.to_string();
+    }
+    let kind = doc.get("type").and_then(Value::as_str).unwrap_or("");
+    if kind == "hardBreak" {
+        return "\n".to_string();
+    }
+    let children = doc.get("content").and_then(Value::as_array);
+    let parts: Vec<String> = children.into_iter().flatten().map(doc_to_plain_text).collect();
+    // Dentro un paragrafo, un titolo o un blocco di codice i pezzi di testo sono attaccati.
+    let separator = if matches!(kind, "paragraph" | "heading" | "codeBlock") { "" } else { "\n" };
+    parts.join(separator)
 }
 
 /// Testo semplice di un documento Tiptap: un paragrafo per riga.
@@ -332,7 +359,7 @@ CREATE VIRTUAL TABLE search_index USING fts5(
 ";
 
 const LINK_COLUMNS: &str = "id, block_id, topic_id, perspective, ord, kind, highlight";
-const BLOCK_COLUMNS: &str = "id, title, content, pinned, created_at, updated_at, condition";
+const BLOCK_COLUMNS: &str = "id, title, content, pinned, created_at, updated_at, condition, font";
 
 /// Accesso ai dati salvati in un database SQLite.
 pub struct Store {
@@ -406,8 +433,16 @@ impl Store {
                  PRAGMA user_version = 5;",
             )?;
         }
-        // L'indice si costruisce quando lo schema è completo.
-        if version < 2 {
+        if version < 6 {
+            // Carattere della pagina; vuoto per quello predefinito.
+            self.conn.execute_batch(
+                "ALTER TABLE blocks ADD COLUMN font TEXT NOT NULL DEFAULT '';
+                 PRAGMA user_version = 6;",
+            )?;
+        }
+        // L'indice si costruisce quando lo schema è completo. Dalla versione 6 il
+        // testo indicizzato separa gli elementi con un a capo: l'indice va rifatto.
+        if version < 6 {
             self.rebuild_index()?;
         }
         Ok(())
@@ -619,11 +654,12 @@ impl Store {
                 r.get::<_, i64>(4)?,
                 r.get::<_, i64>(5)?,
                 r.get::<_, String>(6)?,
+                r.get::<_, String>(7)?,
             ))
         })?;
         let mut blocks = Vec::new();
         for row in rows {
-            let (id, title, content, pinned, created_at, updated_at, condition) = row?;
+            let (id, title, content, pinned, created_at, updated_at, condition, font) = row?;
             blocks.push(Block {
                 id,
                 title,
@@ -633,6 +669,7 @@ impl Store {
                 updated_at,
                 tags: Vec::new(),
                 condition: if condition.is_empty() { None } else { Some(serde_json::from_str(&condition)?) },
+                font,
             });
         }
         let mut stmt = self.conn.prepare("SELECT tag FROM block_tags WHERE block_id = ?1 ORDER BY tag")?;
@@ -707,6 +744,15 @@ impl Store {
 
     pub fn set_pinned(&self, id: &str, pinned: bool) -> Result<()> {
         self.update_block(id, "pinned", &pinned)
+    }
+
+    /// Sceglie il carattere della pagina: uno di [`FONTS`], oppure vuoto per quello predefinito.
+    pub fn set_font(&self, id: &str, font: &str) -> Result<()> {
+        let font = font.trim();
+        if !font.is_empty() && !FONTS.contains(&font) {
+            return Err(Error::UnknownFont(font.to_string()));
+        }
+        self.update_block(id, "font", &font)
     }
 
     /// Rende il blocco una pagina dinamica con la condizione indicata;
@@ -874,7 +920,7 @@ impl Store {
             .collect();
         self.conn.execute(
             "INSERT INTO search_index (block_id, title, body, perspectives) VALUES (?1, ?2, ?3, ?4)",
-            params![id, block.title, doc_to_text(&block.content), perspectives.join("\n")],
+            params![id, block.title, doc_to_plain_text(&block.content), perspectives.join("\n")],
         )?;
         Ok(())
     }
@@ -1144,7 +1190,8 @@ mod tests {
         assert_eq!(found(&s, "prospettiva"), ["b"]);
         assert_eq!(s.kinds().unwrap(), DEFAULT_KINDS);
         let version: i64 = s.conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 5);
+        assert_eq!(version, 6);
+        assert_eq!(s.block("a").unwrap().font, "");
         assert_eq!(s.link_by_id("l").unwrap().highlight, "");
         assert_eq!(s.block("a").unwrap().condition, None);
     }
@@ -1302,6 +1349,36 @@ mod tests {
         let doc = text_to_doc("prima\n\nterza");
         assert_eq!(doc["content"].as_array().unwrap().len(), 3);
         assert_eq!(doc_to_text(&doc), "prima\n\nterza");
+    }
+
+    #[test]
+    fn il_testo_per_la_ricerca_separa_le_voci_di_un_elenco() {
+        let mut s = store();
+        let doc = json!({ "type": "doc", "content": [
+            { "type": "bulletList", "content": [
+                { "type": "listItem", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Il codice è testo" }] }] },
+                { "type": "listItem", "content": [{ "type": "paragraph", "content": [
+                    { "type": "text", "text": "PATH" }, { "type": "hardBreak" }, { "type": "text", "text": "variabile" },
+                ] }] },
+            ] },
+        ] });
+        assert_eq!(doc_to_text(&doc), "Il codice è testoPATHvariabile");
+        assert_eq!(doc_to_plain_text(&doc), "Il codice è testo\nPATH\nvariabile");
+        let id = s.create_block("", Some(doc), false).unwrap();
+        assert_eq!(found(&s, "path"), [id.clone()]);
+        assert_eq!(found(&s, "variabile"), [id]);
+    }
+
+    #[test]
+    fn il_carattere_della_pagina_si_sceglie_fra_quelli_previsti() {
+        let s = store();
+        assert_eq!(s.block("python").unwrap().font, "");
+        s.set_font("python", "serif").unwrap();
+        assert_eq!(s.block("python").unwrap().font, "serif");
+        assert_eq!(s.load().unwrap().blocks["python"].font, "serif");
+        assert!(matches!(s.set_font("python", "comic"), Err(Error::UnknownFont(_))));
+        s.set_font("python", "").unwrap();
+        assert_eq!(s.block("python").unwrap().font, "");
     }
 
     #[test]

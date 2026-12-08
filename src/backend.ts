@@ -25,6 +25,8 @@ export interface Backend {
   setContent(id: Id, content: JSONContent): Promise<void>
   setTitle(id: Id, title: string): Promise<void>
   setPinned(id: Id, pinned: boolean): Promise<Data>
+  /** Carattere della pagina: vuoto (predefinito), «serif» o «mono». */
+  setFont(id: Id, font: string): Promise<Data>
   link(blockId: Id, topicId: Id): Promise<Data>
   unlink(linkId: Id): Promise<Data>
   setPerspective(linkId: Id, perspective: string): Promise<void>
@@ -60,6 +62,7 @@ export const backend: Backend = {
   setContent: (id, content) => invoke('set_content', { id, content }),
   setTitle: (id, title) => invoke('set_title', { id, title }),
   setPinned: (id, pinned) => invoke('set_pinned', { id, pinned }),
+  setFont: (id, font) => invoke('set_font', { id, font }),
   link: (blockId, topicId) => invoke('link', { blockId, topicId }),
   unlink: (linkId) => invoke('unlink', { linkId }),
   setPerspective: (linkId, perspective) => invoke('set_perspective', { linkId, perspective }),

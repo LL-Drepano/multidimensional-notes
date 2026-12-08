@@ -2,6 +2,7 @@ import cytoscape, { type Core } from 'cytoscape'
 import { useEffect, useRef } from 'react'
 import type { GraphData } from '../graph'
 import type { Id } from '../model'
+import { useStore } from '../store'
 
 interface Props {
   graph: GraphData
@@ -31,6 +32,8 @@ export function GraphCanvas({ graph, focusId, onOpen, className = 'graph' }: Pro
 
   // La chiave cambia solo se cambiano punti o collegamenti, non a ogni tasto premuto.
   const key = JSON.stringify(graph)
+  // Con il tema cambiano i colori: il grafo va ridisegnato.
+  const theme = useStore((s) => s.theme)
 
   useEffect(() => {
     if (!container.current) return
@@ -91,7 +94,7 @@ export function GraphCanvas({ graph, focusId, onOpen, className = 'graph' }: Pro
     })
     cy.on('tap', 'node', (e) => onOpenRef.current(e.target.id()))
     return () => cy.destroy()
-  }, [key, focusId])
+  }, [key, focusId, theme])
 
   return <div ref={container} className={className} />
 }

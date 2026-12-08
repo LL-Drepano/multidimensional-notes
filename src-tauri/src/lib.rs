@@ -90,6 +90,11 @@ fn set_title(state: State<AppState>, id: String, title: String) -> CmdResult<()>
 }
 
 #[tauri::command]
+fn set_font(state: State<AppState>, id: String, font: String) -> CmdResult<Data> {
+    change(&state, |s| s.set_font(&id, &font))
+}
+
+#[tauri::command]
 fn set_pinned(state: State<AppState>, id: String, pinned: bool) -> CmdResult<Data> {
     change(&state, |s| s.set_pinned(&id, pinned))
 }
@@ -245,6 +250,7 @@ pub fn run() {
             set_content,
             set_title,
             set_pinned,
+            set_font,
             link,
             unlink,
             set_perspective,
