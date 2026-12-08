@@ -1583,3 +1583,135 @@ select:focus {
   font: inherit;
   cursor: pointer;
 }
+
+/* Tabelle (passo 4.6). */
+
+.rich-editor .tiptap .tableWrapper {
+  overflow-x: auto;
+  margin: 0.6rem 0;
+}
+
+.rich-editor .tiptap table {
+  border-collapse: collapse;
+  table-layout: fixed;
+  margin: 0;
+}
+
+.rich-editor .tiptap td,
+.rich-editor .tiptap th {
+  position: relative;
+  min-width: 6rem;
+  border: 1px solid var(--border);
+  padding: 0.3rem 0.5rem;
+  vertical-align: top;
+  text-align: left;
+  box-sizing: border-box;
+}
+
+.rich-editor .tiptap th {
+  background: var(--panel);
+  font-weight: 600;
+}
+
+.rich-editor .tiptap td > p,
+.rich-editor .tiptap th > p {
+  margin: 0;
+}
+
+.rich-editor .tiptap .selectedCell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--accent);
+  opacity: 0.12;
+  pointer-events: none;
+}
+
+.rich-editor .tiptap .column-resize-handle {
+  position: absolute;
+  right: -2px;
+  top: 0;
+  bottom: -1px;
+  width: 3px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.rich-editor .tiptap.resize-cursor {
+  cursor: col-resize;
+}
+
+.table-menu {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.1rem;
+  max-width: calc(100vw - 2rem);
+  padding: 0.2rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+  font-size: 0.75rem;
+}
+
+.table-menu__button {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  padding: 0.2rem 0.45rem;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.table-menu__button:hover {
+  background: var(--hover);
+}
+
+.table-menu__button--active {
+  color: var(--accent);
+}
+
+.table-menu__button--danger {
+  color: var(--danger);
+}
+
+.table-menu__separator {
+  width: 1px;
+  align-self: stretch;
+  margin: 0.15rem 0.2rem;
+  background: var(--border);
+}
+
+/* Barre «+» sotto e a destra della tabella, come in Notion. */
+.table-add {
+  position: fixed;
+  z-index: 30;
+  border: none;
+  border-radius: 4px;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.6;
+}
+
+.table-add:hover {
+  opacity: 1;
+  color: var(--text);
+}
+
+.table-add--row {
+  height: 1.1rem;
+}
+
+.table-add--column {
+  width: 1.1rem;
+}

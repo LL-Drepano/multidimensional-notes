@@ -104,6 +104,13 @@ export const BLOCK_TYPES: BlockType[] = [
     apply: (c) => c.insertContent({ type: 'inlineMath', attrs: { latex: '' } }).editMath().run(),
   },
   {
+    id: 'table',
+    label: 'Tabella',
+    icon: '▦',
+    keywords: ['tabella', 'table', 'griglia'],
+    apply: (c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
+  },
+  {
     id: 'divider',
     label: 'Linea di separazione',
     icon: '—',

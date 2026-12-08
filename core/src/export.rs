@@ -182,6 +182,7 @@ fn node_to_markdown(node: &Value, indent: &str) -> String {
             format!("{indent}$$\n{}\n{indent}$$", lines.join("\n"))
         }
         "horizontalRule" => format!("{indent}---"),
+        "table" => table_to_markdown(node, indent),
         _ => format!("{indent}{}", inline(node)),
     }
 }
@@ -192,6 +193,36 @@ fn blocks_to_markdown(node: &Value) -> String {
 }
 
 /// Testo citato: ogni riga comincia con «> ».
+/// Tabella in Markdown (passo 4.6). Il Markdown vuole una riga di
+/// intestazione: è sempre la prima riga della tabella.
+fn table_to_markdown(node: &Value, indent: &str) -> String {
+    let rows: Vec<Vec<String>> = children(node).map(|row| children(row).map(cell_to_markdown).collect()).collect();
+    let width = rows.iter().map(Vec::len).max().unwrap_or(0);
+    if width == 0 {
+        return String::new();
+    }
+    let line = |cells: &[String]| {
+        let mut cells = cells.to_vec();
+        cells.resize(width, String::new());
+        format!("{indent}| {} |", cells.join(" | "))
+    };
+    let mut lines = vec![line(&rows[0]), format!("{indent}|{}", " --- |".repeat(width))];
+    lines.extend(rows[1..].iter().map(|r| line(r)));
+    lines.join("\n")
+}
+
+/// Testo di una cella su una sola riga: gli a capo diventano `<br>` e le
+/// barre verticali, che separano le celle, si proteggono con `\`.
+fn cell_to_markdown(cell: &Value) -> String {
+    children(cell)
+        .map(|c| if matches!(kind(c), "paragraph" | "heading") { inline(c) } else { crate::doc_to_text(c) })
+        .collect::<Vec<_>>()
+        .join("<br>")
+        .replace("  \n", "<br>")
+        .replace('\n', "<br>")
+        .replace('|', "\\|")
+}
+
 fn quoted(text: &str, indent: &str) -> String {
     text.lines()
         .map(|l| if l.is_empty() { format!("{indent}>") } else { format!("{indent}> {l}") })
@@ -522,6 +553,24 @@ mod tests {
         assert_eq!(
             doc_to_markdown(&doc),
             "- [x] fatto\n- [ ] da fare\n\n> [!note] ⚠️\n> Attenzione\n>\n> seconda riga\n\n> [!summary]- Interprete\n> contenuto\n\n> citazione"
+        );
+    }
+
+    #[test]
+    fn esporta_le_tabelle() {
+        let cell = |kind: &str, content: Value| json!({ "type": kind, "content": [{ "type": "paragraph", "content": content }] });
+        let text = |t: &str| json!([{ "type": "text", "text": t }]);
+        let doc = json!({ "type": "doc", "content": [{ "type": "table", "content": [
+            { "type": "tableRow", "content": [cell("tableHeader", text("Comando")), cell("tableHeader", text("Effetto"))] },
+            { "type": "tableRow", "content": [
+                cell("tableCell", json!([{ "type": "text", "text": "a|b", "marks": [{ "type": "code" }] }])),
+                cell("tableCell", json!([{ "type": "text", "text": "riga" }, { "type": "hardBreak" }, { "type": "text", "text": "due" }])),
+            ] },
+            { "type": "tableRow", "content": [{ "type": "tableCell", "content": [{ "type": "paragraph" }] }] },
+        ] }] });
+        assert_eq!(
+            doc_to_markdown(&doc),
+            "| Comando | Effetto |\n| --- | --- |\n| `a\\|b` | riga<br>due |\n|  |  |"
         );
     }
 

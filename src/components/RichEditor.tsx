@@ -4,6 +4,7 @@ import { editorExtensions } from '../editorExtensions'
 import { highlightsAtCursor, highlightsKey, type HighlightSpec } from '../highlights'
 import { BlockHandle } from '../editor/BlockHandle'
 import { MathPopover } from '../editor/MathPopover'
+import { TableMenu } from '../editor/TableMenu'
 import { FormatMenu } from './FormatMenu'
 
 /** Testo selezionato e prospettive il cui passaggio evidenziato contiene il cursore. */
@@ -79,6 +80,7 @@ export function RichEditor({
       {editor && <FormatMenu editor={editor} />}
       {editor && <BlockHandle editor={editor} />}
       {editor && <MathPopover editor={editor} />}
+      {editor && <TableMenu editor={editor} />}
       <EditorContent editor={editor} className="rich-editor" />
     </>
   )

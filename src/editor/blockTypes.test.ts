@@ -17,6 +17,7 @@ describe('menu «/»', () => {
     expect(ids('formula')).toEqual(['math', 'inline-math'])
     expect(ids('formula nella')).toEqual(['inline-math'])
     expect(ids('latex')).toEqual(['math', 'inline-math'])
+    expect(ids('table')).toEqual(['table'])
   })
 
   it('la linea di separazione non trasforma un paragrafo', () => {

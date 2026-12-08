@@ -159,8 +159,6 @@ enum FrameKind {
     Code,
     /// Blocco HTML: raccoglie il testo e poi toglie i tag.
     Html,
-    /// Tabella: ogni riga diventa un paragrafo.
-    Table,
     /// Riquadro di avviso di Notion (`<aside>` … `</aside>`): diventa una citazione.
     Aside,
 }
@@ -179,8 +177,8 @@ struct Builder<'a> {
     marks: Vec<Option<Value>>,
     /// Testo alternativo dell'immagine in corso.
     image: Option<String>,
-    row: Vec<String>,
-    cell: Option<String>,
+    /// Vero dentro la riga di intestazione di una tabella.
+    table_head: bool,
     /// Numero di tag `<u>` aperti: il testo è sottolineato se è maggiore di zero.
     underline: usize,
     /// Cartella del file, relativa alla cartella importata.
@@ -193,8 +191,7 @@ impl<'a> Builder<'a> {
             stack: vec![Frame { node: json!({ "type": "doc" }), kind: FrameKind::Block, children: Vec::new(), text: String::new() }],
             marks: Vec::new(),
             image: None,
-            row: Vec::new(),
-            cell: None,
+            table_head: false,
             underline: 0,
             dir,
         }
@@ -310,7 +307,7 @@ impl<'a> Builder<'a> {
                     text: String::new(),
                 });
             }
-            FrameKind::Code | FrameKind::Html | FrameKind::Table => {}
+            FrameKind::Code | FrameKind::Html => {}
         }
     }
 
@@ -319,10 +316,6 @@ impl<'a> Builder<'a> {
     fn capture(&mut self, text: &str) -> bool {
         if let Some(alt) = &mut self.image {
             alt.push_str(text);
-            return true;
-        }
-        if let Some(cell) = &mut self.cell {
-            cell.push_str(text);
             return true;
         }
         let top = self.top();
@@ -426,9 +419,17 @@ impl<'a> Builder<'a> {
                 self.start_block(node, FrameKind::Block)
             }
             Tag::Item => self.start_block(json!({ "type": "listItem" }), FrameKind::Block),
-            Tag::Table(_) => self.start_block(json!({}), FrameKind::Table),
-            Tag::TableHead | Tag::TableRow => self.row.clear(),
-            Tag::TableCell => self.cell = Some(String::new()),
+            // Tabelle (passo 4.6): la prima riga del Markdown è l'intestazione.
+            Tag::Table(_) => self.start_block(json!({ "type": "table" }), FrameKind::Block),
+            Tag::TableHead => {
+                self.table_head = true;
+                self.start_block(json!({ "type": "tableRow" }), FrameKind::Block)
+            }
+            Tag::TableRow => self.start_block(json!({ "type": "tableRow" }), FrameKind::Block),
+            Tag::TableCell => {
+                let kind = if self.table_head { "tableHeader" } else { "tableCell" };
+                self.start_block(json!({ "type": kind }), FrameKind::Block)
+            }
             Tag::Emphasis => self.marks.push(Some(json!({ "type": "italic" }))),
             Tag::Strong => self.marks.push(Some(json!({ "type": "bold" }))),
             Tag::Strikethrough => self.marks.push(Some(json!({ "type": "strike" }))),
@@ -452,17 +453,12 @@ impl<'a> Builder<'a> {
             | TagEnd::HtmlBlock
             | TagEnd::List(_)
             | TagEnd::Item
-            | TagEnd::Table => self.end_block(),
-            TagEnd::TableHead | TagEnd::TableRow => {
-                let row = std::mem::take(&mut self.row);
-                if row.iter().any(|c| !c.is_empty()) {
-                    self.add(json!({ "type": "paragraph", "content": [{ "type": "text", "text": row.join(" | ") }] }));
-                }
-            }
-            TagEnd::TableCell => {
-                if let Some(cell) = self.cell.take() {
-                    self.row.push(cell.trim().to_string());
-                }
+            | TagEnd::Table
+            | TagEnd::TableRow
+            | TagEnd::TableCell => self.end_block(),
+            TagEnd::TableHead => {
+                self.table_head = false;
+                self.end_block()
             }
             TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough | TagEnd::Superscript | TagEnd::Subscript | TagEnd::Link => {
                 self.marks.pop();
@@ -516,7 +512,6 @@ fn finish_frame(frame: Frame) -> Vec<Value> {
         }
         // I blocchi HTML li converte `Builder::add_html`.
         FrameKind::Html => Vec::new(),
-        FrameKind::Table => children,
         FrameKind::Aside => {
             // Il riquadro diventa un callout (passo 4.3). L'icona (per esempio 💡) sta da sola nel primo
             // paragrafo, come la scrive Notion, oppure all'inizio del primo paragrafo: diventa l'icona del callout.
@@ -555,7 +550,7 @@ fn finish_frame(frame: Frame) -> Vec<Value> {
                 Some("listItem") if children.first().and_then(|c| c["type"].as_str()) != Some("paragraph") => {
                     children.insert(0, json!({ "type": "paragraph" }))
                 }
-                Some("blockquote") if children.is_empty() => children.push(json!({ "type": "paragraph" })),
+                Some("blockquote" | "tableCell" | "tableHeader") if children.is_empty() => children.push(json!({ "type": "paragraph" })),
                 Some("bulletList" | "orderedList") if children.is_empty() => return Vec::new(),
                 _ => {}
             }
@@ -1396,15 +1391,21 @@ mod tests {
         assert_eq!(n[2]["type"], "orderedList");
         assert_eq!(n[2]["attrs"]["start"], 3);
         assert_eq!(n[3]["type"], "blockquote");
-        assert_eq!(plain_text(&n[4]), "a | b");
-        assert_eq!(plain_text(&n[5]), "1 | 2");
-        assert_eq!(doc_to_text(&n[6]), "☑ fatto☐ da fare");
-        assert_eq!(plain_text(&n[7]), "[immagine: schema]");
-        assert_eq!(n[8]["type"], "horizontalRule");
+        let cell = |kind: &str, text: &str| json!({ "type": kind, "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": text }] }] });
+        assert_eq!(
+            n[4],
+            json!({ "type": "table", "content": [
+                { "type": "tableRow", "content": [cell("tableHeader", "a"), cell("tableHeader", "b")] },
+                { "type": "tableRow", "content": [cell("tableCell", "1"), cell("tableCell", "2")] },
+            ] })
+        );
+        assert_eq!(doc_to_text(&n[5]), "☑ fatto☐ da fare");
+        assert_eq!(plain_text(&n[6]), "[immagine: schema]");
+        assert_eq!(n[7]["type"], "horizontalRule");
         // L'icona sulla stessa riga del testo diventa l'icona del callout.
-        assert_eq!(n[9]["type"], "callout");
-        assert_eq!(plain_text(&n[9]), "Nota con codice");
-        assert_eq!(n[9]["content"][0]["content"][1]["marks"][0]["type"], "code");
+        assert_eq!(n[8]["type"], "callout");
+        assert_eq!(plain_text(&n[8]), "Nota con codice");
+        assert_eq!(n[8]["content"][0]["content"][1]["marks"][0]["type"], "code");
     }
 
     #[test]
@@ -1413,6 +1414,18 @@ mod tests {
         let quote = &file.text[1]["content"];
         assert_eq!(quote[0]["attrs"]["level"], 4);
         assert_eq!(quote[1]["attrs"]["level"], 4);
+    }
+
+    #[test]
+    fn le_celle_delle_tabelle_tengono_la_formattazione() {
+        let source = "| Comando | Effetto |\n| --- | --- |\n| `ls` | **elenca** i file |\n|  | vuota a sinistra |\n";
+        let file = parse_file(Path::new("Prova.md"), source).unwrap();
+        let rows = file.text[0]["content"].as_array().unwrap();
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[1]["content"][0]["content"][0]["content"][0], json!({ "type": "text", "text": "ls", "marks": [{ "type": "code" }] }));
+        assert_eq!(rows[1]["content"][1]["content"][0]["content"][0]["marks"][0]["type"], "bold");
+        // Una cella vuota contiene comunque un paragrafo, come vuole l'editor.
+        assert_eq!(rows[2]["content"][0], json!({ "type": "tableCell", "content": [{ "type": "paragraph" }] }));
     }
 
     #[test]

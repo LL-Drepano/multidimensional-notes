@@ -1,5 +1,6 @@
 import { Details, DetailsContent, DetailsSummary } from '@tiptap/extension-details'
 import { TaskItem, TaskList } from '@tiptap/extension-list'
+import { TableKit } from '@tiptap/extension-table'
 import { BlockMath, InlineMath } from '@tiptap/extension-mathematics'
 import { BackgroundColor, Color, TextStyle } from '@tiptap/extension-text-style'
 import { Extension } from '@tiptap/core'
@@ -46,6 +47,8 @@ export function editorExtensions(placeholder: string) {
     BlockMath.configure({ katexOptions: { displayMode: true, throwOnError: false } }),
     InlineMath.configure({ katexOptions: { throwOnError: false } }),
     MathEditing,
+    // Tabelle (passo 4.6): le colonne si allargano trascinando il bordo destro di una cella.
+    TableKit.configure({ table: { resizable: true, cellMinWidth: 60 } }),
     SlashCommand,
     Placeholder.configure({
       placeholder: ({ node }) => (node.type.name === 'detailsSummary' ? 'Titolo del toggle' : placeholder),
