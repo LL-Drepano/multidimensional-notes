@@ -713,7 +713,8 @@ fn take_refs(nodes: &mut [Value], refs: &mut Vec<Target>) {
 fn shift_headings(nodes: &mut [Value], base: u64) {
     for node in nodes {
         if let Some(level) = heading_level(node) {
-            node["attrs"]["level"] = json!(level.saturating_sub(base).clamp(1, 6));
+            // L'editor ha quattro livelli di titolo, come Notion (passo 4.3).
+            node["attrs"]["level"] = json!(level.saturating_sub(base).clamp(1, 4));
         }
         if let Some(children) = node.get_mut("content").and_then(Value::as_array_mut) {
             shift_headings(children, base);
@@ -1305,6 +1306,14 @@ mod tests {
         assert_eq!(n[9]["type"], "callout");
         assert_eq!(plain_text(&n[9]), "Nota con codice");
         assert_eq!(n[9]["content"][0]["content"][1]["marks"][0]["type"], "code");
+    }
+
+    #[test]
+    fn i_titoli_piu_piccoli_diventano_titoli_di_livello_4() {
+        let file = parse_file(Path::new("Prova.md"), "Testo\n\n> ##### Cinque\n>\n> ###### Sei\n").unwrap();
+        let quote = &file.text[1]["content"];
+        assert_eq!(quote[0]["attrs"]["level"], 4);
+        assert_eq!(quote[1]["attrs"]["level"], 4);
     }
 
     #[test]
