@@ -100,6 +100,12 @@ export interface Link {
   highlight: string
 }
 
+/** Blocco eliminato, con i collegamenti in cui compariva: serve per ripristinarlo. */
+export interface DeletedBlock {
+  block: Block
+  links: Link[]
+}
+
 /** Vero se il passaggio evidenziato del collegamento non è più nel testo principale del blocco. */
 export function highlightNeedsReview(link: Link, block: Block | undefined): boolean {
   return !!link.highlight && !!block && !docToText(block.content).includes(link.highlight)

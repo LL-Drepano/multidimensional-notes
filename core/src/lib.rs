@@ -210,6 +210,16 @@ impl Link {
     }
 }
 
+/// Blocco eliminato con [`delete_block`](Store::delete_block), con quello che
+/// serve per ripristinarlo: il blocco (con i tag) e i collegamenti in cui
+/// compariva, sia come blocco sia come argomento.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletedBlock {
+    pub block: Block,
+    pub links: Vec<Link>,
+}
+
 /// Tutti i dati, nella stessa forma usata dall'interfaccia.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Data {
@@ -248,6 +258,8 @@ pub enum Error {
     Io(#[from] std::io::Error),
     #[error("blocco non trovato: {0}")]
     BlockNotFound(Id),
+    #[error("il blocco esiste già: {0}")]
+    BlockExists(Id),
     #[error("collegamento non trovato: {0}")]
     LinkNotFound(Id),
     #[error("un blocco non può essere collegato a sé stesso")]
@@ -848,18 +860,67 @@ impl Store {
         Ok(())
     }
 
-    /// Elimina un blocco e tutti i collegamenti in cui compare.
-    pub fn delete_block(&self, id: &str) -> Result<()> {
-        // I blocchi collegati a questo perdono la prospettiva: il loro indice va aggiornato.
-        let affected: Vec<String> = self.links_of_topic(id)?.into_iter().map(|l| l.block_id).collect();
-        if self.conn.execute("DELETE FROM blocks WHERE id = ?1", [id])? == 0 {
-            return Err(Error::BlockNotFound(id.to_string()));
-        }
+    /// Elimina un blocco e tutti i collegamenti in cui compare. Restituisce
+    /// quello che serve per ripristinarlo con [`restore_block`](Store::restore_block).
+    pub fn delete_block(&self, id: &str) -> Result<DeletedBlock> {
+        let block = self.block(id)?;
+        let links =
+            self.query_links(&format!("SELECT {LINK_COLUMNS} FROM links WHERE block_id = ?1 OR topic_id = ?1"), [id])?;
+        self.conn.execute("DELETE FROM blocks WHERE id = ?1", [id])?;
         self.conn.execute("DELETE FROM search_index WHERE block_id = ?1", [id])?;
-        for block_id in affected {
-            self.reindex_block(&block_id)?;
+        // I blocchi collegati a questo perdono la prospettiva: il loro indice va aggiornato.
+        for link in links.iter().filter(|l| l.topic_id == id) {
+            self.reindex_block(&link.block_id)?;
         }
-        Ok(())
+        Ok(DeletedBlock { block, links })
+    }
+
+    /// Ripristina un blocco eliminato con [`delete_block`](Store::delete_block):
+    /// il blocco con gli stessi dati e gli stessi tag, e i collegamenti di cui
+    /// esistono ancora entrambi i blocchi, nella stessa posizione.
+    pub fn restore_block(&mut self, deleted: &DeletedBlock) -> Result<()> {
+        // Un punto di salvataggio: se qualcosa non riesce, non resta un ripristino a metà.
+        self.conn.execute_batch("SAVEPOINT restore_block")?;
+        let result = self.insert_deleted(deleted);
+        self.conn.execute_batch(if result.is_ok() {
+            "RELEASE restore_block"
+        } else {
+            "ROLLBACK TO restore_block; RELEASE restore_block"
+        })?;
+        result
+    }
+
+    fn insert_deleted(&self, deleted: &DeletedBlock) -> Result<()> {
+        let b = &deleted.block;
+        if self.require_block(&b.id).is_ok() {
+            return Err(Error::BlockExists(b.id.clone()));
+        }
+        let condition = match &b.condition {
+            Some(c) => serde_json::to_string(c)?,
+            None => String::new(),
+        };
+        self.conn.execute(
+            &format!("INSERT INTO blocks ({BLOCK_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"),
+            params![
+                b.id,
+                b.title,
+                serde_json::to_string(&b.content)?,
+                b.pinned,
+                b.created_at,
+                b.updated_at,
+                condition,
+                b.font,
+                b.icon,
+                b.cover
+            ],
+        )?;
+        for tag in &b.tags {
+            self.conn.execute("INSERT OR IGNORE INTO block_tags (block_id, tag) VALUES (?1, ?2)", params![b.id, tag])?;
+        }
+        for link in &deleted.links {
+            self.restore_link(link)?;
+        }
+        self.reindex_block(&b.id)
     }
 
     // ---- Collegamenti --------------------------------------------------
@@ -898,6 +959,27 @@ impl Store {
         let link = self.link_by_id(link_id)?;
         self.conn.execute("DELETE FROM links WHERE id = ?1", [link_id])?;
         self.reindex_block(&link.block_id)
+    }
+
+    /// Ripristina un collegamento tolto con [`unlink`](Store::unlink), con lo
+    /// stesso identificativo, la stessa posizione e la stessa prospettiva.
+    /// Restituisce `false`, senza cambiare nulla, se uno dei due blocchi non
+    /// esiste più o se i due blocchi sono già collegati.
+    pub fn restore_link(&self, link: &Link) -> Result<bool> {
+        if self.require_block(&link.block_id).is_err() || self.require_block(&link.topic_id).is_err() {
+            return Ok(false);
+        }
+        let inserted = self.conn.execute(
+            "INSERT OR IGNORE INTO links (id, block_id, topic_id, perspective, ord, kind, highlight)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![link.id, link.block_id, link.topic_id, link.perspective, link.order, link.kind, link.highlight],
+        )?;
+        if inserted == 0 {
+            return Ok(false);
+        }
+        self.add_kind(&link.kind)?;
+        self.reindex_block(&link.block_id)?;
+        Ok(true)
     }
 
     pub fn set_perspective(&self, link_id: &str, perspective: &str) -> Result<()> {
@@ -1137,6 +1219,56 @@ mod tests {
         let data = s.load().unwrap();
         assert!(!data.blocks.contains_key("transformer"));
         assert!(data.links.is_empty());
+    }
+
+    #[test]
+    fn un_blocco_eliminato_si_ripristina_con_tag_e_collegamenti() {
+        let mut s = store();
+        s.add_tag("transformer", "esame").unwrap();
+        let link = s.link_between("transformer", "python").unwrap();
+        s.set_perspective(&link.id, "Implementazione con PyTorch.").unwrap();
+        s.set_link_kind(&link.id, "implementazione").unwrap();
+        let before = s.load().unwrap();
+
+        let deleted = s.delete_block("transformer").unwrap();
+        assert_eq!(deleted.block.tags, ["esame"]);
+        assert_eq!(deleted.links.len(), 4);
+        assert!(s.search("pytorch").unwrap().is_empty());
+        s.restore_block(&deleted).unwrap();
+        assert_eq!(s.load().unwrap(), before);
+        assert_eq!(s.search("pytorch").unwrap()[0].block.id, "transformer");
+
+        // Una pagina eliminata ritrova i blocchi che conteneva, nella stessa posizione.
+        let id = s.create_block("", None, false).unwrap();
+        s.link(&id, "python", "").unwrap();
+        let before = s.load().unwrap();
+        let deleted = s.delete_block("python").unwrap();
+        s.restore_block(&deleted).unwrap();
+        assert_eq!(s.load().unwrap(), before);
+        assert_eq!(blocks_in(&s, "python"), ["transformer".to_string(), id]);
+
+        // Un blocco che esiste già non si ripristina una seconda volta.
+        assert!(matches!(s.restore_block(&deleted), Err(Error::BlockExists(_))));
+        assert_eq!(s.load().unwrap(), before);
+    }
+
+    #[test]
+    fn un_collegamento_tolto_si_ripristina_nella_stessa_posizione() {
+        let mut s = store();
+        let id = s.create_block("", None, false).unwrap();
+        s.link(&id, "python", "").unwrap();
+        let link = s.link_between("transformer", "python").unwrap();
+        let before = s.load().unwrap();
+        s.unlink(&link.id).unwrap();
+        assert!(s.restore_link(&link).unwrap());
+        assert_eq!(s.load().unwrap(), before);
+        assert_eq!(blocks_in(&s, "python"), ["transformer".to_string(), id]);
+        // Già collegati: non cambia nulla.
+        assert!(!s.restore_link(&link).unwrap());
+        // Se uno dei due blocchi non esiste più, il collegamento non si ripristina.
+        s.unlink(&link.id).unwrap();
+        s.delete_block("transformer").unwrap();
+        assert!(!s.restore_link(&link).unwrap());
     }
 
     #[test]

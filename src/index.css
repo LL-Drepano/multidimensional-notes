@@ -737,6 +737,38 @@ select:focus {
   text-overflow: ellipsis;
 }
 
+/* Messaggio in fondo alla finestra dopo un'eliminazione, con «Annulla». */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 1.5rem;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: min(36rem, calc(100vw - 2rem));
+  padding: 0.5rem 0.6rem 0.5rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+  font-size: 0.9rem;
+}
+
+.toast__undo {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.toast__close {
+  border: none;
+  color: var(--muted);
+  padding: 0.1rem 0.4rem;
+}
+
 /* Blocco messo al centro dello schermo all'apertura della pagina: lo sfondo si accende e si spegne. */
 .block--focus {
   border-radius: 4px;

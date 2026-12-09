@@ -2,9 +2,26 @@ import type { JSONContent } from '@tiptap/react'
 import { create } from 'zustand'
 import { backend } from './backend'
 import { collapseKey, readCollapsed, withCollapsed, writeCollapsed } from './collapsed'
-import type { Condition, Data, Id } from './model'
+import { blockLabel, type Condition, type Data, type Id } from './model'
 import * as ops from './operations'
 import { applyTheme, savedTheme, type Theme } from './theme'
+
+/** Eliminazione che si può annullare con Ctrl+Z. */
+interface Undo {
+  /** Che cosa è stato eliminato, per esempio «Eliminato il blocco «Linux»». */
+  label: string
+  /** Ripristina quello che è stato eliminato e restituisce i dati aggiornati. */
+  restore: () => Promise<Data>
+  /** Pagina da riaprire dopo il ripristino: la pagina eliminata, se era aperta. */
+  reopen?: Id
+}
+
+/** Messaggio breve in fondo alla finestra, dopo un'eliminazione o un annullamento. */
+export interface Toast {
+  text: string
+  /** Vero se il messaggio offre il pulsante «Annulla». */
+  canUndo: boolean
+}
 
 interface State extends Data {
   loaded: boolean
@@ -50,6 +67,12 @@ interface State extends Data {
   collapsed: string[]
   /** Comprime (o espande) i blocchi indicati nella pagina indicata. */
   setCollapsed: (pageId: Id, blockIds: Id[], collapsed: boolean) => void
+  /** Eliminazioni che si possono annullare, dalla più vecchia alla più recente (solo in memoria). */
+  undoStack: Undo[]
+  /** Annulla l'ultima eliminazione. */
+  undo: () => void
+  toast: Toast | null
+  dismissToast: () => void
   createPage: (title: string) => void
   /** Crea un blocco vuoto collegato alla pagina indicata. */
   createBlockIn: (topicId: Id) => void
@@ -96,12 +119,36 @@ function writeCurrent(id: Id | null) {
 
 const data = (s: State): Data => ({ blocks: s.blocks, links: s.links, kinds: s.kinds })
 
+/** Eliminazioni ricordate per Ctrl+Z. */
+const MAX_UNDO = 50
+/** Durata del messaggio in fondo alla finestra. */
+const TOAST_MS = 8000
+
 export const useStore = create<State>()((set, get) => {
   const fail = (e: unknown) => set({ error: String(e) })
 
   /** Operazione che cambia la struttura: i dati restituiti dal backend sostituiscono quelli locali. */
   const structural = (p: Promise<Data>) => {
     p.then((d) => set({ blocks: d.blocks, links: d.links, kinds: d.kinds })).catch(fail)
+  }
+
+  let toastTimer: ReturnType<typeof setTimeout> | undefined
+  const showToast = (text: string, canUndo: boolean) => {
+    clearTimeout(toastTimer)
+    set({ toast: { text, canUndo } })
+    toastTimer = setTimeout(() => set({ toast: null }), TOAST_MS)
+  }
+
+  /** Ricorda un'eliminazione, per poterla annullare con Ctrl+Z o con il pulsante «Annulla». */
+  const remember = (undo: Undo) => {
+    set({ undoStack: [...get().undoStack, undo].slice(-MAX_UNDO) })
+    showToast(undo.label, true)
+  }
+
+  /** Nome di un blocco nei messaggi. */
+  const named = (id: Id) => {
+    const block = get().blocks[id]
+    return block ? blockLabel(block) : ''
   }
 
   /** Modifica di testo: si applica subito in locale e poi si salva. */
@@ -125,6 +172,8 @@ export const useStore = create<State>()((set, get) => {
     focusId: null,
     openCount: 0,
     collapsed: readCollapsed(),
+    undoStack: [],
+    toast: null,
 
     init: async () => {
       try {
@@ -178,6 +227,24 @@ export const useStore = create<State>()((set, get) => {
       if (s.collapsed.includes(collapseKey(page, id))) s.setCollapsed(page, [id], false)
       s.open(page, id)
     },
+    undo: () => {
+      const stack = get().undoStack
+      const last = stack.at(-1)
+      if (!last) return
+      set({ undoStack: stack.slice(0, -1) })
+      last
+        .restore()
+        .then((d) => {
+          set({ blocks: d.blocks, links: d.links, kinds: d.kinds })
+          if (last.reopen) get().open(last.reopen)
+          showToast(`Annullato: ${last.label.charAt(0).toLowerCase()}${last.label.slice(1)}`, false)
+        })
+        .catch(fail)
+    },
+    dismissToast: () => {
+      clearTimeout(toastTimer)
+      set({ toast: null })
+    },
     setCollapsed: (pageId, blockIds, value) => {
       const collapsed = withCollapsed(get().collapsed, pageId, blockIds, value)
       writeCollapsed(collapsed)
@@ -186,7 +253,16 @@ export const useStore = create<State>()((set, get) => {
     showGraph: () => set({ view: 'graph' }),
     showTag: (tag) => set({ view: 'tag', currentTag: tag }),
     addTag: (blockId, tag) => structural(backend.addTag(blockId, tag)),
-    removeTag: (blockId, tag) => structural(backend.removeTag(blockId, tag)),
+    removeTag: (blockId, tag) => {
+      const label = `Tolto il tag #${tag} da «${named(blockId)}»`
+      backend
+        .removeTag(blockId, tag)
+        .then((d) => {
+          set({ blocks: d.blocks, links: d.links, kinds: d.kinds })
+          remember({ label, restore: () => backend.addTag(blockId, tag) })
+        })
+        .catch(fail)
+    },
     createPage: (title) =>
       backend
         .createPage(title)
@@ -200,26 +276,69 @@ export const useStore = create<State>()((set, get) => {
     setTitle: (id, title) => textEdit((d) => ops.setTitle(d, id, title), backend.setTitle(id, title)),
     setPinned: (id, pinned) => structural(backend.setPinned(id, pinned)),
     setFont: (id, font) => structural(backend.setFont(id, font)),
-    setIcon: (id, icon) => structural(backend.setIcon(id, icon)),
-    setCover: (id, cover) => structural(backend.setCover(id, cover)),
+    setIcon: (id, icon) => {
+      const old = get().blocks[id]?.icon ?? ''
+      structural(backend.setIcon(id, icon))
+      if (old && !icon.trim())
+        remember({ label: `Tolta l'icona di «${named(id)}»`, restore: () => backend.setIcon(id, old) })
+    },
+    setCover: (id, cover) => {
+      const old = get().blocks[id]?.cover ?? ''
+      structural(backend.setCover(id, cover))
+      if (old && !cover.trim())
+        remember({ label: `Tolta la copertina di «${named(id)}»`, restore: () => backend.setCover(id, old) })
+    },
     theme: savedTheme(),
     setTheme: (theme) => {
       applyTheme(theme)
       set({ theme })
     },
     // Le caselle delle regole si aggiornano a ogni tasto: come per il testo, la modifica si applica subito in locale.
-    setCondition: (id, condition) =>
-      textEdit((d) => ops.setCondition(d, id, condition), backend.setCondition(id, condition)),
+    setCondition: (id, condition) => {
+      const old = get().blocks[id]?.condition ?? null
+      textEdit((d) => ops.setCondition(d, id, condition), backend.setCondition(id, condition))
+      if (old && !condition)
+        remember({
+          label: `Tolta la condizione di «${named(id)}»`,
+          restore: () => backend.setCondition(id, old).then(() => backend.load()),
+        })
+    },
     link: (blockId, topicId) => structural(backend.link(blockId, topicId)),
-    unlink: (linkId) => structural(backend.unlink(linkId)),
+    unlink: (linkId) => {
+      const link = get().links[linkId]
+      const label = link ? `Tolto «${named(link.blockId)}» dalla pagina «${named(link.topicId)}»` : ''
+      backend
+        .unlink(linkId)
+        .then((d) => {
+          set({ blocks: d.blocks, links: d.links, kinds: d.kinds })
+          if (link) remember({ label, restore: () => backend.restoreLink(link) })
+        })
+        .catch(fail)
+    },
     setPerspective: (linkId, text) =>
       textEdit((d) => ops.setPerspective(d, linkId, text), backend.setPerspective(linkId, text)),
     setLinkKind: (linkId, kind) => structural(backend.setLinkKind(linkId, kind)),
-    setHighlight: (linkId, highlight) => structural(backend.setHighlight(linkId, highlight)),
+    setHighlight: (linkId, highlight) => {
+      const link = get().links[linkId]
+      structural(backend.setHighlight(linkId, highlight))
+      if (link?.highlight && !highlight)
+        remember({
+          label: `Tolta l'evidenziazione di «${named(link.blockId)}» per «${named(link.topicId)}»`,
+          restore: () => backend.setHighlight(linkId, link.highlight),
+        })
+    },
     move: (linkId, direction) => structural(backend.move(linkId, direction)),
     deleteBlock: (id) => {
-      if (get().currentId === id) get().open(Object.values(get().blocks).find((b) => b.pinned && b.id !== id)?.id ?? '')
-      structural(backend.deleteBlock(id))
+      const label = `Eliminato il blocco «${named(id)}»`
+      const wasOpen = get().currentId === id
+      if (wasOpen) get().open(Object.values(get().blocks).find((b) => b.pinned && b.id !== id)?.id ?? '')
+      backend
+        .deleteBlock(id)
+        .then(({ data: d, deleted }) => {
+          set({ blocks: d.blocks, links: d.links, kinds: d.kinds })
+          remember({ label, restore: () => backend.restoreBlock(deleted), reopen: wasOpen ? id : undefined })
+        })
+        .catch(fail)
     },
     resetDemo: () => {
       writeCurrent(null)

@@ -4,7 +4,9 @@ import { GraphView } from './components/GraphView'
 import { PageView } from './components/PageView'
 import { Sidebar } from './components/Sidebar'
 import { TagView } from './components/TagView'
+import { UndoToast } from './components/UndoToast'
 import { useStore } from './store'
+import { isUndoDeletionKey } from './undoKey'
 
 export default function App() {
   // L'interfaccia usa i comandi dell'app desktop: in un browser normale non può leggere le note.
@@ -27,6 +29,17 @@ function NotesApp() {
 
   useEffect(() => {
     void useStore.getState().init()
+  }, [])
+
+  // Ctrl+Z fuori dagli editor e dalle caselle di testo annulla l'ultima eliminazione.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!isUndoDeletionKey(e) || useStore.getState().undoStack.length === 0) return
+      e.preventDefault()
+      useStore.getState().undo()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
   }, [])
 
   if (!loaded) return <p className="loading">Caricamento…</p>
@@ -63,6 +76,7 @@ function NotesApp() {
           </main>
         )}
       </div>
+      <UndoToast />
     </div>
   )
 }

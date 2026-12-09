@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { askConfirmation } from '../backend'
 import { blockLabel } from '../model'
 import { allTags } from '../operations'
 import { useStore } from '../store'
@@ -123,8 +124,9 @@ export function Sidebar() {
           <button
             type="button"
             className="sidebar__reset danger"
-            onClick={() => {
-              if (confirm('Cancellare tutte le note e rimettere i dati di esempio? Le note attuali andranno perse.'))
+            onClick={async () => {
+              const message = 'Le note attuali andranno perse e non si potrà annullare.'
+              if (await askConfirmation('Cancellare tutte le note e rimettere i dati di esempio?', message, 'Cancella tutto'))
                 store.resetDemo()
             }}
           >

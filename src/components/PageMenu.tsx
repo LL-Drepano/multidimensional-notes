@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { askConfirmation } from '../backend'
 import { EMPTY_RULE, type Block } from '../model'
 import { useStore } from '../store'
 import { FONTS } from '../theme'
@@ -49,10 +50,12 @@ export function PageMenu({ page }: { page: Block }) {
               type="button"
               className="menu__item"
               title="Togli la condizione: la pagina mostrerà solo i blocchi collegati a mano"
-              onClick={() => {
-                if (confirm('Rendere normale la pagina? La condizione andrà persa; i blocchi collegati a mano restano.'))
-                  store.setCondition(page.id, null)
+              onClick={async () => {
                 setOpen(false)
+                const message =
+                  'La condizione andrà persa; i blocchi collegati a mano restano. Potrai annullare con Ctrl+Z.'
+                if (await askConfirmation('Rendere normale la pagina?', message, 'Rendi normale'))
+                  store.setCondition(page.id, null)
               }}
             >
               Rendi normale

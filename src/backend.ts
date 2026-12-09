@@ -1,8 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { open } from '@tauri-apps/plugin-dialog'
+import { ask, open } from '@tauri-apps/plugin-dialog'
 import type { JSONContent } from '@tiptap/react'
-import type { Condition, Data, Id, SearchHit } from './model'
+import type { Condition, Data, DeletedBlock, Id, Link, SearchHit } from './model'
 
 /**
  * Comandi dell'app desktop. I dati sono nel database SQLite e tutte le
@@ -37,6 +37,8 @@ export interface Backend {
   pickImage(): Promise<string | null>
   link(blockId: Id, topicId: Id): Promise<Data>
   unlink(linkId: Id): Promise<Data>
+  /** Rimette un collegamento tolto, nella stessa posizione e con la stessa prospettiva. */
+  restoreLink(link: Link): Promise<Data>
   setPerspective(linkId: Id, perspective: string): Promise<void>
   setLinkKind(linkId: Id, kind: string): Promise<Data>
   setHighlight(linkId: Id, highlight: string): Promise<Data>
@@ -54,7 +56,10 @@ export interface Backend {
   importMarkdown(): Promise<{ data: Data; message: string } | null>
   search(query: string): Promise<SearchHit[]>
   move(linkId: Id, direction: -1 | 1): Promise<Data>
-  deleteBlock(id: Id): Promise<Data>
+  /** Elimina un blocco; restituisce i dati aggiornati e quello che serve per ripristinarlo. */
+  deleteBlock(id: Id): Promise<{ data: Data; deleted: DeletedBlock }>
+  /** Ripristina un blocco eliminato, con i tag e i collegamenti. */
+  restoreBlock(deleted: DeletedBlock): Promise<Data>
   resetDemo(): Promise<Data>
   /** Chiama `callback` quando un altro programma modifica i dati. */
   onExternalChange(callback: () => void): void
@@ -91,6 +96,7 @@ export const backend: Backend = {
   },
   link: (blockId, topicId) => invoke('link', { blockId, topicId }),
   unlink: (linkId) => invoke('unlink', { linkId }),
+  restoreLink: (link) => invoke('restore_link', { link }),
   setPerspective: (linkId, perspective) => invoke('set_perspective', { linkId, perspective }),
   setLinkKind: (linkId, kind) => invoke('set_link_kind', { linkId, kind }),
   setHighlight: (linkId, highlight) => invoke('set_highlight', { linkId, highlight }),
@@ -106,6 +112,17 @@ export const backend: Backend = {
   search: (query) => invoke('search', { query }),
   move: (linkId, direction) => invoke('move_link', { linkId, direction }),
   deleteBlock: (id) => invoke('delete_block', { id }),
+  restoreBlock: (deleted) => invoke('restore_block', { deleted }),
   resetDemo: () => invoke('reset_demo'),
   onExternalChange: (callback) => void listen('data-changed', callback),
+}
+
+/**
+ * Chiede una conferma con una finestra di Windows; vero se l'utente sceglie
+ * `okLabel`. Nell'app `window.confirm` non va usata: il plugin dei dialoghi
+ * di Tauri la sostituisce con una funzione asincrona, che restituisce una
+ * promessa (sempre «vera» in un `if`) invece della risposta.
+ */
+export function askConfirmation(title: string, message: string, okLabel: string): Promise<boolean> {
+  return ask(message, { title, kind: 'warning', okLabel, cancelLabel: 'Annulla' })
 }

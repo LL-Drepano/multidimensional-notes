@@ -11,7 +11,7 @@ use std::time::Duration;
 use mdnotes_core::export::{default_export_dir, export};
 use mdnotes_core::files;
 use mdnotes_core::import::ImportReport;
-use mdnotes_core::{Condition, Data, SearchHit, Store, default_db_path};
+use mdnotes_core::{Condition, Data, DeletedBlock, Link, SearchHit, Store, default_db_path};
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -238,9 +238,29 @@ fn move_link(state: State<AppState>, link_id: String, direction: i64) -> CmdResu
     change(&state, |s| s.move_link(&link_id, direction))
 }
 
+/// Dati dopo l'eliminazione di un blocco, con quello che serve per ripristinarlo.
+#[derive(Serialize)]
+struct Deleted {
+    data: Data,
+    deleted: DeletedBlock,
+}
+
 #[tauri::command]
-fn delete_block(state: State<AppState>, id: String) -> CmdResult<Data> {
-    change(&state, |s| s.delete_block(&id))
+fn delete_block(state: State<AppState>, id: String) -> CmdResult<Deleted> {
+    modify(&state, |s| {
+        let deleted = s.delete_block(&id)?;
+        Ok(Deleted { data: s.load()?, deleted })
+    })
+}
+
+#[tauri::command]
+fn restore_block(state: State<AppState>, deleted: DeletedBlock) -> CmdResult<Data> {
+    change(&state, |s| s.restore_block(&deleted))
+}
+
+#[tauri::command]
+fn restore_link(state: State<AppState>, link: Link) -> CmdResult<Data> {
+    change(&state, |s| s.restore_link(&link).map(|_| ()))
 }
 
 #[tauri::command]
@@ -340,6 +360,8 @@ pub fn run() {
             search,
             move_link,
             delete_block,
+            restore_block,
+            restore_link,
             reset_demo,
         ])
         .run(tauri::generate_context!())

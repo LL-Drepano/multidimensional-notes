@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { askConfirmation } from '../backend'
 import { collapseKey } from '../collapsed'
 import type { HighlightSpec } from '../highlights'
 import { blockLabel, highlightNeedsReview, type Id, type Link } from '../model'
@@ -135,8 +136,9 @@ export function BlockCard({ blockId, pageId, pageLink, isFirst = true, isLast = 
             type="button"
             className="danger"
             title="Elimina il blocco da tutte le pagine"
-            onClick={() => {
-              if (confirm(`Eliminare «${blockLabel(block)}» da tutte le pagine?`)) store.deleteBlock(block.id)
+            onClick={async () => {
+              const message = `Eliminare «${blockLabel(block)}» da tutte le pagine? Potrai annullare l'eliminazione con Ctrl+Z.`
+              if (await askConfirmation('Eliminare il blocco?', message, 'Elimina')) store.deleteBlock(block.id)
             }}
           >
             Elimina
