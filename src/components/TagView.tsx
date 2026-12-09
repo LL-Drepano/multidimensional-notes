@@ -41,7 +41,7 @@ export function TagView() {
                 <p className="tag-view__pages">
                   In:{' '}
                   {pages.map((p) => (
-                    <button key={p.id} type="button" className="chip" onClick={() => store.open(p.id)}>
+                    <button key={p.id} type="button" className="chip" onClick={() => store.open(p.id, b.id)}>
                       {blockLabel(p)}
                     </button>
                   ))}

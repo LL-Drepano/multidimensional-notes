@@ -3,6 +3,7 @@ import { backend } from '../backend'
 import { ruleIsComplete, type Block, type Condition, type Id } from '../model'
 import { useStore } from '../store'
 import { BlockCard } from './BlockCard'
+import { CollapseAll } from './CollapseAll'
 
 /** Attesa dopo l'ultima modifica prima di ricalcolare i blocchi trovati, per non farlo a ogni tasto. */
 const DELAY_MS = 200
@@ -40,13 +41,16 @@ export function DynamicResults({ page, condition, handLinked }: { page: Block; c
 
   return (
     <section className="page__blocks">
-      <h2>Blocchi trovati dalla condizione{found && complete ? ` (${shown.length})` : ''}</h2>
+      <div className="page__blocks-head">
+        <h2>Blocchi trovati dalla condizione{found && complete ? ` (${shown.length})` : ''}</h2>
+        {complete && <CollapseAll pageId={page.id} blockIds={shown} />}
+      </div>
       {!complete ? (
         <p className="empty">Completa almeno una regola: finché le regole sono vuote, la pagina non mostra blocchi.</p>
       ) : found && shown.length === 0 ? (
         <p className="empty">Nessun blocco soddisfa la condizione.</p>
       ) : (
-        shown.map((id) => <BlockCard key={id} blockId={id} preferredTopics={preferredTopics} />)
+        shown.map((id) => <BlockCard key={id} blockId={id} pageId={page.id} preferredTopics={preferredTopics} />)
       )}
     </section>
   )

@@ -90,7 +90,8 @@ export function GraphCanvas({ graph, focusId, onOpen, className = 'graph' }: Pro
         nodeRepulsion: () => 40000,
         idealEdgeLength: () => 140,
       },
-      wheelSensitivity: 0.3,
+      // Velocità dello zoom con la rotella del mouse: 0.6 è il doppio del valore usato prima.
+      wheelSensitivity: 0.6,
     })
     cy.on('tap', 'node', (e) => onOpenRef.current(e.target.id()))
     return () => cy.destroy()

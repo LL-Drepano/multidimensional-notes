@@ -1,6 +1,7 @@
 import type { JSONContent } from '@tiptap/react'
 import { create } from 'zustand'
 import { backend } from './backend'
+import { readCollapsed, withCollapsed, writeCollapsed } from './collapsed'
 import type { Condition, Data, Id } from './model'
 import * as ops from './operations'
 import { applyTheme, savedTheme, type Theme } from './theme'
@@ -30,7 +31,19 @@ interface State extends Data {
   removeTag: (blockId: Id, tag: string) => void
   init: () => Promise<void>
   dismissError: () => void
-  open: (id: Id) => void
+  /**
+   * Apre un blocco come pagina. La pagina si mostra dall'inizio oppure, se è
+   * indicato `focus`, con quel blocco della pagina al centro dello schermo.
+   */
+  open: (id: Id, focus?: Id) => void
+  /** Blocco da mettere al centro dello schermo nella pagina aperta; null: la pagina si mostra dall'inizio. */
+  focusId: Id | null
+  /** Cresce a ogni apertura di una pagina, anche di quella già aperta: dice alla pagina quando scorrere. */
+  openCount: number
+  /** Blocchi mostrati solo con il titolo, come chiavi pagina-blocco (vedi collapsed.ts). */
+  collapsed: string[]
+  /** Comprime (o espande) i blocchi indicati nella pagina indicata. */
+  setCollapsed: (pageId: Id, blockIds: Id[], collapsed: boolean) => void
   createPage: (title: string) => void
   /** Crea un blocco vuoto collegato alla pagina indicata. */
   createBlockIn: (topicId: Id) => void
@@ -103,6 +116,9 @@ export const useStore = create<State>()((set, get) => {
     currentId: null,
     view: 'page',
     currentTag: '',
+    focusId: null,
+    openCount: 0,
+    collapsed: readCollapsed(),
 
     init: async () => {
       try {
@@ -145,9 +161,14 @@ export const useStore = create<State>()((set, get) => {
           if (r) set({ blocks: r.data.blocks, links: r.data.links, kinds: r.data.kinds, notice: r.message })
         })
         .catch(fail),
-    open: (id) => {
+    open: (id, focus) => {
       writeCurrent(id)
-      set({ currentId: id, view: 'page' })
+      set({ currentId: id, view: 'page', focusId: focus ?? null, openCount: get().openCount + 1 })
+    },
+    setCollapsed: (pageId, blockIds, value) => {
+      const collapsed = withCollapsed(get().collapsed, pageId, blockIds, value)
+      writeCollapsed(collapsed)
+      set({ collapsed })
     },
     showGraph: () => set({ view: 'graph' }),
     showTag: (tag) => set({ view: 'tag', currentTag: tag }),
@@ -157,8 +178,8 @@ export const useStore = create<State>()((set, get) => {
       backend
         .createPage(title)
         .then(({ data: d, id }) => {
-          writeCurrent(id)
-          set({ blocks: d.blocks, links: d.links, kinds: d.kinds, currentId: id })
+          set({ blocks: d.blocks, links: d.links, kinds: d.kinds })
+          get().open(id)
         })
         .catch(fail),
     createBlockIn: (topicId) => structural(backend.createBlockIn(topicId)),

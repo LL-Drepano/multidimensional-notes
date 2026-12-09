@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { collapseKey } from '../collapsed'
 import type { HighlightSpec } from '../highlights'
 import { blockLabel, highlightNeedsReview, type Id, type Link } from '../model'
 import { linksOfBlock } from '../operations'
@@ -11,6 +12,8 @@ const NEW_KIND = '\u0000nuovo'
 
 interface Props {
   blockId: Id
+  /** Pagina in cui compare il blocco: serve a ricordare se il blocco vi è compresso. */
+  pageId: Id
   /**
    * Collegamento del blocco alla pagina aperta. Manca per i blocchi trovati
    * dalla condizione di una pagina dinamica: questi blocchi non si spostano
@@ -28,21 +31,22 @@ interface Props {
  * prospettive del blocco. Le etichette delle prospettive sono una riga
  * compatta; un clic su un'etichetta apre i dettagli di quella prospettiva
  * (tipo del collegamento, passaggio evidenziato, testo aggiuntivo).
+ * Un blocco compresso mostra solo la riga del titolo.
  */
-export function BlockCard({ blockId, pageLink, isFirst = true, isLast = true, preferredTopics = [] }: Props) {
+export function BlockCard({ blockId, pageId, pageLink, isFirst = true, isLast = true, preferredTopics = [] }: Props) {
   const blocks = useStore((s) => s.blocks)
   const links = useStore((s) => s.links)
   const kinds = useStore((s) => s.kinds)
+  const collapsed = useStore((s) => s.collapsed.includes(collapseKey(pageId, blockId)))
   const store = useStore.getState()
   const block = blocks[blockId]
-  const pageId = pageLink?.topicId
 
   const blockLinks = useMemo(() => linksOfBlock({ blocks, links, kinds }, blockId), [blocks, links, kinds, blockId])
   // La prospettiva scelta è indipendente dalla pagina aperta: all'inizio è
   // quella della pagina oppure, nelle pagine dinamiche, quella del primo
   // argomento della condizione a cui il blocco è collegato.
   const [selectedTopic, setSelectedTopic] = useState<Id | undefined>(
-    () => pageId ?? preferredTopics.find((t) => blockLinks.some((l) => l.topicId === t)),
+    () => pageLink?.topicId ?? preferredTopics.find((t) => blockLinks.some((l) => l.topicId === t)),
   )
   const selected: Link | undefined = blockLinks.find((l) => l.topicId === selectedTopic) ?? pageLink ?? blockLinks[0]
   // I dettagli della prospettiva scelta sono chiusi finché non si clicca la sua etichetta.
@@ -80,15 +84,33 @@ export function BlockCard({ blockId, pageLink, isFirst = true, isLast = true, pr
     }
   }
 
+  const toggle = () => store.setCollapsed(pageId, [block.id], !collapsed)
+
   return (
-    <article className="block reveal">
+    <article className={collapsed ? 'block block--collapsed reveal' : 'block reveal'} data-block={block.id}>
       <header className="block__head">
-        <input
-          className="block__title"
-          value={block.title}
-          placeholder="Titolo del blocco"
-          onChange={(e) => store.setTitle(block.id, e.target.value)}
-        />
+        <button
+          type="button"
+          className="block__toggle"
+          aria-expanded={!collapsed}
+          title={collapsed ? 'Mostra il blocco intero' : 'Mostra solo il titolo'}
+          onClick={toggle}
+        >
+          {collapsed ? '▸' : '▾'}
+        </button>
+        {collapsed && !block.title.trim() ? (
+          // Un blocco senza titolo, compresso, mostra l'inizio del testo; un clic lo espande.
+          <button type="button" className="block__label" onClick={toggle}>
+            {blockLabel(block)}
+          </button>
+        ) : (
+          <input
+            className="block__title"
+            value={block.title}
+            placeholder="Titolo del blocco"
+            onChange={(e) => store.setTitle(block.id, e.target.value)}
+          />
+        )}
         <TagEditor block={block} />
         <div className="block__actions">
           {pageLink && (
@@ -122,78 +144,94 @@ export function BlockCard({ blockId, pageLink, isFirst = true, isLast = true, pr
         </div>
       </header>
 
-      <RichEditor
-        content={block.content}
-        onChange={(c) => store.setContent(block.id, c)}
-        highlights={highlights}
-        onSelection={setSelection}
-      />
-      {selection.insideHighlights.length > 0 && (
-        <p className="highlight-warning" role="status">
-          Questo passaggio è evidenziato nelle prospettive {selection.insideHighlights.join(', ')}: se lo modifichi,
-          quelle evidenziazioni andranno riviste.
-        </p>
-      )}
-
-      <section className="perspective">
-        <div className="perspective__tabs" role="tablist" aria-label="Prospettive">
-          {blockLinks.map((l) => {
-            const current = l.topicId === selected?.topicId
-            return (
-              <button
-                key={l.id}
-                type="button"
-                role="tab"
-                aria-selected={current}
-                aria-expanded={current && expanded}
-                title={current && expanded ? 'Chiudi i dettagli della prospettiva' : 'Apri i dettagli della prospettiva'}
-                className={current ? (expanded ? 'chip chip--active chip--open' : 'chip chip--active') : 'chip'}
-                onClick={() => choose(l.topicId)}
-              >
-                {blocks[l.topicId]?.title || blockLabel(blocks[l.topicId])}
-                {l.kind && <span className="chip__kind"> · {l.kind}</span>}
-                {highlightNeedsReview(l, block) && <span className="chip__review"> · da rivedere</span>}
-              </button>
-            )
-          })}
-          {linkable.length > 0 && (
-            <select
-              className="chip chip--select"
-              value=""
-              aria-label="Collega a un'altra pagina"
-              onChange={(e) => {
-                if (!e.target.value) return
-                store.link(block.id, e.target.value)
-                setSelectedTopic(e.target.value)
-                setExpanded(true)
-              }}
-            >
-              <option value="">+ Collega a…</option>
-              {linkable.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.title}
-                </option>
-              ))}
-            </select>
+      {!collapsed && (
+        <>
+          <RichEditor
+            content={block.content}
+            onChange={(c) => store.setContent(block.id, c)}
+            highlights={highlights}
+            onSelection={setSelection}
+          />
+          {selection.insideHighlights.length > 0 && (
+            <p className="highlight-warning" role="status">
+              Questo passaggio è evidenziato nelle prospettive {selection.insideHighlights.join(', ')}: se lo modifichi,
+              quelle evidenziazioni andranno riviste.
+            </p>
           )}
-        </div>
-        {!selected && <p className="empty">Questo blocco non è collegato a nessuna pagina, quindi non ha prospettive.</p>}
-        {selected && !expanded && selected.perspective.trim() && (
-          // Con i dettagli chiusi resta visibile il testo aggiuntivo della prospettiva scelta.
-          <p className="perspective__preview" onClick={() => setExpanded(true)}>
-            {selected.perspective}
-          </p>
-        )}
-        {selected && expanded && (
-          <PerspectiveDetails link={selected} needsReview={needsReview} selectionText={selectionText} />
-        )}
-      </section>
+
+          <section className="perspective">
+            <div className="perspective__tabs" role="tablist" aria-label="Prospettive">
+              {blockLinks.map((l) => {
+                const current = l.topicId === selected?.topicId
+                return (
+                  <button
+                    key={l.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={current}
+                    aria-expanded={current && expanded}
+                    title={
+                      current && expanded ? 'Chiudi i dettagli della prospettiva' : 'Apri i dettagli della prospettiva'
+                    }
+                    className={current ? (expanded ? 'chip chip--active chip--open' : 'chip chip--active') : 'chip'}
+                    onClick={() => choose(l.topicId)}
+                  >
+                    {blocks[l.topicId]?.title || blockLabel(blocks[l.topicId])}
+                    {l.kind && <span className="chip__kind"> · {l.kind}</span>}
+                    {highlightNeedsReview(l, block) && <span className="chip__review"> · da rivedere</span>}
+                  </button>
+                )
+              })}
+              {linkable.length > 0 && (
+                <select
+                  className="chip chip--select"
+                  value=""
+                  aria-label="Collega a un'altra pagina"
+                  onChange={(e) => {
+                    if (!e.target.value) return
+                    store.link(block.id, e.target.value)
+                    setSelectedTopic(e.target.value)
+                    setExpanded(true)
+                  }}
+                >
+                  <option value="">+ Collega a…</option>
+                  {linkable.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.title}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+            {!selected && (
+              <p className="empty">Questo blocco non è collegato a nessuna pagina, quindi non ha prospettive.</p>
+            )}
+            {selected && !expanded && selected.perspective.trim() && (
+              // Con i dettagli chiusi resta visibile il testo aggiuntivo della prospettiva scelta.
+              <p className="perspective__preview" onClick={() => setExpanded(true)}>
+                {selected.perspective}
+              </p>
+            )}
+            {selected && expanded && (
+              <PerspectiveDetails link={selected} needsReview={needsReview} selectionText={selectionText} />
+            )}
+          </section>
+        </>
+      )}
     </article>
   )
 }
 
 /** Tipo, passaggio evidenziato e testo aggiuntivo della prospettiva scelta. */
-function PerspectiveDetails({ link: selected, needsReview, selectionText }: { link: Link; needsReview: boolean; selectionText: string }) {
+function PerspectiveDetails({
+  link: selected,
+  needsReview,
+  selectionText,
+}: {
+  link: Link
+  needsReview: boolean
+  selectionText: string
+}) {
   const blocks = useStore((s) => s.blocks)
   const kinds = useStore((s) => s.kinds)
   const store = useStore.getState()

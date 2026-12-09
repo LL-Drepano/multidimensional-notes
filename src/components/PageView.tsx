@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useState } from 'react'
 import { blockLabel, type Id } from '../model'
 import { linksOfBlock, linksOfTopic } from '../operations'
 import { useStore } from '../store'
 import { localGraph } from '../graph'
 import { BlockCard } from './BlockCard'
+import { CollapseAll } from './CollapseAll'
 import { ConditionEditor } from './ConditionEditor'
 import { DynamicResults } from './DynamicResults'
 import { EmojiPicker } from './EmojiPicker'
@@ -24,6 +25,29 @@ export function PageView({ id }: { id: Id }) {
   // Pagina per cui è aperta la scelta dell'icona: cambiando pagina il riquadro si chiude.
   const [pickerFor, setPickerFor] = useState<Id | null>(null)
   const picker = pickerFor === id
+  const openCount = useStore((s) => s.openCount)
+
+  // A ogni apertura la pagina si mostra dall'inizio, oppure con il blocco
+  // indicato da `focusId` al centro dello schermo. Senza questo la finestra
+  // resterebbe allo scorrimento della pagina precedente.
+  useLayoutEffect(() => {
+    const focus = useStore.getState().focusId
+    const target = focus ? document.querySelector<HTMLElement>(`[data-block="${CSS.escape(focus)}"]`) : null
+    if (!target) {
+      window.scrollTo(0, 0)
+      return
+    }
+    target.scrollIntoView({ block: 'center' })
+    target.classList.add('block--focus')
+    // Gli elementi disegnati da React dentro gli editor possono cambiare le altezze dopo il primo disegno.
+    const frame = requestAnimationFrame(() => target.scrollIntoView({ block: 'center' }))
+    const timer = setTimeout(() => target.classList.remove('block--focus'), 1600)
+    return () => {
+      cancelAnimationFrame(frame)
+      clearTimeout(timer)
+      target.classList.remove('block--focus')
+    }
+  }, [openCount])
 
   const children = useMemo(() => linksOfTopic({ blocks, links, kinds }, id), [blocks, links, kinds, id])
   const childIds = useMemo(() => children.map((l) => l.blockId), [children])
@@ -41,7 +65,14 @@ export function PageView({ id }: { id: Id }) {
   const condition = page.condition
 
   const handLinkedCards = children.map((l, i) => (
-    <BlockCard key={l.id} blockId={l.blockId} pageLink={l} isFirst={i === 0} isLast={i === children.length - 1} />
+    <BlockCard
+      key={l.id}
+      blockId={l.blockId}
+      pageId={id}
+      pageLink={l}
+      isFirst={i === 0}
+      isLast={i === children.length - 1}
+    />
   ))
 
   return (
@@ -98,7 +129,7 @@ export function PageView({ id }: { id: Id }) {
           <p className="page__parents">
             Collegata a{' '}
             {parents.map((l) => (
-              <button key={l.id} type="button" className="link-chip" onClick={() => store.open(l.topicId)}>
+              <button key={l.id} type="button" className="link-chip" onClick={() => store.open(l.topicId, id)}>
                 {blockLabel(blocks[l.topicId])}
               </button>
             ))}
@@ -127,7 +158,10 @@ export function PageView({ id }: { id: Id }) {
           <DynamicResults page={page} condition={condition} handLinked={childIds} />
           {children.length > 0 && (
             <section className="page__blocks">
-              <h2>Blocchi collegati a mano</h2>
+              <div className="page__blocks-head">
+                <h2>Blocchi collegati a mano</h2>
+                <CollapseAll pageId={id} blockIds={childIds} />
+              </div>
               <p className="graph-view__help">
                 Questi blocchi sono collegati alla pagina a mano: compaiono qui anche se non soddisfano la condizione.
               </p>
@@ -137,7 +171,10 @@ export function PageView({ id }: { id: Id }) {
         </>
       ) : (
         <section className="page__blocks">
-          <h2>Blocchi in questa pagina</h2>
+          <div className="page__blocks-head">
+            <h2>Blocchi in questa pagina</h2>
+            <CollapseAll pageId={id} blockIds={childIds} />
+          </div>
           {children.length === 0 && <p className="empty">Nessun blocco collegato a questa pagina.</p>}
           {handLinkedCards}
           <div className="page__add">
