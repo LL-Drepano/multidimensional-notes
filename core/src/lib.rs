@@ -1042,8 +1042,26 @@ impl Store {
             return Ok(());
         }
         siblings.swap(i, j as usize);
+        self.renumber(&siblings)
+    }
+
+    /// Sposta un blocco nella posizione indicata (contando da 0) della pagina
+    /// dell'argomento; una posizione oltre la fine lo mette in fondo.
+    pub fn move_link_to(&mut self, link_id: &str, position: usize) -> Result<()> {
+        let link = self.link_by_id(link_id)?;
+        let mut siblings = self.links_of_topic(&link.topic_id)?;
+        let Some(i) = siblings.iter().position(|l| l.id == link_id) else {
+            return Err(Error::LinkNotFound(link_id.to_string()));
+        };
+        let moved = siblings.remove(i);
+        siblings.insert(position.min(siblings.len()), moved);
+        self.renumber(&siblings)
+    }
+
+    /// Salva l'ordine dei collegamenti di una pagina: 0, 1, 2… nell'ordine dato.
+    fn renumber(&mut self, links: &[Link]) -> Result<()> {
         let tx = self.conn.transaction()?;
-        for (order, l) in siblings.iter().enumerate() {
+        for (order, l) in links.iter().enumerate() {
             tx.execute("UPDATE links SET ord = ?1 WHERE id = ?2", params![order as i64, l.id])?;
         }
         tx.commit()?;
@@ -1203,6 +1221,24 @@ mod tests {
         assert_eq!(blocks_in(&s, "python"), [id.clone(), "transformer".to_string()]);
         s.move_link(&link.id, -1).unwrap();
         assert_eq!(blocks_in(&s, "python"), [id, "transformer".to_string()]);
+    }
+
+    #[test]
+    fn un_blocco_si_sposta_in_una_posizione_qualunque_della_pagina() {
+        let mut s = store();
+        let a = s.create_block_in("python").unwrap();
+        let b = s.create_block_in("python").unwrap();
+        let t = "transformer".to_string();
+        assert_eq!(blocks_in(&s, "python"), [t.clone(), a.clone(), b.clone()]);
+        let link = s.link_between(&b, "python").unwrap();
+        s.move_link_to(&link.id, 0).unwrap();
+        assert_eq!(blocks_in(&s, "python"), [b.clone(), t.clone(), a.clone()]);
+        s.move_link_to(&link.id, 1).unwrap();
+        assert_eq!(blocks_in(&s, "python"), [t.clone(), b.clone(), a.clone()]);
+        // Una posizione oltre la fine mette il blocco in fondo.
+        s.move_link_to(&link.id, 99).unwrap();
+        assert_eq!(blocks_in(&s, "python"), [t, a, b]);
+        assert!(matches!(s.move_link_to("nessuno", 0), Err(Error::LinkNotFound(_))));
     }
 
     #[test]

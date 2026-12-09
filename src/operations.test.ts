@@ -31,6 +31,19 @@ describe('dati mostrati dall\'interfaccia', () => {
     expect(ops.containingPage(other, 'dinamica')).toBeNull()
   })
 
+  it('un blocco si sposta in una posizione qualunque della pagina', () => {
+    let data = withLink(withBlock(demoData(), { id: 'a' }), 'a', 'python')
+    data = withLink(withBlock(data, { id: 'b' }), 'b', 'python')
+    const order = (d: typeof data) => ops.linksOfTopic(d, 'python').map((l) => l.blockId)
+    expect(order(data)).toEqual(['transformer', 'a', 'b'])
+    const link = ops.linksOfTopic(data, 'python')[2]
+    expect(order(ops.moveLinkTo(data, link.id, 0))).toEqual(['b', 'transformer', 'a'])
+    expect(order(ops.moveLinkTo(data, link.id, 1))).toEqual(['transformer', 'b', 'a'])
+    expect(order(ops.moveLinkTo(ops.moveLinkTo(data, link.id, 0), link.id, 99))).toEqual(['transformer', 'a', 'b'])
+    // I dati ricevuti non cambiano.
+    expect(order(data)).toEqual(['transformer', 'a', 'b'])
+  })
+
   it('i tag si contano', () => {
     let data = withBlock(demoData(), { id: 'transformer', title: 'Transformer', tags: ['da-studiare', 'esame'] })
     data = withBlock(data, { id: 'python', title: 'Python', tags: ['da-studiare'] })

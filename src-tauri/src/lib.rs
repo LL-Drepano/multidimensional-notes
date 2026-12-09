@@ -77,9 +77,18 @@ fn create_page(state: State<AppState>, title: String) -> CmdResult<Created> {
     })
 }
 
+/// Crea un blocco vuoto nella pagina dell'argomento: in fondo, oppure nella
+/// posizione indicata (contando da 0). Restituisce i dati e il nuovo blocco.
 #[tauri::command]
-fn create_block_in(state: State<AppState>, topic_id: String) -> CmdResult<Data> {
-    change(&state, |s| s.create_block_in(&topic_id).map(|_| ()))
+fn create_block_in(state: State<AppState>, topic_id: String, position: Option<usize>) -> CmdResult<Created> {
+    modify(&state, |s| {
+        let id = s.create_block_in(&topic_id)?;
+        if let Some(position) = position {
+            let link = s.link_between(&id, &topic_id)?;
+            s.move_link_to(&link.id, position)?;
+        }
+        Ok(Created { data: s.load()?, id })
+    })
 }
 
 #[tauri::command]
@@ -246,6 +255,11 @@ struct Deleted {
 }
 
 #[tauri::command]
+fn move_link_to(state: State<AppState>, link_id: String, position: usize) -> CmdResult<Data> {
+    change(&state, |s| s.move_link_to(&link_id, position))
+}
+
+#[tauri::command]
 fn delete_block(state: State<AppState>, id: String) -> CmdResult<Deleted> {
     modify(&state, |s| {
         let deleted = s.delete_block(&id)?;
@@ -360,6 +374,7 @@ pub fn run() {
             search,
             move_link,
             delete_block,
+            move_link_to,
             restore_block,
             restore_link,
             reset_demo,

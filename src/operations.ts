@@ -39,6 +39,22 @@ export function containingPage(data: Data, blockId: Id, preferred?: Id | null): 
   return preferred && pages.includes(preferred) ? preferred : pages[0]
 }
 
+/**
+ * Sposta un blocco nella posizione indicata (contando da 0) della pagina del
+ * suo argomento e rinumera le posizioni, come `Store::move_link_to`.
+ */
+export function moveLinkTo(data: Data, linkId: Id, position: number): Data {
+  const link = data.links[linkId]
+  if (!link) return data
+  const siblings = linksOfTopic(data, link.topicId).filter((l) => l.id !== linkId)
+  siblings.splice(Math.min(position, siblings.length), 0, link)
+  const links = { ...data.links }
+  siblings.forEach((l, order) => {
+    links[l.id] = { ...l, order }
+  })
+  return { ...data, links }
+}
+
 function topicTitle(data: Data, link: Link): string {
   return data.blocks[link.topicId]?.title ?? ''
 }

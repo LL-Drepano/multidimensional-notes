@@ -21,7 +21,8 @@ export interface Backend {
   onExport(callback: (error: string | null) => void): void
   load(): Promise<Data>
   createPage(title: string): Promise<{ data: Data; id: Id }>
-  createBlockIn(topicId: Id): Promise<Data>
+  /** Crea un blocco vuoto nella pagina: in fondo, oppure nella posizione indicata (contando da 0). */
+  createBlockIn(topicId: Id, position?: number): Promise<{ data: Data; id: Id }>
   setContent(id: Id, content: JSONContent): Promise<void>
   setTitle(id: Id, title: string): Promise<void>
   setPinned(id: Id, pinned: boolean): Promise<Data>
@@ -56,6 +57,8 @@ export interface Backend {
   importMarkdown(): Promise<{ data: Data; message: string } | null>
   search(query: string): Promise<SearchHit[]>
   move(linkId: Id, direction: -1 | 1): Promise<Data>
+  /** Sposta un blocco nella posizione indicata (contando da 0) della pagina. */
+  moveTo(linkId: Id, position: number): Promise<Data>
   /** Elimina un blocco; restituisce i dati aggiornati e quello che serve per ripristinarlo. */
   deleteBlock(id: Id): Promise<{ data: Data; deleted: DeletedBlock }>
   /** Ripristina un blocco eliminato, con i tag e i collegamenti. */
@@ -71,7 +74,7 @@ export const backend: Backend = {
   onExport: (callback) => void listen<string | null>('export-done', (e) => callback(e.payload)),
   load: () => invoke('load'),
   createPage: (title) => invoke('create_page', { title }),
-  createBlockIn: (topicId) => invoke('create_block_in', { topicId }),
+  createBlockIn: (topicId, position) => invoke('create_block_in', { topicId, position: position ?? null }),
   setContent: (id, content) => invoke('set_content', { id, content }),
   setTitle: (id, title) => invoke('set_title', { id, title }),
   setPinned: (id, pinned) => invoke('set_pinned', { id, pinned }),
@@ -111,6 +114,7 @@ export const backend: Backend = {
   },
   search: (query) => invoke('search', { query }),
   move: (linkId, direction) => invoke('move_link', { linkId, direction }),
+  moveTo: (linkId, position) => invoke('move_link_to', { linkId, position }),
   deleteBlock: (id) => invoke('delete_block', { id }),
   restoreBlock: (deleted) => invoke('restore_block', { deleted }),
   resetDemo: () => invoke('reset_demo'),

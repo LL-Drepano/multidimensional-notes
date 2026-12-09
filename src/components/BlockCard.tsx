@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { askConfirmation } from '../backend'
 import { collapseKey } from '../collapsed'
 import type { HighlightSpec } from '../highlights'
@@ -6,6 +6,7 @@ import { blockLabel, highlightNeedsReview, type Id, type Link } from '../model'
 import { linksOfBlock } from '../operations'
 import { useStore } from '../store'
 import { RichEditor, type SelectionInfo } from './RichEditor'
+import { startBlockDrag } from './blockDrag'
 import { TagEditor } from './TagEditor'
 
 /** Valore della voce «+ Nuovo tipo…»: non può coincidere con il nome di un tipo. */
@@ -23,6 +24,8 @@ interface Props {
   pageLink?: Link
   isFirst?: boolean
   isLast?: boolean
+  /** Posizione del blocco nella pagina (contando da 0), per aggiungere un blocco subito sotto. */
+  index?: number
   /** Argomenti di cui mostrare per prima la prospettiva, se il blocco è collegato a uno di loro. */
   preferredTopics?: Id[]
 }
@@ -34,11 +37,21 @@ interface Props {
  * (tipo del collegamento, passaggio evidenziato, testo aggiuntivo).
  * Un blocco compresso mostra solo la riga del titolo.
  */
-export function BlockCard({ blockId, pageId, pageLink, isFirst = true, isLast = true, preferredTopics = [] }: Props) {
+export function BlockCard({
+  blockId,
+  pageId,
+  pageLink,
+  isFirst = true,
+  isLast = true,
+  index = 0,
+  preferredTopics = [],
+}: Props) {
   const blocks = useStore((s) => s.blocks)
   const links = useStore((s) => s.links)
   const kinds = useStore((s) => s.kinds)
   const collapsed = useStore((s) => s.collapsed.includes(collapseKey(pageId, blockId)))
+  const fresh = useStore((s) => s.freshId === blockId)
+  const titleRef = useRef<HTMLInputElement>(null)
   const store = useStore.getState()
   const block = blocks[blockId]
 
@@ -75,6 +88,14 @@ export function BlockCard({ blockId, pageId, pageLink, isFirst = true, isLast = 
     [blocks, blockLinks, blockId],
   )
 
+  // Un blocco appena creato si porta in vista con il cursore nel titolo.
+  useEffect(() => {
+    if (!fresh || !titleRef.current) return
+    titleRef.current.focus()
+    titleRef.current.scrollIntoView({ block: 'nearest' })
+    useStore.setState({ freshId: null })
+  }, [fresh])
+
   if (!block) return null
 
   const choose = (topicId: Id) => {
@@ -88,17 +109,48 @@ export function BlockCard({ blockId, pageId, pageLink, isFirst = true, isLast = 
   const toggle = () => store.setCollapsed(pageId, [block.id], !collapsed)
 
   return (
-    <article className={collapsed ? 'block block--collapsed reveal' : 'block reveal'} data-block={block.id}>
+    <article
+      className={collapsed ? 'block block--collapsed reveal' : 'block reveal'}
+      data-block={block.id}
+      data-link={pageLink?.id}
+    >
       <header className="block__head">
-        <button
-          type="button"
-          className="block__toggle"
-          aria-expanded={!collapsed}
-          title={collapsed ? 'Mostra il blocco intero' : 'Mostra solo il titolo'}
-          onClick={toggle}
-        >
-          {collapsed ? '▸' : '▾'}
-        </button>
+        <div className="block__gutter">
+          {pageLink && (
+            <>
+              <button
+                type="button"
+                className="block__add"
+                title="Aggiungi un blocco qui sotto"
+                onClick={() => store.createBlockIn(pageLink.topicId, index + 1)}
+              >
+                +
+              </button>
+              <button
+                type="button"
+                className="block__drag"
+                title="Trascina per spostare il blocco nella pagina"
+                aria-label="Sposta il blocco"
+                onPointerDown={(e) => {
+                  if (e.button !== 0) return
+                  e.preventDefault()
+                  startBlockDrag(e.currentTarget, e.clientY, (position) => store.moveTo(pageLink.id, position))
+                }}
+              >
+                ⠿
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            className="block__toggle"
+            aria-expanded={!collapsed}
+            title={collapsed ? 'Mostra il blocco intero' : 'Mostra solo il titolo'}
+            onClick={toggle}
+          >
+            {collapsed ? '▸' : '▾'}
+          </button>
+        </div>
         {collapsed && !block.title.trim() ? (
           // Un blocco senza titolo, compresso, mostra l'inizio del testo; un clic lo espande.
           <button type="button" className="block__label" onClick={toggle}>
@@ -106,6 +158,7 @@ export function BlockCard({ blockId, pageId, pageLink, isFirst = true, isLast = 
           </button>
         ) : (
           <input
+            ref={titleRef}
             className="block__title"
             value={block.title}
             placeholder="Titolo del blocco"

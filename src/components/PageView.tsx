@@ -78,6 +78,7 @@ export function PageView({ id }: { id: Id }) {
       pageLink={l}
       isFirst={i === 0}
       isLast={i === children.length - 1}
+      index={i}
     />
   ))
 
@@ -91,7 +92,7 @@ export function PageView({ id }: { id: Id }) {
           </button>
         )}
         {(!page.icon || !page.cover) && (
-          <div className="page__add">
+          <div className="page__decor">
             {!page.icon && (
               <button type="button" className="page__add-button" onClick={() => setPickerFor(id)}>
                 ☺ Aggiungi icona
@@ -181,14 +182,17 @@ export function PageView({ id }: { id: Id }) {
             <h2>Blocchi in questa pagina</h2>
             <CollapseAll pageId={id} blockIds={childIds} />
           </div>
-          {children.length === 0 && <p className="empty">Nessun blocco collegato a questa pagina.</p>}
+          {children.length === 0 && (
+            <p className="empty">Nessun blocco in questa pagina: aggiungine uno con «+ Nuovo blocco».</p>
+          )}
           {handLinkedCards}
-          <div className="page__add">
-            <button type="button" onClick={() => store.createBlockIn(id)}>
+          <div className="page__new">
+            <button type="button" className="page__new-block" onClick={() => store.createBlockIn(id)}>
               + Nuovo blocco
             </button>
             {addable.length > 0 && (
               <select
+                className="page__existing"
                 value=""
                 aria-label="Aggiungi un blocco esistente"
                 onChange={(e) => e.target.value && store.link(e.target.value, id)}

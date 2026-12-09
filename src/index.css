@@ -539,15 +539,31 @@ select:focus {
   padding: 0.1rem 0.4rem;
 }
 
-.page__add {
+/* «+ Nuovo blocco» e «+ Aggiungi un blocco esistente…» in fondo ai blocchi della pagina. */
+.page__new {
   display: flex;
+  align-items: center;
   gap: 0.5rem;
   flex-wrap: wrap;
-  margin-top: 1rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--border);
 }
 
-.page__add button,
-.page__add select {
+.page__new-block {
+  border: none;
+  color: var(--muted);
+  font-size: 0.95rem;
+  padding: 0.35rem 0.5rem;
+}
+
+.page__new-block:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.page__existing {
+  flex: none;
+  width: auto;
+  max-width: 22rem;
   border: none;
   color: var(--muted);
   font-size: 0.9rem;
@@ -682,11 +698,75 @@ select:focus {
 }
 
 .block__head {
+  position: relative;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 0.4rem;
   min-height: 1.6rem;
+}
+
+/*
+ * Margine a sinistra del titolo: «+» (aggiunge un blocco sotto), «⠿» (si
+ * trascina per spostare il blocco) e il triangolo che comprime il blocco.
+ */
+.block__gutter {
+  position: absolute;
+  right: 100%;
+  top: 0;
+  height: 1.6rem;
+  display: flex;
+  align-items: center;
+  gap: 0.05rem;
+  padding-right: 0.3rem;
+}
+
+.block__gutter button {
+  flex: none;
+  width: 1.3rem;
+  height: 1.3rem;
+  padding: 0;
+  border: none;
+  color: var(--faint);
+  font-size: 0.85rem;
+  line-height: 1;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.block__gutter .block__add {
+  font-size: 1.05rem;
+}
+
+.block__drag {
+  cursor: grab;
+}
+
+.reveal:hover > .block__head .block__gutter button,
+.block__gutter button:focus-visible,
+.block--collapsed .block__toggle {
+  opacity: 1;
+}
+
+/* Trascinamento di un blocco: il blocco trascinato si schiarisce e una linea mostra dove andrà. */
+.block--dragging {
+  opacity: 0.35;
+}
+
+.block-drop-line {
+  position: fixed;
+  height: 3px;
+  margin-top: -2px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+  z-index: 70;
+}
+
+body.dragging-block,
+body.dragging-block * {
+  cursor: grabbing !important;
+  user-select: none;
 }
 
 .block__title {
@@ -697,27 +777,6 @@ select:focus {
   border: none;
   background: none;
   padding: 0;
-}
-
-/* Triangolo che comprime il blocco al solo titolo: sta nel margine a sinistra del titolo. */
-.block__toggle {
-  flex: none;
-  width: 1.3rem;
-  height: 1.3rem;
-  margin-left: -1.7rem;
-  padding: 0;
-  border: none;
-  color: var(--faint);
-  font-size: 0.8rem;
-  line-height: 1;
-  opacity: 0;
-  transition: opacity 0.12s;
-}
-
-.reveal:hover > .block__head .block__toggle,
-.block__toggle:focus-visible,
-.block--collapsed .block__toggle {
-  opacity: 1;
 }
 
 .block--collapsed {
@@ -1904,7 +1963,8 @@ select:focus {
   position: relative;
 }
 
-.page__add {
+/* «Aggiungi icona» e «Aggiungi copertina», visibili quando il mouse è sul titolo della pagina. */
+.page__decor {
   display: flex;
   gap: 0.3rem;
   margin-bottom: 0.3rem;
@@ -1912,8 +1972,8 @@ select:focus {
   transition: opacity 0.1s;
 }
 
-.reveal:hover .page__add,
-.reveal:focus-within .page__add {
+.reveal:hover .page__decor,
+.reveal:focus-within .page__decor {
   opacity: 1;
 }
 

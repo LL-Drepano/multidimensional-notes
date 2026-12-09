@@ -74,8 +74,10 @@ interface State extends Data {
   toast: Toast | null
   dismissToast: () => void
   createPage: (title: string) => void
-  /** Crea un blocco vuoto collegato alla pagina indicata. */
-  createBlockIn: (topicId: Id) => void
+  /** Crea un blocco vuoto nella pagina indicata: in fondo, oppure nella posizione indicata (contando da 0). */
+  createBlockIn: (topicId: Id, position?: number) => void
+  /** Blocco appena creato: la sua scheda mette il cursore nel titolo. */
+  freshId: Id | null
   setContent: (id: Id, content: JSONContent) => void
   setTitle: (id: Id, title: string) => void
   setPinned: (id: Id, pinned: boolean) => void
@@ -94,6 +96,8 @@ interface State extends Data {
   setLinkKind: (linkId: Id, kind: string) => void
   setHighlight: (linkId: Id, highlight: string) => void
   move: (linkId: Id, direction: -1 | 1) => void
+  /** Sposta un blocco nella posizione indicata (contando da 0) della pagina. */
+  moveTo: (linkId: Id, position: number) => void
   deleteBlock: (id: Id) => void
   resetDemo: () => void
 }
@@ -174,6 +178,7 @@ export const useStore = create<State>()((set, get) => {
     collapsed: readCollapsed(),
     undoStack: [],
     toast: null,
+    freshId: null,
 
     init: async () => {
       try {
@@ -271,7 +276,11 @@ export const useStore = create<State>()((set, get) => {
           get().open(id)
         })
         .catch(fail),
-    createBlockIn: (topicId) => structural(backend.createBlockIn(topicId)),
+    createBlockIn: (topicId, position) =>
+      backend
+        .createBlockIn(topicId, position)
+        .then(({ data: d, id }) => set({ blocks: d.blocks, links: d.links, kinds: d.kinds, freshId: id }))
+        .catch(fail),
     setContent: (id, content) => textEdit((d) => ops.setContent(d, id, content), backend.setContent(id, content)),
     setTitle: (id, title) => textEdit((d) => ops.setTitle(d, id, title), backend.setTitle(id, title)),
     setPinned: (id, pinned) => structural(backend.setPinned(id, pinned)),
@@ -328,6 +337,11 @@ export const useStore = create<State>()((set, get) => {
         })
     },
     move: (linkId, direction) => structural(backend.move(linkId, direction)),
+    moveTo: (linkId, position) => {
+      // Il nuovo ordine si vede subito; poi arrivano i dati salvati.
+      set(ops.moveLinkTo(data(get()), linkId, position))
+      structural(backend.moveTo(linkId, position))
+    },
     deleteBlock: (id) => {
       const label = `Eliminato il blocco «${named(id)}»`
       const wasOpen = get().currentId === id
