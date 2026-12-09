@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/github/readme-banner-dark.png">
+  <img alt="MDN – MultiDimensional Notes" src="assets/brand/github/readme-banner-light.png">
+</picture>
+
 # Multidimensional Notes
 
 A note-taking app in which a block of text appears in several pages without being duplicated. Each topic page shows the block with its own perspective: an additional text specific to that topic.
@@ -62,6 +67,8 @@ The “Import from Markdown…” button of the sidebar, or the command `mdnotes
 - `src/store.ts`: state of the interface (Zustand).
 - `src/model.ts`, `src/operations.ts`: data types, and functions that derive from the loaded data what the interface shows.
 - `src/components/`, `src/editor/`: sidebar, page, block and editor (Tiptap).
+
+- `assets/brand/`: logo, app icon, favicons and GitHub images, with the colours and the rules in `BRAND.md`.
 
 The code comments and the project notes for Claude (`CLAUDE.md`) are in Italian.
 

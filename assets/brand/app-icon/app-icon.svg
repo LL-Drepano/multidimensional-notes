@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><title>MDN – MultiDimensional Notes</title><rect width="1024" height="1024" rx="230" fill="#1B1F3B"/><g transform="translate(172 172) scale(3.4)">
+<polygon points="40,100 90,50 140,50 90,100" fill="#F28C62"/>
+<polygon points="90,100 140,50 140,74 90,124" fill="#B23A1C"/>
+<rect x="40" y="100" width="50" height="24" fill="#E4572E"/>
+<g fill="none" stroke="#F4EFE6" stroke-width="9" stroke-linejoin="round" stroke-linecap="round">
+<rect x="70" y="10" width="110" height="130" rx="8"/>
+<rect x="45" y="35" width="110" height="130" rx="8"/>
+<rect x="20" y="60" width="110" height="130" rx="8"/>
+<line x1="40" y1="152" x2="108" y2="152"/>
+</g>
+</g></svg>
