@@ -15,6 +15,22 @@ describe('dati mostrati dall\'interfaccia', () => {
     ])
   })
 
+  it('un blocco senza blocchi propri si mostra nella pagina che lo contiene', () => {
+    const data = demoData()
+    // Fra le pagine che contengono il blocco, la prima in ordine di titolo o quella preferita.
+    expect(ops.containingPage(data, 'transformer')).toBe('machine-learning')
+    expect(ops.containingPage(data, 'transformer', 'python')).toBe('python')
+    expect(ops.containingPage(data, 'transformer', 'altra')).toBe('machine-learning')
+    // Si aprono come pagine a sé: una pagina con blocchi, un blocco che non è in
+    // nessuna pagina, una pagina fissata o dinamica.
+    expect(ops.containingPage(data, 'python')).toBeNull()
+    expect(ops.containingPage(withBlock(data, { id: 'solo' }), 'solo')).toBeNull()
+    let other = withLink(withBlock(data, { id: 'fissata', pinned: true }), 'fissata', 'python')
+    expect(ops.containingPage(other, 'fissata')).toBeNull()
+    other = withLink(withBlock(data, { id: 'dinamica', condition: { mode: 'all', rules: [] } }), 'dinamica', 'python')
+    expect(ops.containingPage(other, 'dinamica')).toBeNull()
+  })
+
   it('i tag si contano', () => {
     let data = withBlock(demoData(), { id: 'transformer', title: 'Transformer', tags: ['da-studiare', 'esame'] })
     data = withBlock(data, { id: 'python', title: 'Python', tags: ['da-studiare'] })

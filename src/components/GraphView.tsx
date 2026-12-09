@@ -42,7 +42,7 @@ export function GraphView() {
           </label>
         ))}
       </fieldset>
-      <GraphCanvas graph={graph} onOpen={(id) => useStore.getState().open(id)} className="graph graph--full" />
+      <GraphCanvas graph={graph} onOpen={(id) => useStore.getState().show(id)} className="graph graph--full" />
     </main>
   )
 }

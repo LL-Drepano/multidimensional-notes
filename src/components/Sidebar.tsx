@@ -28,7 +28,7 @@ export function Sidebar() {
       <button
         type="button"
         className={view === 'page' && b.id === currentId ? 'nav-item nav-item--active' : 'nav-item'}
-        onClick={() => store.open(b.id)}
+        onClick={() => store.show(b.id)}
       >
         {b.icon && <span className="nav-item__icon">{b.icon}</span>}
         {blockLabel(b)}

@@ -1,7 +1,7 @@
 import type { JSONContent } from '@tiptap/react'
 import { create } from 'zustand'
 import { backend } from './backend'
-import { readCollapsed, withCollapsed, writeCollapsed } from './collapsed'
+import { collapseKey, readCollapsed, withCollapsed, writeCollapsed } from './collapsed'
 import type { Condition, Data, Id } from './model'
 import * as ops from './operations'
 import { applyTheme, savedTheme, type Theme } from './theme'
@@ -36,6 +36,12 @@ interface State extends Data {
    * indicato `focus`, con quel blocco della pagina al centro dello schermo.
    */
   open: (id: Id, focus?: Id) => void
+  /**
+   * Mostra un blocco: se il blocco è dentro una pagina e non contiene altri
+   * blocchi, apre la pagina che lo contiene, con il blocco espanso e al centro
+   * dello schermo (vedi operations.containingPage); altrimenti lo apre come pagina.
+   */
+  show: (id: Id) => void
   /** Blocco da mettere al centro dello schermo nella pagina aperta; null: la pagina si mostra dall'inizio. */
   focusId: Id | null
   /** Cresce a ogni apertura di una pagina, anche di quella già aperta: dice alla pagina quando scorrere. */
@@ -164,6 +170,13 @@ export const useStore = create<State>()((set, get) => {
     open: (id, focus) => {
       writeCurrent(id)
       set({ currentId: id, view: 'page', focusId: focus ?? null, openCount: get().openCount + 1 })
+    },
+    show: (id) => {
+      const s = get()
+      const page = ops.containingPage(data(s), id, s.view === 'page' ? s.currentId : null)
+      if (!page) return s.open(id)
+      if (s.collapsed.includes(collapseKey(page, id))) s.setCollapsed(page, [id], false)
+      s.open(page, id)
     },
     setCollapsed: (pageId, blockIds, value) => {
       const collapsed = withCollapsed(get().collapsed, pageId, blockIds, value)

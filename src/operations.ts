@@ -23,6 +23,22 @@ export function linksOfBlock(data: Data, blockId: Id): Link[] {
     .sort((a, b) => topicTitle(data, a).localeCompare(topicTitle(data, b)))
 }
 
+/**
+ * Pagina in cui mostrare un blocco aperto dalla ricerca, dal grafo, dall'elenco
+ * di tutti i blocchi o dalla vista di un tag: la pagina che contiene il blocco,
+ * se il blocco non contiene a sua volta altri blocchi e non è una pagina
+ * fissata o dinamica. Se le pagine che lo contengono sono più di una, si
+ * sceglie `preferred` (di solito la pagina aperta), altrimenti la prima in
+ * ordine di titolo. Null: il blocco si apre come pagina a sé.
+ */
+export function containingPage(data: Data, blockId: Id, preferred?: Id | null): Id | null {
+  const block = data.blocks[blockId]
+  if (!block || block.pinned || block.condition || linksOfTopic(data, blockId).length > 0) return null
+  const pages = linksOfBlock(data, blockId).map((l) => l.topicId)
+  if (pages.length === 0) return null
+  return preferred && pages.includes(preferred) ? preferred : pages[0]
+}
+
 function topicTitle(data: Data, link: Link): string {
   return data.blocks[link.topicId]?.title ?? ''
 }

@@ -62,7 +62,7 @@ export function Search() {
           {shown.length === 0 && <li className="empty">Nessun risultato.</li>}
           {shown.map((h) => (
             <li key={h.block.id}>
-              <button type="button" className="search__hit" onClick={() => useStore.getState().open(h.block.id)}>
+              <button type="button" className="search__hit" onClick={() => useStore.getState().show(h.block.id)}>
                 <span className="search__label">{blockLabel(h.block)}</span>
                 <Snippet text={h.snippet} />
               </button>

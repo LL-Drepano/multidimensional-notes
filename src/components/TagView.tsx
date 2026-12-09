@@ -33,7 +33,7 @@ export function TagView() {
           const text = docToText(b.content).trim()
           return (
             <li key={b.id} className="tag-view__item">
-              <button type="button" className="tag-view__title" onClick={() => store.open(b.id)}>
+              <button type="button" className="tag-view__title" onClick={() => store.show(b.id)}>
                 {blockLabel(b)}
               </button>
               {text && b.title.trim() && <p className="tag-view__text">{text.length > 200 ? `${text.slice(0, 200)}…` : text}</p>}

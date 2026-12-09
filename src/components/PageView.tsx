@@ -28,8 +28,8 @@ export function PageView({ id }: { id: Id }) {
   const openCount = useStore((s) => s.openCount)
 
   // A ogni apertura la pagina si mostra dall'inizio, oppure con il blocco
-  // indicato da `focusId` al centro dello schermo. Senza questo la finestra
-  // resterebbe allo scorrimento della pagina precedente.
+  // indicato da `focusId` in vista. Senza questo la finestra resterebbe allo
+  // scorrimento della pagina precedente.
   useLayoutEffect(() => {
     const focus = useStore.getState().focusId
     const target = focus ? document.querySelector<HTMLElement>(`[data-block="${CSS.escape(focus)}"]`) : null
@@ -37,10 +37,16 @@ export function PageView({ id }: { id: Id }) {
       window.scrollTo(0, 0)
       return
     }
-    target.scrollIntoView({ block: 'center' })
+    // Un blocco più alto di metà finestra si mostra dal titolo, vicino al bordo in alto; gli altri al centro.
+    const place = () => {
+      const r = target.getBoundingClientRect()
+      const top = r.height > window.innerHeight / 2 ? 24 : (window.innerHeight - r.height) / 2
+      window.scrollTo(0, window.scrollY + r.top - top)
+    }
+    place()
     target.classList.add('block--focus')
     // Gli elementi disegnati da React dentro gli editor possono cambiare le altezze dopo il primo disegno.
-    const frame = requestAnimationFrame(() => target.scrollIntoView({ block: 'center' }))
+    const frame = requestAnimationFrame(place)
     const timer = setTimeout(() => target.classList.remove('block--focus'), 1600)
     return () => {
       cancelAnimationFrame(frame)
@@ -149,7 +155,7 @@ export function PageView({ id }: { id: Id }) {
       {graph.edges.length > 0 && (
         <details className="page__graph">
           <summary>Grafo della pagina</summary>
-          <GraphCanvas graph={graph} focusId={id} onOpen={(target) => store.open(target)} />
+          <GraphCanvas graph={graph} focusId={id} onOpen={(target) => store.show(target)} />
         </details>
       )}
 
