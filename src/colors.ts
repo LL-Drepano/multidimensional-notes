@@ -5,15 +5,15 @@
  * tonalità che si legge meglio sul suo sfondo.
  */
 export const COLORS: { name: string; label: string }[] = [
-  { name: 'gray', label: 'Grigio' },
-  { name: 'brown', label: 'Marrone' },
-  { name: 'orange', label: 'Arancione' },
-  { name: 'yellow', label: 'Giallo' },
-  { name: 'green', label: 'Verde' },
-  { name: 'blue', label: 'Blu' },
-  { name: 'purple', label: 'Viola' },
-  { name: 'pink', label: 'Rosa' },
-  { name: 'red', label: 'Rosso' },
+  { name: 'gray', label: 'Gray' },
+  { name: 'brown', label: 'Brown' },
+  { name: 'orange', label: 'Orange' },
+  { name: 'yellow', label: 'Yellow' },
+  { name: 'green', label: 'Green' },
+  { name: 'blue', label: 'Blue' },
+  { name: 'purple', label: 'Purple' },
+  { name: 'pink', label: 'Pink' },
+  { name: 'red', label: 'Red' },
 ]
 
 export const textColor = (name: string) => `var(--c-${name})`

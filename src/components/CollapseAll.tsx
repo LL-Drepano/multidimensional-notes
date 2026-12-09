@@ -10,7 +10,7 @@ export function CollapseAll({ cards }: { cards: CardKey[] }) {
   if (cards.length === 0) return null
   return (
     <button type="button" className="page__collapse" onClick={() => useStore.getState().setCollapsed(cards, !all)}>
-      {all ? 'Mostra i blocchi interi' : 'Mostra solo i titoli'}
+      {all ? 'Show full blocks' : 'Show titles only'}
     </button>
   )
 }

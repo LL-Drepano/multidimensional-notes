@@ -2,17 +2,17 @@
 export type Theme = 'system' | 'light' | 'dark' | 'paper'
 
 export const THEMES: { value: Theme; label: string }[] = [
-  { value: 'system', label: 'Come Windows' },
-  { value: 'light', label: 'Chiaro' },
-  { value: 'dark', label: 'Scuro' },
-  { value: 'paper', label: 'Carta' },
+  { value: 'system', label: 'Like Windows' },
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+  { value: 'paper', label: 'Paper' },
 ]
 
 /** Caratteri di una pagina, come le opzioni Default, Serif e Mono di Notion. */
 export const FONTS: { value: string; label: string }[] = [
-  { value: '', label: 'Predefinito' },
-  { value: 'serif', label: 'Con grazie' },
-  { value: 'mono', label: 'Monospaziato' },
+  { value: '', label: 'Default' },
+  { value: 'serif', label: 'Serif' },
+  { value: 'mono', label: 'Mono' },
 ]
 
 const KEY = 'multidimensional-notes-theme'

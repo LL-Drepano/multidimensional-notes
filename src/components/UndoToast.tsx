@@ -9,11 +9,11 @@ export function UndoToast() {
     <div className="toast" role="status">
       <span>{toast.text}</span>
       {toast.canUndo && (
-        <button type="button" className="toast__undo" title="Annulla l'eliminazione (Ctrl+Z)" onClick={() => store.undo()}>
-          Annulla
+        <button type="button" className="toast__undo" title="Undo the deletion (Ctrl+Z)" onClick={() => store.undo()}>
+          Undo
         </button>
       )}
-      <button type="button" className="toast__close" aria-label="Chiudi il messaggio" onClick={() => store.dismissToast()}>
+      <button type="button" className="toast__close" aria-label="Close the message" onClick={() => store.dismissToast()}>
         ×
       </button>
     </div>

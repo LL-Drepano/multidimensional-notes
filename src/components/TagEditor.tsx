@@ -16,14 +16,14 @@ export function TagEditor({ block }: { block: Block }) {
     <div className="tags">
       {block.tags.map((t) => (
         <span key={t} className="tag">
-          <button type="button" className="tag__name" title={`Mostra i blocchi con #${t}`} onClick={() => store.showTag(t)}>
+          <button type="button" className="tag__name" title={`Show the blocks with #${t}`} onClick={() => store.showTag(t)}>
             #{t}
           </button>
           <button
             type="button"
             className="tag__remove"
-            title={`Togli il tag #${t}`}
-            aria-label={`Togli il tag ${t}`}
+            title={`Remove the tag #${t}`}
+            aria-label={`Remove the tag ${t}`}
             onClick={() => store.removeTag(block.id, t)}
           >
             ×
@@ -34,7 +34,7 @@ export function TagEditor({ block }: { block: Block }) {
         className="tags__input"
         value={draft}
         placeholder="+ tag"
-        aria-label="Aggiungi un tag"
+        aria-label="Add a tag"
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {

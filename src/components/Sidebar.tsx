@@ -33,7 +33,7 @@ export function Sidebar() {
       >
         {b.icon && <span className="nav-item__icon">{b.icon}</span>}
         {blockLabel(b)}
-        {b.condition && <span className="sidebar__count"> · dinamica</span>}
+        {b.condition && <span className="sidebar__count"> · dynamic</span>}
       </button>
     </li>
   )
@@ -49,11 +49,11 @@ export function Sidebar() {
         className={view === 'graph' ? 'nav-item nav-item--active' : 'nav-item'}
         onClick={() => store.showGraph()}
       >
-        Grafo di tutti i blocchi
+        Graph of all blocks
       </button>
 
-      <h2>Fissati</h2>
-      <ul>{pinned.length ? pinned.map(item) : <li className="empty">Nessun blocco fissato.</li>}</ul>
+      <h2>Pinned</h2>
+      <ul>{pinned.length ? pinned.map(item) : <li className="empty">No pinned blocks.</li>}</ul>
 
       <form
         className="sidebar__new"
@@ -64,21 +64,21 @@ export function Sidebar() {
           setNewTitle('')
         }}
       >
-        <input value={newTitle} placeholder="Nuova pagina…" onChange={(e) => setNewTitle(e.target.value)} />
-        <button type="submit">Crea</button>
+        <input value={newTitle} placeholder="New page…" onChange={(e) => setNewTitle(e.target.value)} />
+        <button type="submit">Create</button>
       </form>
       <button
         type="button"
         className="nav-item"
-        title="Ogni file diventa una pagina e ogni sezione un blocco della pagina"
+        title="Each file becomes a page and each section a block of the page"
         onClick={() => store.importMarkdown()}
       >
-        Importa da Markdown…
+        Import from Markdown…
       </button>
 
       {tags.length > 0 && (
         <>
-          <h2>Tag</h2>
+          <h2>Tags</h2>
           <ul className="sidebar__tags">
             {tags.map(([t, n]) => (
               <li key={t}>
@@ -96,13 +96,13 @@ export function Sidebar() {
       )}
 
       <details className="sidebar__all">
-        <summary>Tutti i blocchi ({all.length})</summary>
+        <summary>All blocks ({all.length})</summary>
         <ul>{all.map(item)}</ul>
       </details>
 
       <footer className="sidebar__footer">
         <label className="sidebar__theme">
-          Tema
+          Theme
           <select value={theme} onChange={(e) => store.setTheme(e.target.value as Theme)}>
             {THEMES.map((t) => (
               <option key={t.value} value={t.value}>
@@ -112,25 +112,25 @@ export function Sidebar() {
           </select>
         </label>
         <details className="sidebar__data">
-          <summary>Dati</summary>
+          <summary>Data</summary>
           <p className="sidebar__location" title={location}>
-            Note salvate in: {location}
+            Notes saved in: {location}
           </p>
           {exportLocation && (
             <p className="sidebar__location" title={exportLocation}>
-              Copia in Markdown e JSON in: {exportLocation}
+              Markdown and JSON copy in: {exportLocation}
             </p>
           )}
           <button
             type="button"
             className="sidebar__reset danger"
             onClick={async () => {
-              const message = 'Le note attuali andranno perse e non si potrà annullare.'
-              if (await askConfirmation('Cancellare tutte le note e rimettere i dati di esempio?', message, 'Cancella tutto'))
+              const message = 'The current notes will be lost, and this cannot be undone.'
+              if (await askConfirmation('Delete all notes and restore the sample data?', message, 'Delete everything'))
                 store.resetDemo()
             }}
           >
-            Ripristina i dati di esempio
+            Restore the sample data
           </button>
         </details>
       </footer>

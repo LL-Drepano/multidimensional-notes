@@ -42,10 +42,10 @@ const SlashList = forwardRef<ListHandle, SuggestionProps<BlockType>>(function Sl
     },
   }))
 
-  if (!props.items.length) return <div className="slash-menu slash-menu--empty">Nessun elemento</div>
+  if (!props.items.length) return <div className="slash-menu slash-menu--empty">No elements</div>
   return (
     <div className="slash-menu" role="listbox">
-      <p className="slash-menu__label">Elementi</p>
+      <p className="slash-menu__label">Elements</p>
       {props.items.map((item, i) => (
         <button
           key={item.id}

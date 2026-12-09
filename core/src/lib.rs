@@ -190,27 +190,27 @@ impl Condition {
             .map(|r| {
                 let (yes, no) = match &r.test {
                     Test::Linked { topic, kind } => {
-                        let topic = if topic.is_empty() { "una pagina qualunque".to_string() } else { topic_name(topic) };
-                        let kind = if kind.trim().is_empty() { String::new() } else { format!(" con tipo «{}»", kind.trim()) };
-                        (format!("è collegato a {topic}{kind}"), format!("non è collegato a {topic}{kind}"))
+                        let topic = if topic.is_empty() { "any page".to_string() } else { topic_name(topic) };
+                        let kind = if kind.trim().is_empty() { String::new() } else { format!(" with type “{}”", kind.trim()) };
+                        (format!("is linked to {topic}{kind}"), format!("is not linked to {topic}{kind}"))
                     }
                     Test::Tag { tag } => {
                         let tag = normalize_tag(tag).unwrap_or_default();
-                        (format!("ha il tag «{tag}»"), format!("non ha il tag «{tag}»"))
+                        (format!("has the tag “{tag}”"), format!("does not have the tag “{tag}”"))
                     }
                     Test::Text { words } => {
                         let words = words.trim();
-                        (format!("contiene le parole «{words}»"), format!("non contiene le parole «{words}»"))
+                        (format!("contains the words “{words}”"), format!("does not contain the words “{words}”"))
                     }
                 };
                 if r.not { no } else { yes }
             })
             .collect();
         match (rules.len(), self.mode) {
-            (0, _) => "nessuna regola completa".to_string(),
+            (0, _) => "no complete rule".to_string(),
             (1, _) => rules[0].clone(),
-            (_, Mode::All) => format!("tutte queste regole: {}", rules.join("; ")),
-            (_, Mode::Any) => format!("almeno una di queste regole: {}", rules.join("; ")),
+            (_, Mode::All) => format!("all of these rules: {}", rules.join("; ")),
+            (_, Mode::Any) => format!("at least one of these rules: {}", rules.join("; ")),
         }
     }
 }
@@ -298,45 +298,45 @@ pub const MARK_START: char = '\u{E000}';
 pub const MARK_END: char = '\u{E001}';
 
 /// Tipi di collegamento proposti in un database nuovo. L'utente può aggiungerne altri.
-pub const DEFAULT_KINDS: [&str; 4] = ["implementazione", "fondamento matematico", "esempio", "parte di"];
+pub const DEFAULT_KINDS: [&str; 4] = ["implementation", "mathematical foundation", "example", "part of"];
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("errore del database: {0}")]
+    #[error("database error: {0}")]
     Db(#[from] rusqlite::Error),
-    #[error("errore JSON: {0}")]
+    #[error("JSON error: {0}")]
     Json(#[from] serde_json::Error),
-    #[error("errore del file system: {0}")]
+    #[error("file system error: {0}")]
     Io(#[from] std::io::Error),
-    #[error("blocco non trovato: {0}")]
+    #[error("block not found: {0}")]
     BlockNotFound(Id),
-    #[error("il blocco esiste già: {0}")]
+    #[error("the block already exists: {0}")]
     BlockExists(Id),
-    #[error("collegamento non trovato: {0}")]
+    #[error("link not found: {0}")]
     LinkNotFound(Id),
-    #[error("un blocco non può essere collegato a sé stesso")]
+    #[error("a block cannot be linked to itself")]
     SelfLink,
-    #[error("«{block}» non è collegato a «{topic}»")]
+    #[error("“{block}” is not linked to “{topic}”")]
     NotLinked { block: String, topic: String },
-    #[error("«{block}» è già collegato a «{topic}»")]
+    #[error("“{block}” is already linked to “{topic}”")]
     AlreadyLinked { block: String, topic: String },
-    #[error("un gruppo non può stare dentro sé stesso né dentro uno dei gruppi che contiene")]
+    #[error("a group cannot be put inside itself or inside one of the groups it contains")]
     GroupCycle,
-    #[error("il testo principale del blocco non contiene «{0}»")]
+    #[error("the main text of the block does not contain “{0}”")]
     HighlightNotInText(String),
-    #[error("il tag è vuoto")]
+    #[error("the tag is empty")]
     EmptyTag,
-    #[error("carattere sconosciuto: «{0}» (si può scegliere fra «serif», «mono» e quello predefinito)")]
+    #[error("unknown font: “{0}” (the choices are “serif”, “mono” and the default one)")]
     UnknownFont(String),
-    #[error("icona non valida: «{0}» (deve essere un'emoji)")]
+    #[error("invalid icon: “{0}” (it must be an emoji)")]
     InvalidIcon(String),
-    #[error("copertina non valida: «{0}» (deve essere un file della cartella «files» o una sfumatura da «gradient:1» a «gradient:8»)")]
+    #[error("invalid cover: “{0}” (it must be a file of the “files” folder or a gradient from “gradient:1” to “gradient:8”)")]
     InvalidCover(String),
-    #[error("ci sono {count} blocchi con il titolo «{reference}»: usa l'identificativo")]
+    #[error("there are {count} blocks with the title “{reference}”: use the id")]
     Ambiguous { reference: String, count: usize },
-    #[error("cartella dei dati dell'utente non trovata")]
+    #[error("user data folder not found")]
     NoDataDir,
-    #[error("impossibile leggere la cartella «{dir}»: {reason}")]
+    #[error("cannot read the folder “{dir}”: {reason}")]
     ImportDir { dir: String, reason: String },
 }
 
@@ -390,6 +390,29 @@ pub fn doc_to_plain_text(doc: &Value) -> String {
     // Dentro un paragrafo, un titolo o un blocco di codice i pezzi di testo sono attaccati.
     let separator = if matches!(kind, "paragraph" | "heading" | "codeBlock") { "" } else { "\n" };
     parts.join(separator)
+}
+
+/// Identificativi dei blocchi a cui rimandano i riferimenti del documento,
+/// cioè i pezzi di testo con il segno `reference` (passo dei riferimenti, 9
+/// dicembre 2026), senza ripetizioni e in ordine.
+pub fn references_in(doc: &Value) -> BTreeSet<Id> {
+    let mut found = BTreeSet::new();
+    collect_references(doc, &mut found);
+    found
+}
+
+fn collect_references(node: &Value, found: &mut BTreeSet<Id>) {
+    for mark in node.get("marks").and_then(Value::as_array).into_iter().flatten() {
+        if mark.get("type").and_then(Value::as_str) == Some("reference")
+            && let Some(id) = mark.pointer("/attrs/id").and_then(Value::as_str)
+            && !id.is_empty()
+        {
+            found.insert(id.to_string());
+        }
+    }
+    for child in node.get("content").and_then(Value::as_array).into_iter().flatten() {
+        collect_references(child, found);
+    }
 }
 
 /// Testo semplice di un documento Tiptap: un paragrafo per riga.
@@ -677,6 +700,18 @@ impl Store {
         let mut stmt = self.conn.prepare("SELECT tag, COUNT(*) FROM block_tags GROUP BY tag ORDER BY tag")?;
         let tags = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
         Ok(tags)
+    }
+
+    /// Blocchi che citano il blocco indicato con un riferimento nel testo
+    /// principale (vedi [`references_in`]), in ordine di titolo.
+    pub fn mentions_of(&self, id: &str) -> Result<Vec<Block>> {
+        let mut found: Vec<Block> = self
+            .query_blocks(&format!("SELECT {BLOCK_COLUMNS} FROM blocks WHERE content LIKE ?1"), [format!("%{id}%")])?
+            .into_iter()
+            .filter(|b| b.id != id && references_in(&b.content).contains(id))
+            .collect();
+        found.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()).then(a.id.cmp(&b.id)));
+        Ok(found)
     }
 
     /// Blocchi che hanno il tag indicato, in ordine di titolo.
@@ -1268,9 +1303,9 @@ impl Store {
         let tx = self.conn.transaction()?;
         let pages = [
             ("python", "Python"),
-            ("matematica", "Matematica"),
+            ("matematica", "Mathematics"),
             ("machine-learning", "Machine Learning"),
-            ("reti-neurali", "Reti neurali"),
+            ("reti-neurali", "Neural networks"),
         ];
         for (id, title) in pages {
             tx.execute(
@@ -1279,21 +1314,21 @@ impl Store {
             )?;
         }
         let transformer = text_to_doc(
-            "Un Transformer è un'architettura di deep learning basata sull'attenzione, formalizzata tramite operazioni matematiche e implementabile in Python.",
+            "A Transformer is a deep learning architecture based on attention, formalized through mathematical operations and implementable in Python.",
         );
         tx.execute(
             "INSERT INTO blocks (id, title, content, pinned, created_at, updated_at) VALUES ('transformer', 'Transformer', ?1, 0, ?2, ?2)",
             params![transformer.to_string(), t],
         )?;
         let perspectives = [
-            ("machine-learning", "Apprendimento di rappresentazioni dai dati.", "esempio", "architettura di deep learning"),
-            ("python", "Implementazione tramite PyTorch e tensori.", "implementazione", "implementabile in Python"),
-            ("reti-neurali", "Attenzione, strati feed-forward, connessioni residuali.", "esempio", "basata sull'attenzione"),
+            ("machine-learning", "Learning representations from data.", "example", "deep learning architecture"),
+            ("python", "Implemented with PyTorch and tensors.", "implementation", "implementable in Python"),
+            ("reti-neurali", "Attention, feed-forward layers, residual connections.", "example", "based on attention"),
             (
                 "matematica",
-                "Prodotti scalari, algebra lineare, softmax.",
-                "fondamento matematico",
-                "formalizzata tramite operazioni matematiche",
+                "Dot products, linear algebra, softmax.",
+                "mathematical foundation",
+                "formalized through mathematical operations",
             ),
         ];
         for (topic, perspective, kind, highlight) in perspectives {
@@ -1350,7 +1385,7 @@ mod tests {
         assert_eq!(s.link_by_id("transformer-python").unwrap().perspective, "Usa torch.nn.MultiheadAttention.");
         assert_eq!(
             s.link_by_id("transformer-matematica").unwrap().perspective,
-            "Prodotti scalari, algebra lineare, softmax."
+            "Dot products, linear algebra, softmax."
         );
     }
 
@@ -1483,6 +1518,32 @@ mod tests {
         assert_eq!(s.load().unwrap(), before);
     }
 
+    /// Testo con la parola «formattato» che rimanda al blocco `id`.
+    fn text_with_reference(id: &str) -> Value {
+        json!({ "type": "doc", "content": [{ "type": "paragraph", "content": [
+            { "type": "text", "text": "X viene " },
+            { "type": "text", "text": "formattato", "marks": [{ "type": "reference", "attrs": { "id": id } }] },
+            { "type": "text", "text": "." }
+        ] }] })
+    }
+
+    #[test]
+    fn i_riferimenti_nel_testo_si_trovano_senza_creare_collegamenti() {
+        let mut s = store();
+        let page = s.create_block("Formattazione", None, true).unwrap();
+        let block = s.create_block_in("python").unwrap();
+        s.set_content(&block, &text_with_reference(&page)).unwrap();
+        assert_eq!(references_in(&s.block(&block).unwrap().content), BTreeSet::from([page.clone()]));
+        let mentions: Vec<Id> = s.mentions_of(&page).unwrap().into_iter().map(|b| b.id).collect();
+        assert_eq!(mentions, [block.clone()]);
+        // Il riferimento non mette il blocco nella pagina e non gli dà una prospettiva.
+        assert!(blocks_in(&s, &page).is_empty());
+        assert!(s.link_between(&block, &page).is_err());
+        // Il testo del riferimento si cerca come il resto del testo.
+        assert_eq!(found(&s, "formattato"), [block.clone()]);
+        assert!(s.mentions_of("python").unwrap().is_empty());
+    }
+
     #[test]
     fn una_pagina_si_puo_collegare_a_un_altra_pagina() {
         let mut s = store();
@@ -1584,7 +1645,7 @@ mod tests {
     fn i_blocchi_si_trovano_per_titolo_o_identificativo() {
         let mut s = store();
         assert_eq!(s.resolve("transformer").unwrap().id, "transformer");
-        assert_eq!(s.resolve("reti NEURALI").unwrap().id, "reti-neurali");
+        assert_eq!(s.resolve("neural NETWORKS").unwrap().id, "reti-neurali");
         assert!(matches!(s.resolve("Nessuno"), Err(Error::BlockNotFound(_))));
         s.create_block("Python", None, false).unwrap();
         assert!(matches!(s.resolve("python "), Err(Error::Ambiguous { count: 2, .. })));
@@ -1600,9 +1661,9 @@ mod tests {
     fn la_ricerca_guarda_titolo_testo_e_prospettive() {
         let s = store();
         assert_eq!(found(&s, "pytorch"), ["transformer"]);
-        assert_eq!(found(&s, "ATTENZIONE"), ["transformer"]);
-        assert_eq!(found(&s, "matemat"), ["matematica", "transformer"]);
-        assert_eq!(found(&s, "deep attenzione"), ["transformer"]);
+        assert_eq!(found(&s, "ATTENTION"), ["transformer"]);
+        assert_eq!(found(&s, "mathemat"), ["matematica", "transformer"]);
+        assert_eq!(found(&s, "deep attention"), ["transformer"]);
         assert!(found(&s, "nessun risultato").is_empty());
         assert!(found(&s, "  \"*()  ").is_empty());
     }
@@ -1634,7 +1695,7 @@ mod tests {
     fn i_collegamenti_hanno_un_tipo_scelto_da_un_elenco_ampliabile() {
         let s = store();
         assert_eq!(s.kinds().unwrap(), DEFAULT_KINDS);
-        assert_eq!(s.link_by_id("transformer-python").unwrap().kind, "implementazione");
+        assert_eq!(s.link_by_id("transformer-python").unwrap().kind, "implementation");
         s.set_link_kind("transformer-python", "  libreria ").unwrap();
         assert_eq!(s.link_by_id("transformer-python").unwrap().kind, "libreria");
         assert_eq!(s.kinds().unwrap().last().unwrap(), "libreria");
@@ -1717,9 +1778,9 @@ mod tests {
         let mut s = store();
         let scalar = s.create_block("Prodotto scalare", None, false).unwrap();
         let l = s.link(&scalar, "matematica", "").unwrap().unwrap();
-        s.set_link_kind(&l, "fondamento matematico").unwrap();
+        s.set_link_kind(&l, "mathematical foundation").unwrap();
         let l = s.link(&scalar, "python", "").unwrap().unwrap();
-        s.set_link_kind(&l, "implementazione").unwrap();
+        s.set_link_kind(&l, "implementation").unwrap();
         s.add_tag(&scalar, "esame").unwrap();
         let lists = s.create_block("", Some(text_to_doc("Liste e dizionari")), false).unwrap();
         s.link(&lists, "python", "").unwrap();
@@ -1740,8 +1801,8 @@ mod tests {
         // Almeno una regola.
         assert_eq!(matching(&s, Mode::Any, vec![linked("matematica", ""), tag("#Da Studiare")]), [lists.clone(), scalar.clone(), t.clone()]);
         // Un tipo di collegamento verso una pagina qualunque, o verso una pagina precisa.
-        assert_eq!(matching(&s, Mode::All, vec![linked("", "implementazione")]), [scalar.clone(), t.clone()]);
-        assert_eq!(matching(&s, Mode::All, vec![linked("matematica", "implementazione")]), Vec::<Id>::new());
+        assert_eq!(matching(&s, Mode::All, vec![linked("", "implementation")]), [scalar.clone(), t.clone()]);
+        assert_eq!(matching(&s, Mode::All, vec![linked("matematica", "implementation")]), Vec::<Id>::new());
         // Regole negate.
         assert_eq!(matching(&s, Mode::All, vec![linked("python", ""), not(tag("esame"))]), [lists.clone(), t.clone()]);
         // Parole del testo, anche come inizio di parola e senza accenti.
@@ -1779,20 +1840,20 @@ mod tests {
     fn la_condizione_ha_un_json_stabile_e_una_descrizione() {
         let condition = Condition {
             mode: Mode::Any,
-            rules: vec![linked("python", "implementazione"), not(tag("#Da Studiare")), text(""), linked("", "")],
+            rules: vec![linked("python", "implementation"), not(tag("#Da Studiare")), text(""), linked("", "")],
         };
         let json = serde_json::to_value(&condition).unwrap();
         assert_eq!(json["mode"], "any");
-        assert_eq!(json["rules"][0], json!({ "not": false, "type": "linked", "topic": "python", "kind": "implementazione" }));
+        assert_eq!(json["rules"][0], json!({ "not": false, "type": "linked", "topic": "python", "kind": "implementation" }));
         assert_eq!(json["rules"][1], json!({ "not": true, "type": "tag", "tag": "#Da Studiare" }));
         let back: Condition = serde_json::from_value(json!({ "mode": "all", "rules": [{ "type": "text", "words": "x" }] })).unwrap();
         assert_eq!(back.rules, [text("x")]);
         assert_eq!(
             condition.describe(|id| format!("«{id}»")),
-            "almeno una di queste regole: è collegato a «python» con tipo «implementazione»; \
-             non ha il tag «da-studiare»; è collegato a una pagina qualunque"
+            "at least one of these rules: is linked to «python» with type “implementation”; \
+             does not have the tag “da-studiare”; is linked to any page"
         );
-        assert_eq!(Condition { mode: Mode::All, rules: vec![text("  ")] }.describe(|id| id.to_string()), "nessuna regola completa");
+        assert_eq!(Condition { mode: Mode::All, rules: vec![text("  ")] }.describe(|id| id.to_string()), "no complete rule");
     }
 
     #[test]
@@ -1825,7 +1886,7 @@ mod tests {
         let s = store();
         let block = s.block("transformer").unwrap();
         let python = s.link_by_id("transformer-python").unwrap();
-        assert_eq!(python.highlight, "implementabile in Python");
+        assert_eq!(python.highlight, "implementable in Python");
         assert!(!python.highlight_needs_review(&block));
         // Una modifica altrove non tocca l'evidenziazione.
         s.set_content("transformer", &text_to_doc(&format!("{} Aggiunta.", doc_to_text(&block.content)))).unwrap();
@@ -1833,7 +1894,7 @@ mod tests {
         // Una modifica dentro il passaggio la rende «da rivedere», senza perdere il vecchio testo.
         s.set_content("transformer", &text_to_doc("Un Transformer si implementa con PyTorch.")).unwrap();
         let python = s.link_by_id("transformer-python").unwrap();
-        assert_eq!(python.highlight, "implementabile in Python");
+        assert_eq!(python.highlight, "implementable in Python");
         assert!(python.highlight_needs_review(&s.block("transformer").unwrap()));
         // Il nuovo passaggio deve comparire nel testo; il testo vuoto toglie l'evidenziazione.
         assert!(matches!(s.set_highlight(&python.id, "non c'è"), Err(Error::HighlightNotInText(_))));

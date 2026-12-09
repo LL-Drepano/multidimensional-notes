@@ -25,7 +25,7 @@ export function TagView() {
         <h1 className="graph-view__title">#{tag}</h1>
       </header>
       <p className="graph-view__help">
-        {tagged.length === 1 ? 'Un blocco ha questo tag.' : `${tagged.length} blocchi hanno questo tag.`}
+        {tagged.length === 1 ? 'One block has this tag.' : `${tagged.length} blocks have this tag.`}
       </p>
       <ul className="tag-view__list">
         {tagged.map((b) => {

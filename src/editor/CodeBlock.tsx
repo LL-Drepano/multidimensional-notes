@@ -29,7 +29,7 @@ function CodeBlockView({ node, updateAttributes, editor }: ReactNodeViewProps) {
       <div className="code-block__bar" contentEditable={false}>
         <select
           className="code-block__language"
-          aria-label="Linguaggio del codice"
+          aria-label="Code language"
           value={language}
           disabled={!editor.isEditable}
           onChange={(e) => updateAttributes({ language: e.target.value })}
@@ -42,7 +42,7 @@ function CodeBlockView({ node, updateAttributes, editor }: ReactNodeViewProps) {
           ))}
         </select>
         <button type="button" className="code-block__copy" onClick={copy}>
-          {copied ? 'Copiato' : 'Copia'}
+          {copied ? 'Copied' : 'Copy'}
         </button>
       </div>
       <pre>

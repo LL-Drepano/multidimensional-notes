@@ -1,6 +1,6 @@
 import type { JSONContent } from '@tiptap/react'
 import type { CardKey } from './collapsed'
-import { titleText, type Block, type Condition, type Data, type Id, type Link } from './model'
+import { blockLabel, foldText, titleText, type Block, type Condition, type Data, type Id, type Link } from './model'
 
 /*
  * Operazioni sui dati già caricati nell'interfaccia. Sono funzioni pure:
@@ -148,6 +148,44 @@ export function moveLinkInto(data: Data, linkId: Id, topicId: Id, position: numb
 
 function topicTitle(data: Data, link: Link): string {
   return data.blocks[link.topicId]?.title ?? ''
+}
+
+/** Identificativi dei blocchi a cui rimandano i riferimenti di un testo (come `references_in` in Rust). */
+export function referencesIn(doc: JSONContent): Set<Id> {
+  const found = new Set<Id>()
+  const visit = (node: JSONContent) => {
+    for (const mark of node.marks ?? []) {
+      const id = mark.type === 'reference' ? (mark.attrs?.id as string | undefined) : undefined
+      if (id) found.add(id)
+    }
+    node.content?.forEach(visit)
+  }
+  visit(doc)
+  return found
+}
+
+/** Blocchi il cui testo principale rimanda con un riferimento al blocco `id`, in ordine di nome. */
+export function mentionsOf(data: Data, id: Id): Block[] {
+  return Object.values(data.blocks)
+    .filter((b) => b.id !== id && referencesIn(b.content).has(id))
+    .sort((a, b) => blockLabel(a).localeCompare(blockLabel(b)))
+}
+
+/** Massimo numero di proposte dell'elenco dei riferimenti. */
+const MAX_TARGETS = 12
+
+/**
+ * Pagine e blocchi con un titolo a cui si può rimandare con un riferimento,
+ * filtrati dal testo scritto (senza distinguere maiuscole e accenti): prima
+ * quelli il cui titolo comincia con il testo, poi gli altri, in ordine di titolo.
+ */
+export function referenceTargets(data: Data, query: string): Block[] {
+  const q = foldText(query.trim())
+  const titled = Object.values(data.blocks).filter((b) => b.title.trim() && foldText(b.title).includes(q))
+  const starts = (b: Block) => (foldText(b.title.trim()).startsWith(q) ? 0 : 1)
+  return titled
+    .sort((a, b) => starts(a) - starts(b) || a.title.localeCompare(b.title))
+    .slice(0, MAX_TARGETS)
 }
 
 /** Tutti i tag usati, con il numero di blocchi che li hanno, in ordine alfabetico. */

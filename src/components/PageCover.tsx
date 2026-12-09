@@ -6,7 +6,7 @@ import { useStore } from '../store'
 
 /**
  * Copertina della pagina (passo 4.7), come in Notion: un'immagine o una
- * sfumatura in cima alla pagina, con «Cambia copertina» e «Rimuovi» al
+ * sfumatura in cima alla pagina, con «Change cover» e «Rimuovi» al
  * passaggio del mouse.
  */
 export function PageCover({ page }: { page: Block }) {
@@ -30,7 +30,7 @@ export function PageCover({ page }: { page: Block }) {
       const src = await backend.pickImage()
       if (src) store.setCover(page.id, src)
     } catch (e) {
-      useStore.setState({ error: `copertina non salvata: ${String(e)}` })
+      useStore.setState({ error: `cover not saved: ${String(e)}` })
     }
   }
 
@@ -38,20 +38,20 @@ export function PageCover({ page }: { page: Block }) {
     <div className={className} style={style}>
       <div ref={box} className="cover__actions">
         <button type="button" className="cover__button" onClick={() => setMenu(!menu)}>
-          Cambia copertina
+          Change cover
         </button>
         <button type="button" className="cover__button" onClick={() => store.setCover(page.id, '')}>
-          Rimuovi
+          Remove
         </button>
         {menu && (
           <div className="cover__menu">
-            <p className="cover__label">Sfumature</p>
+            <p className="cover__label">Gradients</p>
             <div className="cover__swatches">
               {Array.from({ length: GRADIENTS }, (_, i) => `gradient:${i + 1}`).map((g) => (
                 <button
                   key={g}
                   type="button"
-                  aria-label={`Sfumatura ${g.slice(9)}`}
+                  aria-label={`Gradient ${g.slice(9)}`}
                   className={`cover__swatch cover--${g.replace(':', '-')}`}
                   onClick={() => {
                     store.setCover(page.id, g)
@@ -61,7 +61,7 @@ export function PageCover({ page }: { page: Block }) {
               ))}
             </div>
             <button type="button" className="cover__upload" onClick={() => void upload()}>
-              Scegli un'immagine…
+              Choose an image…
             </button>
           </div>
         )}

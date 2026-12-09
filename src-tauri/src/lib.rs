@@ -136,7 +136,7 @@ fn set_cover(state: State<AppState>, id: String, cover: String) -> CmdResult<Dat
 #[tauri::command]
 fn save_file(state: State<AppState>, request: tauri::ipc::Request) -> CmdResult<String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-        return Err("il file non è arrivato".into());
+        return Err("the file did not arrive".into());
     };
     let name = request.headers().get("x-file-name").and_then(|v| v.to_str().ok()).map(decode).unwrap_or_default();
     files::save(&state.files_dir, &name, bytes).map_err(|e| e.to_string())
@@ -325,7 +325,7 @@ fn background_work(app: AppHandle) {
                 let error =
                     data.and_then(|d| export(&d, &state.export_dir, Some(&state.files_dir)).map_err(|e| e.to_string())).err();
                 if let Some(e) = &error {
-                    log::warn!("esportazione non riuscita: {e}");
+                    log::warn!("export failed: {e}");
                 }
                 if error != last_error {
                     let _ = app.emit("export-done", error.clone());
@@ -346,6 +346,7 @@ pub fn run() {
         .register_uri_scheme_protocol("mdfile", move |_ctx, request| serve_file(&served, &request))
         // Finestra di scelta della cartella da importare.
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(move |app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;
@@ -400,5 +401,5 @@ pub fn run() {
             reset_demo,
         ])
         .run(tauri::generate_context!())
-        .expect("errore durante l'avvio dell'app");
+        .expect("error while starting the app");
 }

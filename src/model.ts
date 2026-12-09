@@ -173,6 +173,6 @@ export function docToText(doc: JSONContent): string {
 export function blockLabel(block: Block): string {
   if (block.title.trim()) return block.title.trim()
   const text = docToText(block.content).trim()
-  if (!text) return 'Blocco senza testo'
+  if (!text) return 'Empty block'
   return text.length > 40 ? `${text.slice(0, 40)}…` : text
 }

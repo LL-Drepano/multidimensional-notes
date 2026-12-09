@@ -51,12 +51,12 @@ export function BlockHandle({ editor }: { editor: Editor }) {
       }}
     >
       <div ref={box} className="drag-handle__box">
-        <button ref={grip} type="button" className="drag-handle__grip" title="Trascina per spostare; clic per trasformare" onClick={() => setOpen(!open)}>
+        <button ref={grip} type="button" className="drag-handle__grip" title="Drag to move; click to turn into another element" onClick={() => setOpen(!open)}>
           ⋮⋮
         </button>
         {open && (
           <div ref={menu} className="turn-into" role="menu">
-            <p className="slash-menu__label">Trasforma in</p>
+            <p className="slash-menu__label">Turn into</p>
             {BLOCK_TYPES.filter((t) => t.turnInto).map((t) => (
               <button
                 key={t.id}

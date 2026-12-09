@@ -14,7 +14,7 @@ export default function App() {
   if (!isTauri()) {
     return (
       <p className="loading">
-        Questa interfaccia funziona solo dentro l'app desktop. Per avviarla durante lo sviluppo: npm run desktop.
+        This interface only works inside the desktop app. To start it during development: npm run desktop.
       </p>
     )
   }
@@ -72,7 +72,7 @@ function NotesApp() {
     if (useStore.getState().view !== 'page') window.scrollTo(0, useStore.getState().restoreScroll ?? 0)
   }, [openCount])
 
-  if (!loaded) return <p className="loading">Caricamento…</p>
+  if (!loaded) return <p className="loading">Loading…</p>
 
   return (
     <div className="layout">
@@ -80,9 +80,9 @@ function NotesApp() {
       <div>
         {error && (
           <div className="error" role="alert">
-            <span>Errore: {error}</span>
+            <span>Error: {error}</span>
             <button type="button" onClick={() => useStore.getState().dismissError()}>
-              Chiudi
+              Close
             </button>
           </div>
         )}
@@ -90,7 +90,7 @@ function NotesApp() {
           <div className="notice" role="status">
             <span>{notice}</span>
             <button type="button" onClick={() => useStore.getState().dismissNotice()}>
-              Chiudi
+              Close
             </button>
           </div>
         )}
@@ -102,7 +102,7 @@ function NotesApp() {
           <PageView key={currentId} id={currentId} />
         ) : (
           <main className="page">
-            <p className="empty">Scegli una pagina nella barra laterale.</p>
+            <p className="empty">Choose a page in the sidebar.</p>
           </main>
         )}
       </div>

@@ -30,6 +30,33 @@ pub fn default_export_dir() -> Result<PathBuf> {
     Ok(dirs::document_dir().ok_or(Error::NoDataDir)?.join("Multidimensional Notes"))
 }
 
+/// Inizio provvisorio di un riferimento a un blocco nel Markdown di
+/// [`doc_to_markdown`]: `[[mdnotes-ref:<id>|testo]]`. `export` lo sostituisce
+/// con il nome del file della pagina (vedi [`resolve_references`]).
+const REF_PREFIX: &str = "mdnotes-ref:";
+
+/// Sostituisce i riferimenti provvisori `[[mdnotes-ref:<id>|testo]]` con
+/// `target(id, testo)`.
+fn resolve_references(md: &str, target: &dyn Fn(&str, &str) -> String) -> String {
+    let start = format!("[[{REF_PREFIX}");
+    let mut out = String::with_capacity(md.len());
+    let mut rest = md;
+    while let Some(i) = rest.find(&start) {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + start.len()..];
+        let parsed = after.find('|').and_then(|bar| after[bar..].find("]]").map(|end| (bar, bar + end)));
+        let Some((bar, end)) = parsed else {
+            out.push_str(&start);
+            rest = after;
+            continue;
+        };
+        out.push_str(&target(&after[..bar], &after[bar + 1..end]));
+        rest = &after[end + 2..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Testo Markdown di un documento Tiptap.
 pub fn doc_to_markdown(doc: &Value) -> String {
     let mut out = Vec::new();
@@ -95,6 +122,10 @@ fn inline_node(node: &Value) -> String {
             }
             if let Some(href) = attr("link", "href") {
                 text = format!("[{text}]({href})");
+            }
+            // Riferimento a un blocco: diventa «[[Pagina|testo]]» in `export`, che conosce i nomi dei file.
+            if let Some(id) = attr("reference", "id") {
+                text = format!("[[{REF_PREFIX}{id}|{text}]]");
             }
             text
         }
@@ -258,7 +289,7 @@ fn file_stem(title: &str) -> String {
         .collect();
     let cleaned = cleaned.trim_end_matches(['.', ' ']).to_string();
     if cleaned.is_empty() {
-        return "senza titolo".to_string();
+        return "untitled".to_string();
     }
     if RESERVED.contains(&cleaned.to_lowercase().as_str()) { format!("{cleaned}_") } else { cleaned }
 }
@@ -271,7 +302,7 @@ fn label(block: &Block) -> String {
     let text = doc_to_text(&block.content);
     let first = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
     if first.is_empty() {
-        return "Blocco senza testo".to_string();
+        return "Empty block".to_string();
     }
     let short: String = first.chars().take(60).collect();
     if short.len() < first.len() { format!("{short}…") } else { short }
@@ -342,7 +373,7 @@ pub fn export(data: &Data, dir: &Path, files_dir: Option<&Path>) -> Result<usize
         );
         let parents: Vec<String> = links_of_block(data, &page.id).map(|l| link_to(&l.topic_id)).collect();
         if !parents.is_empty() {
-            md += &format!("\nCollegata a: {}\n", parents.join(", "));
+            md += &format!("\nLinked to: {}\n", parents.join(", "));
         }
         let own = doc_to_markdown(&page.content);
         if !own.trim().is_empty() {
@@ -353,7 +384,7 @@ pub fn export(data: &Data, dir: &Path, files_dir: Option<&Path>) -> Result<usize
         // Una pagina dinamica mostra prima i blocchi trovati dalla condizione,
         // tranne quelli collegati a mano, che seguono come nelle altre pagine.
         if let Some(condition) = &page.condition {
-            md += &format!("\n*Pagina dinamica. Condizione: {}.*\n", condition.describe(|id| link_to(id)));
+            md += &format!("\n*Dynamic page. Condition: {}.*\n", condition.describe(|id| link_to(id)));
             let found = data.dynamic.get(&page.id).into_iter().flatten();
             for id in found.filter(|id| !contained.iter().any(|l| &l.block_id == *id)) {
                 if let Some(block) = data.blocks.get(id) {
@@ -365,6 +396,11 @@ pub fn export(data: &Data, dir: &Path, files_dir: Option<&Path>) -> Result<usize
             let Some(block) = data.blocks.get(&link.block_id) else { continue };
             md += &block_section(data, block, Some((link, page)), &link_to, 2, &[&page.id]);
         }
+        // Un riferimento a una pagina, o a un blocco con un titolo, rimanda al suo file; altrimenti resta testo.
+        let md = resolve_references(&md, &|id, text| match names.get(id) {
+            Some(name) => format!("[[{}|{text}]]", name.trim_end_matches(".md")),
+            None => text.to_string(),
+        });
         let name = &names[page.id.as_str()];
         write_if_changed(&dir.join(name), &md)?;
         written.insert(name.to_lowercase());
@@ -429,7 +465,7 @@ fn block_section(
     if let Some((link, _)) = link
         && !link.kind.is_empty()
     {
-        md += &format!("\n*Tipo: {}*\n", link.kind);
+        md += &format!("\n*Type: {}*\n", link.kind);
     }
     if !block.tags.is_empty() {
         let tags: Vec<String> = block.tags.iter().map(|t| format!("#{t}")).collect();
@@ -444,16 +480,16 @@ fn block_section(
     {
         let mut lines: Vec<String> = link.perspective.trim().lines().map(|l| format!("> {l}")).collect();
         if !link.highlight.is_empty() {
-            let review = if link.highlight_needs_review(block) { " (da rivedere: non è più nel testo)" } else { "" };
-            lines.push(format!("> *Passaggio evidenziato:* «{}»{review}", link.highlight.replace('\n', " ")));
+            let review = if link.highlight_needs_review(block) { " (to review: no longer in the text)" } else { "" };
+            lines.push(format!("> *Highlighted passage:* “{}”{review}", link.highlight.replace('\n', " ")));
         }
-        md += &format!("\n> **Prospettiva {}:**\n{}\n", page.title.trim(), lines.join("\n"));
+        md += &format!("\n> **{} perspective:**\n{}\n", page.title.trim(), lines.join("\n"));
     }
     let page_id = link.map(|(_, page)| page.id.as_str());
     let others: Vec<String> =
         links_of_block(data, &block.id).filter(|l| Some(l.topic_id.as_str()) != page_id).map(|l| link_to(&l.topic_id)).collect();
     if !others.is_empty() {
-        md += &format!("\n{}: {}\n", if page_id.is_some() { "Anche in" } else { "In" }, others.join(", "));
+        md += &format!("\n{}: {}\n", if page_id.is_some() { "Also in" } else { "In" }, others.join(", "));
     }
     if block.is_group && !outer.contains(&block.id.as_str()) {
         let mut inner: Vec<&crate::Link> = data.links.values().filter(|l| l.topic_id == block.id).collect();
@@ -502,14 +538,14 @@ mod tests {
         assert!(python.starts_with("---\nmdnotes-id: python\n"));
         assert!(python.contains("# Python"));
         assert!(python.contains("## Transformer"));
-        assert!(python.contains("*Tipo: implementazione*"));
-        assert!(python.contains("Un Transformer è un'architettura"));
+        assert!(python.contains("*Type: implementation*"));
+        assert!(python.contains("A Transformer is a deep learning architecture"));
         assert!(python.contains(
-            "> **Prospettiva Python:**\n> Implementazione tramite PyTorch e tensori.\n> *Passaggio evidenziato:* «implementabile in Python»\n"
+            "> **Python perspective:**\n> Implemented with PyTorch and tensors.\n> *Highlighted passage:* “implementable in Python”\n"
         ));
-        assert!(python.contains("Anche in: [[Machine Learning|Machine Learning]], [[Matematica|Matematica]]"));
+        assert!(python.contains("Also in: [[Machine Learning|Machine Learning]], [[Mathematics|Mathematics]]"));
         let transformer = std::fs::read_to_string(dir.path().join("Transformer.md")).unwrap();
-        assert!(transformer.contains("Collegata a: [[Machine Learning|Machine Learning]]"));
+        assert!(transformer.contains("Linked to: [[Machine Learning|Machine Learning]]"));
         let json: Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join(JSON_FILE)).unwrap()).unwrap();
         assert_eq!(json["blocks"].as_array().unwrap().len(), 5);
         assert_eq!(json["links"].as_array().unwrap().len(), 4);
@@ -535,10 +571,32 @@ mod tests {
         let group_at = python.find("## Argomenti prioritari").unwrap();
         let transformer_at = python.find("### Transformer").unwrap();
         assert!(group_at < transformer_at);
-        assert!(python.contains("> **Prospettiva Argomenti prioritari:**\n> Implementazione tramite PyTorch"));
+        assert!(python.contains("> **Argomenti prioritari perspective:**\n> Implemented with PyTorch"));
         assert!(python.contains("### Interno"));
         assert!(python.contains("#### Argomenti prioritari"));
         assert!(!python.contains("##### Transformer"));
+    }
+
+    #[test]
+    fn i_riferimenti_diventano_link_di_obsidian() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open_in_memory().unwrap();
+        let page = s.create_block("Formattazione", None, true).unwrap();
+        let untitled = s.create_block("", None, false).unwrap();
+        let mark = |id: &str| json!([{ "type": "reference", "attrs": { "id": id } }]);
+        let doc = json!({ "type": "doc", "content": [{ "type": "paragraph", "content": [
+            { "type": "text", "text": "formattato", "marks": mark(&page) },
+            { "type": "text", "text": " e " },
+            { "type": "text", "text": "senza titolo", "marks": mark(&untitled) },
+            { "type": "text", "text": " e " },
+            { "type": "text", "text": "eliminato", "marks": mark("nessuno") }
+        ] }] });
+        s.set_content("transformer", &doc).unwrap();
+        export(&s.load().unwrap(), dir.path(), None).unwrap();
+        let python = std::fs::read_to_string(dir.path().join("Python.md")).unwrap();
+        assert!(python.contains("[[Formattazione|formattato]] e senza titolo e eliminato"), "{python}");
+        assert!(!python.contains("mdnotes-ref"));
+        assert_eq!(resolve_references("a [[mdnotes-ref:x]] b", &|_, t| t.to_string()), "a [[mdnotes-ref:x]] b");
     }
 
     #[test]
@@ -567,12 +625,12 @@ mod tests {
         s.add_tag("python", "da-studiare").unwrap();
         export(&s.load().unwrap(), dir.path(), None).unwrap();
         let md = std::fs::read_to_string(dir.path().join("Da studiare.md")).unwrap();
-        assert!(md.contains("\n*Pagina dinamica. Condizione: ha il tag «da-studiare».*\n"), "{md}");
+        assert!(md.contains("\n*Dynamic page. Condition: has the tag “da-studiare”.*\n"), "{md}");
         assert!(md.contains("\n## Transformer\n"));
-        assert!(md.contains("Un Transformer è un'architettura"));
-        assert!(md.contains("In: [[Machine Learning|Machine Learning]], [[Matematica|Matematica]]"));
+        assert!(md.contains("A Transformer is a deep learning architecture"));
+        assert!(md.contains("In: [[Machine Learning|Machine Learning]], [[Mathematics|Mathematics]]"));
         assert_eq!(md.matches("\n## Python\n").count(), 1);
-        assert!(md.contains("> **Prospettiva Da studiare:**\n> Linguaggio da ripassare\n"));
+        assert!(md.contains("> **Da studiare perspective:**\n> Linguaggio da ripassare\n"));
         let json: Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join(JSON_FILE)).unwrap()).unwrap();
         let exported = json["blocks"].as_array().unwrap().iter().find(|b| b["id"] == page.as_str()).unwrap();
         assert_eq!(exported["condition"]["rules"][0]["tag"], "da-studiare");

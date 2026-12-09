@@ -44,13 +44,13 @@ export function DynamicResults({ page, condition, handLinked }: { page: Block; c
   return (
     <section className="page__blocks">
       <div className="page__blocks-head">
-        <h2>Blocchi trovati dalla condizione{found && complete ? ` (${shown.length})` : ''}</h2>
+        <h2>Blocks found by the condition{found && complete ? ` (${shown.length})` : ''}</h2>
         {complete && <CollapseAll cards={cards} />}
       </div>
       {!complete ? (
-        <p className="empty">Completa almeno una regola: finché le regole sono vuote, la pagina non mostra blocchi.</p>
+        <p className="empty">Complete at least one rule: while the rules are empty, the page shows no blocks.</p>
       ) : found && shown.length === 0 ? (
-        <p className="empty">Nessun blocco soddisfa la condizione.</p>
+        <p className="empty">No block matches the condition.</p>
       ) : (
         shown.map((id) => (
           <BlockCard key={id} blockId={id} pageId={page.id} preferredTopics={preferredTopics} outer={[page.id]} />

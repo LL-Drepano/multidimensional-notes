@@ -11,6 +11,8 @@ import { CodeBlock } from './editor/CodeBlock'
 import { EmojiSuggestion } from './editor/EmojiSuggestion'
 import { ImageFiles, NoteImage } from './editor/Image'
 import { MathEditing } from './editor/MathEditing'
+import { Reference } from './editor/Reference'
+import { ReferenceSuggestion } from './editor/ReferenceSuggestion'
 import { SlashCommand } from './editor/SlashCommand'
 import { PerspectiveHighlights } from './highlights'
 
@@ -56,8 +58,11 @@ export function editorExtensions(placeholder: string) {
     // Tabelle (passo 4.6): le colonne si allargano trascinando il bordo destro di una cella.
     TableKit.configure({ table: { resizable: true, cellMinWidth: 60 } }),
     SlashCommand,
+    // Riferimenti a pagine e blocchi dentro il testo: «↗ Page» nel menu sulla selezione o «[[».
+    Reference,
+    ReferenceSuggestion,
     Placeholder.configure({
-      placeholder: ({ node }) => (node.type.name === 'detailsSummary' ? 'Titolo del toggle' : placeholder),
+      placeholder: ({ node }) => (node.type.name === 'detailsSummary' ? 'Toggle title' : placeholder),
       includeChildren: true,
     }),
     PerspectiveHighlights,

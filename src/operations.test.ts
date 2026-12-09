@@ -10,8 +10,8 @@ describe('dati mostrati dall\'interfaccia', () => {
     expect(ops.linksOfBlock(data, 'transformer').map((l) => l.topicId)).toEqual([
       'machine-learning',
       'matematica',
-      'python',
       'reti-neurali',
+      'python',
     ])
   })
 
@@ -122,6 +122,22 @@ describe('dati mostrati dall\'interfaccia', () => {
     expect(order(data)).toEqual(['transformer', 'a', 'b'])
   })
 
+  it('i riferimenti nel testo si trovano e le pagine da citare si filtrano per titolo', () => {
+    const ref = (id: string) => ({ type: 'text', text: 'formattato', marks: [{ type: 'reference', attrs: { id } }] })
+    let data = withBlock(demoData(), { id: 'formattazione', title: 'Formattazione' })
+    data = withBlock(data, {
+      id: 'nota',
+      content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'X viene ' }, ref('formattazione')] }] },
+    })
+    expect([...ops.referencesIn(data.blocks.nota.content)]).toEqual(['formattazione'])
+    expect(ops.mentionsOf(data, 'formattazione').map((b) => b.id)).toEqual(['nota'])
+    expect(ops.mentionsOf(data, 'python')).toEqual([])
+    // Prima i titoli che cominciano con il testo, senza distinguere maiuscole e accenti.
+    expect(ops.referenceTargets(data, 'ma').map((b) => b.id)).toEqual(['machine-learning', 'matematica', 'formattazione'])
+    expect(ops.referenceTargets(data, 'FORMAT').map((b) => b.id)).toEqual(['formattazione'])
+    expect(ops.referenceTargets(data, '').length).toBe(6)
+  })
+
   it('i tag si contano', () => {
     let data = withBlock(demoData(), { id: 'transformer', title: 'Transformer', tags: ['da-studiare', 'esame'] })
     data = withBlock(data, { id: 'python', title: 'Python', tags: ['da-studiare'] })
@@ -154,7 +170,7 @@ describe('modifiche applicate subito mentre si scrive', () => {
   it('ogni argomento ha il suo testo aggiuntivo', () => {
     const data = ops.setPerspective(demoData(), 'transformer-python', 'Usa torch.nn.MultiheadAttention.')
     expect(data.links['transformer-python'].perspective).toBe('Usa torch.nn.MultiheadAttention.')
-    expect(data.links['transformer-matematica'].perspective).toBe('Prodotti scalari, algebra lineare, softmax.')
+    expect(data.links['transformer-matematica'].perspective).toBe('Dot products, linear algebra, softmax.')
   })
 
   it('una modifica dentro un passaggio evidenziato lo rende «da rivedere»', () => {

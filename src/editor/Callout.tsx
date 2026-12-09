@@ -18,9 +18,9 @@ function CalloutView({ node, updateAttributes }: NodeViewProps) {
         type="button"
         contentEditable={false}
         className="callout__icon"
-        title="Cambia l'icona"
+        title="Change the icon"
         onClick={() => {
-          const icon = prompt("Emoji dell'icona (per esempio 💡, ⚠️, 📌):", node.attrs.icon as string)
+          const icon = prompt("Icon emoji (for example 💡, ⚠️, 📌):", node.attrs.icon as string)
           if (icon?.trim()) updateAttributes({ icon: icon.trim() })
         }}
       >

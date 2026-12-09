@@ -40,12 +40,12 @@ export function withLink(data: Data, blockId: Id, topicId: Id, kind = ''): Data 
 
 /** L'esempio del Transformer della pagina Notion del progetto. */
 export function demoData(): Data {
-  let data: Data = { blocks: {}, links: {}, kinds: ['implementazione', 'fondamento matematico', 'esempio', 'parte di'] }
+  let data: Data = { blocks: {}, links: {}, kinds: ['implementation', 'mathematical foundation', 'example', 'part of'] }
   for (const [id, title] of [
     ['python', 'Python'],
-    ['matematica', 'Matematica'],
+    ['matematica', 'Mathematics'],
     ['machine-learning', 'Machine Learning'],
-    ['reti-neurali', 'Reti neurali'],
+    ['reti-neurali', 'Neural networks'],
   ]) {
     data = withBlock(data, { id, title, pinned: true })
   }
@@ -53,14 +53,14 @@ export function demoData(): Data {
     id: 'transformer',
     title: 'Transformer',
     content: textToDoc(
-      "Un Transformer è un'architettura di deep learning basata sull'attenzione, formalizzata tramite operazioni matematiche e implementabile in Python.",
+      'A Transformer is a deep learning architecture based on attention, formalized through mathematical operations and implementable in Python.',
     ),
   })
   const perspectives: [Id, string, string, string][] = [
-    ['machine-learning', 'Apprendimento di rappresentazioni dai dati.', 'esempio', 'architettura di deep learning'],
-    ['python', 'Implementazione tramite PyTorch e tensori.', 'implementazione', 'implementabile in Python'],
-    ['reti-neurali', 'Attenzione, strati feed-forward, connessioni residuali.', 'esempio', "basata sull'attenzione"],
-    ['matematica', 'Prodotti scalari, algebra lineare, softmax.', 'fondamento matematico', 'formalizzata tramite operazioni matematiche'],
+    ['machine-learning', 'Learning representations from data.', 'example', 'deep learning architecture'],
+    ['python', 'Implemented with PyTorch and tensors.', 'implementation', 'implementable in Python'],
+    ['reti-neurali', 'Attention, feed-forward layers, residual connections.', 'example', 'based on attention'],
+    ['matematica', 'Dot products, linear algebra, softmax.', 'mathematical foundation', 'formalized through mathematical operations'],
   ]
   for (const [topicId, perspective, kind, highlight] of perspectives) {
     data = withLink(data, 'transformer', topicId, kind)

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useState } from 'react'
 import { blockLabel, type Id } from '../model'
-import { cardsOf, linksOfBlock, linksOfTopic } from '../operations'
+import { cardsOf, linksOfBlock, linksOfTopic, mentionsOf } from '../operations'
 import { useStore } from '../store'
 import { localGraph } from '../graph'
 import { BlockList } from './BlockCard'
@@ -74,6 +74,7 @@ export function PageView({ id }: { id: Id }) {
   const cards = useMemo(() => cardsOf({ blocks, links, kinds }, id, childIds, [id]), [blocks, links, kinds, id, childIds])
   const parents = useMemo(() => linksOfBlock({ blocks, links, kinds }, id), [blocks, links, kinds, id])
   const graph = useMemo(() => localGraph({ blocks, links, kinds }, id), [blocks, links, kinds, id])
+  const mentions = useMemo(() => mentionsOf({ blocks, links, kinds }, id), [blocks, links, kinds, id])
   const addable = useMemo(
     () =>
       Object.values(blocks)
@@ -82,7 +83,7 @@ export function PageView({ id }: { id: Id }) {
     [blocks, children, id],
   )
 
-  if (!page) return <p className="empty">Questa pagina non esiste più.</p>
+  if (!page) return <p className="empty">This page no longer exists.</p>
   const condition = page.condition
 
   const handLinkedCards = <BlockList topicId={id} outer={[id]} />
@@ -92,7 +93,7 @@ export function PageView({ id }: { id: Id }) {
       {page.cover && <PageCover page={page} />}
       <header className={page.cover ? 'page__header page__header--cover reveal' : 'page__header reveal'}>
         {page.icon && (
-          <button type="button" className="page__icon" title="Cambia icona" onClick={() => setPickerFor(id)}>
+          <button type="button" className="page__icon" title="Change icon" onClick={() => setPickerFor(id)}>
             {page.icon}
           </button>
         )}
@@ -100,12 +101,12 @@ export function PageView({ id }: { id: Id }) {
           <div className="page__decor">
             {!page.icon && (
               <button type="button" className="page__add-button" onClick={() => setPickerFor(id)}>
-                ☺ Aggiungi icona
+                ☺ Add icon
               </button>
             )}
             {!page.cover && (
               <button type="button" className="page__add-button" onClick={() => store.setCover(id, randomGradient())}>
-                ▭ Aggiungi copertina
+                ▭ Add cover
               </button>
             )}
           </div>
@@ -128,13 +129,13 @@ export function PageView({ id }: { id: Id }) {
           />
         )}
         <div className="page__title-row">
-          <TitleEditor block={page} className="page__title" placeholder="Senza titolo" levels={false} />
+          <TitleEditor block={page} className="page__title" placeholder="Untitled" levels={false} />
           <PageMenu page={page} />
         </div>
         <TagEditor block={page} />
         {parents.length > 0 && (
           <p className="page__parents">
-            Collegata a{' '}
+            Linked to{' '}
             {parents.map((l) => (
               <button key={l.id} type="button" className="link-chip" onClick={() => store.reveal(id, l.topicId)}>
                 {blockLabel(blocks[l.topicId])}
@@ -148,14 +149,14 @@ export function PageView({ id }: { id: Id }) {
         key={id}
         content={page.content}
         onChange={(c) => store.setContent(id, c)}
-        placeholder="Testo della pagina (facoltativo); premi «/» per inserire un elemento"
+        placeholder="Page text (optional); press “/” to insert an element"
       />
 
       {condition && <ConditionEditor page={page} condition={condition} />}
 
       {graph.edges.length > 0 && (
         <details className="page__graph">
-          <summary>Grafo della pagina</summary>
+          <summary>Page graph</summary>
           <GraphCanvas graph={graph} focusId={id} onOpen={(target) => store.show(target)} />
         </details>
       )}
@@ -166,11 +167,11 @@ export function PageView({ id }: { id: Id }) {
           {children.length > 0 && (
             <section className="page__blocks">
               <div className="page__blocks-head">
-                <h2>Blocchi collegati a mano</h2>
+                <h2>Blocks linked by hand</h2>
                 <CollapseAll cards={cards} />
               </div>
               <p className="graph-view__help">
-                Questi blocchi sono collegati alla pagina a mano: compaiono qui anche se non soddisfano la condizione.
+                These blocks are linked to the page by hand: they appear here even if they do not match the condition.
               </p>
               {handLinkedCards}
             </section>
@@ -179,33 +180,33 @@ export function PageView({ id }: { id: Id }) {
       ) : (
         <section className="page__blocks">
           <div className="page__blocks-head">
-            <h2>Blocchi in questa pagina</h2>
+            <h2>Blocks on this page</h2>
             <CollapseAll cards={cards} />
           </div>
           {children.length === 0 && (
-            <p className="empty">Nessun blocco in questa pagina: aggiungine uno con «+ Nuovo blocco».</p>
+            <p className="empty">No blocks on this page: add one with “+ New block”.</p>
           )}
           {handLinkedCards}
           <div className="page__new">
             <button type="button" className="page__new-block" onClick={() => store.createBlockIn(id)}>
-              + Nuovo blocco
+              + New block
             </button>
             <button
               type="button"
               className="page__new-block"
-              title="Un gruppo raccoglie dei blocchi sotto un nome e si comprime al solo nome"
+              title="A group gathers blocks under a title and collapses to its title"
               onClick={() => store.createBlockIn(id, undefined, true)}
             >
-              + Nuovo gruppo
+              + New group
             </button>
             {addable.length > 0 && (
               <select
                 className="page__existing"
                 value=""
-                aria-label="Aggiungi un blocco esistente"
+                aria-label="Add an existing block"
                 onChange={(e) => e.target.value && store.link(e.target.value, id)}
               >
-                <option value="">+ Aggiungi un blocco esistente…</option>
+                <option value="">+ Add an existing block…</option>
                 {addable.map((b) => (
                   <option key={b.id} value={b.id}>
                     {blockLabel(b)}
@@ -214,6 +215,22 @@ export function PageView({ id }: { id: Id }) {
               </select>
             )}
           </div>
+        </section>
+      )}
+
+      {mentions.length > 0 && (
+        <section className="page__mentions">
+          <h2>Mentioned in</h2>
+          <p className="graph-view__help">Blocks whose text refers to this page. They are not part of the page.</p>
+          <ul className="page__mentions-list">
+            {mentions.map((b) => (
+              <li key={b.id}>
+                <button type="button" className="link-chip" onClick={() => store.show(b.id)}>
+                  {blockLabel(b)}
+                </button>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
     </main>

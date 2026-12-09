@@ -38,7 +38,7 @@ export async function insertImages(editor: Editor, files: File[], pos?: number) 
       if (pos === undefined) editor.chain().focus().insertContent(image).run()
       else editor.chain().insertContentAt(pos, image).run()
     } catch (e) {
-      useStore.setState({ error: `immagine non salvata: ${String(e)}` })
+      useStore.setState({ error: `image not saved: ${String(e)}` })
     }
   }
 }
@@ -49,7 +49,7 @@ export async function insertImageFromDisk(editor: Editor) {
     const src = await backend.pickImage()
     if (src) editor.chain().focus().insertContent({ type: 'image', attrs: { src } }).run()
   } catch (e) {
-    useStore.setState({ error: `immagine non salvata: ${String(e)}` })
+    useStore.setState({ error: `image not saved: ${String(e)}` })
   }
 }
 

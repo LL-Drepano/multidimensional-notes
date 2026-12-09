@@ -1063,6 +1063,89 @@ body.dragging-block * {
   background: var(--accent-soft);
 }
 
+/* Riferimento a una pagina o a un blocco dentro il testo (vedi editor/Reference.ts). */
+.rich-editor .tiptap a.ref {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 3px;
+  cursor: text;
+}
+
+/* Riferimento a un blocco eliminato: la decorazione è uno «span» dentro il link, o il link stesso. */
+.rich-editor .tiptap a.ref.ref--broken,
+.rich-editor .tiptap a.ref .ref--broken,
+.rich-editor .tiptap .ref--broken a.ref {
+  color: var(--faint);
+  text-decoration: line-through;
+}
+
+/* Riquadro sotto un riferimento o un link con il cursore dentro: «Open», «Edit», «Remove». */
+.link-popover {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  max-width: 28rem;
+  padding: 0.2rem 0.3rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+  font-family: var(--font-default);
+  font-size: 0.82rem;
+  z-index: 30;
+}
+
+.link-popover__target {
+  flex: 1;
+  min-width: 0;
+  padding: 0 0.3rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.link-popover__target--broken {
+  text-decoration: line-through;
+}
+
+.link-popover__button {
+  border: none;
+  padding: 0.15rem 0.45rem;
+  border-radius: 4px;
+}
+
+.format-menu__pages {
+  min-width: 16rem;
+}
+
+.format-menu__search {
+  width: 100%;
+  margin-bottom: 0.3rem;
+}
+
+/* «Mentioned in»: blocchi che rimandano alla pagina con un riferimento. */
+.page__mentions {
+  margin-top: 2.5rem;
+}
+
+.page__mentions h2 {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 0 0 0.3rem;
+}
+
+.page__mentions-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.3rem 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+}
+
 .format-menu__level {
   font-size: 0.8rem;
 }

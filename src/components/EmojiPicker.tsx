@@ -36,24 +36,24 @@ export function EmojiPicker({ onPick, onRemove, onClose }: Props) {
   }, [onClose])
 
   return (
-    <div ref={box} className="emoji-picker" role="dialog" aria-label="Scegli un'emoji">
+    <div ref={box} className="emoji-picker" role="dialog" aria-label="Choose an emoji">
       <div className="emoji-picker__bar">
         <input
           autoFocus
           className="emoji-picker__search"
           value={query}
-          placeholder="Cerca per nome in inglese, per esempio fire"
+          placeholder="Search by name, for example fire"
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && results[0]) onPick(results[0].emoji)
           }}
         />
         <button type="button" className="emoji-picker__action" onClick={() => onPick(randomEmoji())}>
-          Casuale
+          Random
         </button>
         {onRemove && (
           <button type="button" className="emoji-picker__action" onClick={onRemove}>
-            Rimuovi
+            Remove
           </button>
         )}
       </div>
@@ -63,7 +63,7 @@ export function EmojiPicker({ onPick, onRemove, onClose }: Props) {
             {e.emoji}
           </button>
         ))}
-        {!results.length && <p className="emoji-picker__empty">Nessuna emoji con questo nome.</p>}
+        {!results.length && <p className="emoji-picker__empty">No emoji with this name.</p>}
       </div>
     </div>
   )

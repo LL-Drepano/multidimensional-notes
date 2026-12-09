@@ -238,7 +238,7 @@ export const useStore = create<State>()((set, get) => {
         const currentId = saved && d.blocks[saved] ? saved : (Object.values(d.blocks).find((b) => b.pinned)?.id ?? null)
         set({ blocks: d.blocks, links: d.links, kinds: d.kinds, location, exportLocation, currentId, loaded: true })
         backend.onExport((error) => {
-          if (error) set({ error: `esportazione non riuscita: ${error}` })
+          if (error) set({ error: `export failed: ${error}` })
         })
         // Modifiche fatte da altri programmi, per esempio dallo strumento mdnotes.
         backend.onExternalChange(() => {
@@ -314,7 +314,7 @@ export const useStore = create<State>()((set, get) => {
         .then((d) => {
           set({ blocks: d.blocks, links: d.links, kinds: d.kinds })
           if (last.reopen) get().open(last.reopen)
-          showToast(`Annullato: ${last.label.charAt(0).toLowerCase()}${last.label.slice(1)}`, false)
+          showToast(`Undone: ${last.label.charAt(0).toLowerCase()}${last.label.slice(1)}`, false)
         })
         .catch(fail)
     },
@@ -337,7 +337,7 @@ export const useStore = create<State>()((set, get) => {
     },
     addTag: (blockId, tag) => structural(backend.addTag(blockId, tag)),
     removeTag: (blockId, tag) => {
-      const label = `Tolto il tag #${tag} da «${named(blockId)}»`
+      const label = `Removed the tag #${tag} from “${named(blockId)}”`
       backend
         .removeTag(blockId, tag)
         .then((d) => {
@@ -371,13 +371,13 @@ export const useStore = create<State>()((set, get) => {
       const old = get().blocks[id]?.icon ?? ''
       structural(backend.setIcon(id, icon))
       if (old && !icon.trim())
-        remember({ label: `Tolta l'icona di «${named(id)}»`, restore: () => backend.setIcon(id, old) })
+        remember({ label: `Removed the icon of “${named(id)}”`, restore: () => backend.setIcon(id, old) })
     },
     setCover: (id, cover) => {
       const old = get().blocks[id]?.cover ?? ''
       structural(backend.setCover(id, cover))
       if (old && !cover.trim())
-        remember({ label: `Tolta la copertina di «${named(id)}»`, restore: () => backend.setCover(id, old) })
+        remember({ label: `Removed the cover of “${named(id)}”`, restore: () => backend.setCover(id, old) })
     },
     theme: savedTheme(),
     setTheme: (theme) => {
@@ -390,14 +390,14 @@ export const useStore = create<State>()((set, get) => {
       textEdit((d) => ops.setCondition(d, id, condition), backend.setCondition(id, condition))
       if (old && !condition)
         remember({
-          label: `Tolta la condizione di «${named(id)}»`,
+          label: `Removed the condition of “${named(id)}”`,
           restore: () => backend.setCondition(id, old).then(() => backend.load()),
         })
     },
     link: (blockId, topicId) => structural(backend.link(blockId, topicId)),
     unlink: (linkId) => {
       const link = get().links[linkId]
-      const label = link ? `Tolto «${named(link.blockId)}» dalla pagina «${named(link.topicId)}»` : ''
+      const label = link ? `Removed “${named(link.blockId)}” from the page “${named(link.topicId)}”` : ''
       backend
         .unlink(linkId)
         .then((d) => {
@@ -414,7 +414,7 @@ export const useStore = create<State>()((set, get) => {
       structural(backend.setHighlight(linkId, highlight))
       if (link?.highlight && !highlight)
         remember({
-          label: `Tolta l'evidenziazione di «${named(link.blockId)}» per «${named(link.topicId)}»`,
+          label: `Removed the highlight of “${named(link.blockId)}” for “${named(link.topicId)}”`,
           restore: () => backend.setHighlight(linkId, link.highlight),
         })
     },
@@ -429,7 +429,7 @@ export const useStore = create<State>()((set, get) => {
       structural(backend.moveInto(linkId, topicId, position))
     },
     deleteBlock: (id) => {
-      const label = `Eliminato il blocco «${named(id)}»`
+      const label = `Deleted the block “${named(id)}”`
       const wasOpen = get().currentId === id
       if (wasOpen) get().open(Object.values(get().blocks).find((b) => b.pinned && b.id !== id)?.id ?? '')
       backend

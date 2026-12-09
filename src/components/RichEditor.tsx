@@ -2,6 +2,9 @@ import { EditorContent, useEditor, type Editor, type JSONContent } from '@tiptap
 import { useEffect, useRef } from 'react'
 import { editorExtensions } from '../editorExtensions'
 import { highlightsAtCursor, highlightsKey, type HighlightSpec } from '../highlights'
+import { LinkPopover } from '../editor/LinkPopover'
+import { referencesKey } from '../editor/Reference'
+import { useStore } from '../store'
 import { BlockHandle } from '../editor/BlockHandle'
 import { MathPopover } from '../editor/MathPopover'
 import { TableMenu } from '../editor/TableMenu'
@@ -40,7 +43,7 @@ function selectionInfo(editor: Editor): SelectionInfo {
 export function RichEditor({
   content,
   onChange,
-  placeholder = 'Scrivi, o premi «/» per inserire un elemento',
+  placeholder = 'Write, or press “/” to insert an element',
   highlights = NO_HIGHLIGHTS,
   onSelection,
 }: Props) {
@@ -75,9 +78,17 @@ export function RichEditor({
     editor.view.dispatch(tr)
   }, [editor, highlightsKeyString])
 
+  // Un riferimento a un blocco eliminato (o ripristinato) cambia aspetto: quando cambia il numero dei blocchi si ricontrolla.
+  const blockCount = useStore((s) => Object.keys(s.blocks).length)
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return
+    editor.view.dispatch(editor.state.tr.setMeta(referencesKey, true).setMeta('addToHistory', false))
+  }, [editor, blockCount])
+
   return (
     <>
-      {editor && <FormatMenu editor={editor} />}
+      {editor && <FormatMenu editor={editor} references />}
+      {editor && <LinkPopover editor={editor} />}
       {editor && <BlockHandle editor={editor} />}
       {editor && <MathPopover editor={editor} />}
       {editor && <TableMenu editor={editor} />}

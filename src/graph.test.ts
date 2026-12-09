@@ -8,12 +8,12 @@ describe('grafo', () => {
     expect(g.nodes).toHaveLength(5)
     expect(g.nodes.find((n) => n.id === 'python')?.isPage).toBe(true)
     expect(g.edges).toHaveLength(4)
-    expect(g.edges.find((e) => e.target === 'python')?.kind).toBe('implementazione')
+    expect(g.edges.find((e) => e.target === 'python')?.kind).toBe('implementation')
   })
 
   it('nasconde i collegamenti dei tipi scelti, compresi quelli senza tipo', () => {
     const data = withLink(withBlock(demoData(), { id: 'nuovo' }), 'nuovo', 'python')
-    expect(fullGraph(data, new Set(['esempio'])).edges).toHaveLength(3)
+    expect(fullGraph(data, new Set(['example'])).edges).toHaveLength(3)
     expect(fullGraph(data, new Set([NO_KIND])).edges).toHaveLength(4)
   })
 

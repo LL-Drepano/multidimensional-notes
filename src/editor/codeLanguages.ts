@@ -5,7 +5,7 @@
  * nell'esportazione dopo «```», dove lo riconoscono anche Obsidian e GitHub.
  */
 export const CODE_LANGUAGES: [id: string, label: string][] = [
-  ['plaintext', 'Testo semplice'],
+  ['plaintext', 'Plain text'],
   ['bash', 'Bash'],
   ['c', 'C'],
   ['cpp', 'C++'],

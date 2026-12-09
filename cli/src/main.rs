@@ -16,18 +16,18 @@ use mdnotes_core::{
 };
 use serde_json::{Value, json};
 
-/// Legge e modifica le note di Multidimensional Notes.
+/// Reads and changes the notes of Multidimensional Notes.
 ///
-/// BLOCCO e ARGOMENTO sono l'identificativo di un blocco oppure il suo titolo
-/// (maiuscole e minuscole sono indifferenti). Dove è richiesto un TESTO, «-»
-/// lo legge dallo standard input; ogni riga diventa un paragrafo.
+/// BLOCK and TOPIC are the id of a block or its title (case does not
+/// matter). Where a TEXT is required, "-" reads it from standard input; each
+/// line becomes a paragraph.
 #[derive(Parser)]
 #[command(name = "mdnotes", version)]
 struct Cli {
-    /// File del database (predefinito: quello dell'app desktop, o MDNOTES_DB).
+    /// Database file (default: the one of the desktop app, or MDNOTES_DB).
     #[arg(long, global = true)]
     db: Option<PathBuf>,
-    /// Stampa il risultato in JSON.
+    /// Prints the result as JSON.
     #[arg(long, global = true)]
     json: bool,
     #[command(subcommand)]
@@ -36,164 +36,163 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Mostra il percorso del database.
+    /// Shows the path of the database.
     Path,
-    /// Elenca le pagine (blocchi con un titolo); * indica i blocchi fissati.
+    /// Lists the pages (blocks with a title); * marks pinned blocks.
     Pages,
-    /// Elenca tutti i blocchi.
+    /// Lists all blocks.
     List,
-    /// Mostra un blocco: testo, prospettive e blocchi che contiene.
+    /// Shows a block: text, perspectives, the blocks it contains and the blocks
+    /// whose text refers to it.
     Show { block: String },
-    /// Cerca parole nei titoli, nei testi principali e nelle prospettive.
-    /// Ogni parola può essere l'inizio di una parola; maiuscole e accenti
-    /// sono indifferenti; i risultati più pertinenti vengono prima.
+    /// Searches words in titles, main texts and perspectives. Each word can be
+    /// the start of a word; case and accents do not matter; the most relevant
+    /// results come first.
     Search { text: String },
-    /// Elenca i tipi di collegamento disponibili.
+    /// Lists the available link types.
     Kinds,
-    /// Aggiunge uno o più tag a un blocco («#Da Studiare» diventa «da-studiare»).
+    /// Adds one or more tags to a block ("#To Study" becomes "to-study").
     Tag {
         block: String,
         #[arg(required = true)]
         tags: Vec<String>,
     },
-    /// Toglie uno o più tag da un blocco.
+    /// Removes one or more tags from a block.
     Untag {
         block: String,
         #[arg(required = true)]
         tags: Vec<String>,
     },
-    /// Elenca i tag usati, con il numero di blocchi che li hanno.
+    /// Lists the tags in use, with the number of blocks that have them.
     Tags,
-    /// Elenca i blocchi che hanno un tag.
+    /// Lists the blocks that have a tag.
     Tagged { tag: String },
-    /// Evidenzia, nella prospettiva di un argomento, un passaggio del testo
-    /// principale del blocco: TEXT deve comparire nel testo ("" toglie
-    /// l'evidenziazione).
+    /// Highlights, in the perspective of a topic, a passage of the main text of
+    /// the block: TEXT must appear in the text ("" removes the highlight).
     Highlight { block: String, topic: String, text: String },
-    /// Assegna un tipo al collegamento tra un blocco e un argomento ("" lo
-    /// toglie). Un tipo nuovo viene aggiunto all'elenco.
+    /// Sets the type of the link between a block and a topic ("" removes it).
+    /// A new type is added to the list.
     SetKind { block: String, topic: String, kind: String },
-    /// Rende PAGE una pagina dinamica, che mostra i blocchi che soddisfano
-    /// tutte le regole indicate (con --any, almeno una). Sostituisce la
-    /// condizione precedente. Ogni opzione si può ripetere.
+    /// Makes PAGE a dynamic page, which shows the blocks that match all the
+    /// given rules (with --any, at least one). Replaces the previous
+    /// condition. Each option can be repeated.
     Condition {
         page: String,
-        /// Basta che il blocco soddisfi almeno una regola.
+        /// The block only needs to match one rule.
         #[arg(long)]
         any: bool,
-        /// Il blocco è collegato a TOPIC; con TOPIC=KIND, anche con il tipo KIND.
+        /// The block is linked to TOPIC; with TOPIC=KIND, also with the type KIND.
         #[arg(long, value_name = "TOPIC[=KIND]")]
         linked: Vec<String>,
-        /// Il blocco è collegato a una pagina qualunque con il tipo KIND.
+        /// The block is linked to any page with the type KIND.
         #[arg(long)]
         kind: Vec<String>,
-        /// Il blocco ha il tag TAG.
+        /// The block has the tag TAG.
         #[arg(long)]
         tag: Vec<String>,
-        /// Titolo, testo principale o prospettive del blocco contengono tutte
-        /// le parole di TEXT (come nel comando search).
+        /// Title, main text or perspectives of the block contain all the words
+        /// of TEXT (as in the search command).
         #[arg(long)]
         text: Vec<String>,
-        /// Come --linked, ma il blocco NON deve soddisfare la regola.
+        /// Like --linked, but the block must NOT match the rule.
         #[arg(long, value_name = "TOPIC[=KIND]")]
         not_linked: Vec<String>,
-        /// Come --kind, ma il blocco NON deve soddisfare la regola.
+        /// Like --kind, but the block must NOT match the rule.
         #[arg(long)]
         not_kind: Vec<String>,
-        /// Come --tag, ma il blocco NON deve soddisfare la regola.
+        /// Like --tag, but the block must NOT match the rule.
         #[arg(long)]
         not_tag: Vec<String>,
-        /// Come --text, ma il blocco NON deve soddisfare la regola.
+        /// Like --text, but the block must NOT match the rule.
         #[arg(long)]
         not_text: Vec<String>,
-        /// Toglie la condizione: PAGE torna una pagina normale.
+        /// Removes the condition: PAGE becomes a normal page again.
         #[arg(long, conflicts_with_all = ["any", "linked", "kind", "tag", "text", "not_linked", "not_kind", "not_tag", "not_text"])]
         clear: bool,
     },
-    /// Crea una pagina fissata nella barra laterale.
+    /// Creates a page pinned in the sidebar.
     NewPage {
         title: String,
-        /// Non fissare la pagina nella barra laterale.
+        /// Do not pin the page in the sidebar.
         #[arg(long)]
         unpinned: bool,
     },
-    /// Crea un blocco in fondo alla pagina di un argomento.
+    /// Creates a block at the end of the page of a topic.
     NewBlock {
-        /// Argomento in cui creare il blocco.
+        /// Topic in which to create the block.
         #[arg(long = "in")]
         topic: String,
         #[arg(long)]
         title: Option<String>,
-        /// Testo principale.
+        /// Main text.
         #[arg(long)]
         text: Option<String>,
-        /// Testo aggiuntivo per la prospettiva dell'argomento.
+        /// Additional text for the perspective of the topic.
         #[arg(long)]
         perspective: Option<String>,
-        /// Tipo del collegamento con l'argomento.
+        /// Type of the link to the topic.
         #[arg(long)]
         kind: Option<String>,
     },
-    /// Sostituisce il testo principale di un blocco.
+    /// Replaces the main text of a block.
     SetText { block: String, text: String },
-    /// Cambia il titolo di un blocco.
+    /// Changes the title of a block (its heading level stays, bold and colors are removed).
     SetTitle { block: String, title: String },
-    /// Collega un blocco a un argomento (in fondo alla sua pagina).
+    /// Links a block to a topic (at the end of its page).
     Link {
         block: String,
         topic: String,
         #[arg(long)]
         perspective: Option<String>,
-        /// Tipo del collegamento.
+        /// Link type.
         #[arg(long)]
         kind: Option<String>,
     },
-    /// Toglie un blocco dalla pagina di un argomento.
+    /// Removes a block from the page of a topic.
     Unlink { block: String, topic: String },
-    /// Sostituisce il testo aggiuntivo della prospettiva di un argomento.
+    /// Replaces the additional text of the perspective of a topic.
     Perspective { block: String, topic: String, text: String },
-    /// Fissa un blocco nella barra laterale.
+    /// Pins a block in the sidebar.
     Pin { block: String },
-    /// Toglie un blocco dalla barra laterale.
+    /// Unpins a block from the sidebar.
     Unpin { block: String },
-    /// Sposta un blocco di una posizione nella pagina di un argomento.
+    /// Moves a block by one place in the page of a topic.
     Move { block: String, topic: String, direction: Direction },
-    /// Rende un blocco un gruppo: nelle pagine mostra dentro di sé i blocchi
-    /// collegati a lui e, compresso, mostra solo il suo titolo.
+    /// Turns a block into a group: in pages it shows inside itself the blocks
+    /// linked to it and, when collapsed, only its title.
     Group { block: String },
-    /// Fa tornare un gruppo un blocco normale; i suoi blocchi restano
-    /// collegati a lui.
+    /// Turns a group back into a normal block; its blocks stay linked to it.
     Ungroup { block: String },
-    /// Sposta un blocco dalla pagina di FROM a quella di TO (per esempio da
-    /// una pagina a un suo gruppo), con la stessa prospettiva, lo stesso tipo
-    /// e lo stesso passaggio evidenziato.
+    /// Moves a block from the page of FROM to the page of TO (for example from
+    /// a page into one of its groups), keeping its perspective, link type and
+    /// highlighted passage.
     MoveInto {
         block: String,
         from: String,
         to: String,
-        /// Posizione nella pagina di TO, contando da 1 (predefinita: in fondo).
+        /// Position in the page of TO, counting from 1 (default: at the end).
         #[arg(long)]
         position: Option<usize>,
     },
-    /// Aggiorna la cartella di esportazione: un file Markdown per pagina e
-    /// notes.json con tutti i dati. I comandi che modificano le note la
-    /// aggiornano già da soli.
+    /// Updates the export folder: one Markdown file per page and notes.json
+    /// with all the data. The commands that change the notes already update
+    /// it.
     Export {
-        /// Cartella in cui esportare (predefinita: quella dell'app).
+        /// Folder to export to (default: the one of the app).
         #[arg(long)]
         dir: Option<PathBuf>,
     },
-    /// Importa i file Markdown di una cartella e delle sue sottocartelle (per
-    /// esempio esportati da Notion o presi da Obsidian). Ogni file diventa
-    /// una pagina e ogni sezione un blocco della pagina; i riferimenti
-    /// [[Pagina]] e i link ad altri file .md diventano collegamenti. Una
-    /// pagina con lo stesso titolo di un file riceve i blocchi nuovi;
-    /// importare di nuovo la stessa cartella non crea doppioni.
+    /// Imports the Markdown files of a folder and its subfolders (for example
+    /// exported from Notion or taken from Obsidian). Each file becomes a page
+    /// and each section a block of the page; [[Page]] references and links to
+    /// other .md files become links. A page with the same title as a file
+    /// receives the new blocks; importing the same folder again creates no
+    /// duplicates.
     Import { dir: PathBuf },
-    /// Elimina un blocco da tutte le pagine.
+    /// Deletes a block from every page.
     Delete {
         block: String,
-        /// Conferma l'eliminazione.
+        /// Confirms the deletion.
         #[arg(long)]
         yes: bool,
     },
@@ -210,7 +209,7 @@ fn main() -> ExitCode {
     match run(cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("errore: {e}");
+            eprintln!("error: {e}");
             ExitCode::FAILURE
         }
     }
@@ -235,7 +234,7 @@ fn label(block: &Block) -> String {
     let text = doc_to_text(&block.content);
     let text = text.trim();
     if text.is_empty() {
-        return "(blocco senza testo)".to_string();
+        return "(empty block)".to_string();
     }
     let short: String = text.chars().take(50).collect();
     if short.len() < text.len() { format!("{short}…") } else { short }
@@ -245,7 +244,7 @@ fn label(block: &Block) -> String {
 fn linked(store: &Store, block: &Block, topic: &Block) -> AnyResult<mdnotes_core::Link> {
     store
         .link_between(&block.id, &topic.id)
-        .map_err(|_| format!("«{}» non è collegato a «{}»", label(block), label(topic)).into())
+        .map_err(|_| format!("“{}” is not linked to “{}”", label(block), label(topic)).into())
 }
 
 fn summary(block: &Block) -> Value {
@@ -272,8 +271,8 @@ fn linked_rule(store: &Store, spec: &str, not: bool) -> AnyResult<Rule> {
 /// Descrizione della condizione con i titoli delle pagine.
 fn describe(store: &Store, condition: &Condition) -> String {
     condition.describe(|id| match store.block(id) {
-        Ok(b) => format!("«{}»", label(&b)),
-        Err(_) => format!("una pagina eliminata [{id}]"),
+        Ok(b) => format!("“{}”", label(&b)),
+        Err(_) => format!("a deleted page [{id}]"),
     })
 }
 
@@ -313,7 +312,7 @@ fn run(cli: Cli) -> AnyResult<()> {
     if let Command::Path = cli.command {
         out.print(
             json!({ "path": path.display().to_string(), "export": export_dir.display().to_string() }),
-            || format!("{}\nesportazione: {}", path.display(), export_dir.display()),
+            || format!("{}\nexport: {}", path.display(), export_dir.display()),
         );
         return Ok(());
     }
@@ -345,7 +344,7 @@ fn run(cli: Cli) -> AnyResult<()> {
                 blocks
                     .iter()
                     .map(|b| {
-                        let dynamic = if b.condition.is_some() { "  (pagina dinamica)" } else { "" };
+                        let dynamic = if b.condition.is_some() { "  (dynamic page)" } else { "" };
                         format!("{} {}  [{}]{dynamic}", if b.pinned { "*" } else { " " }, label(b), b.id)
                     })
                     .collect::<Vec<_>>()
@@ -378,33 +377,38 @@ fn run(cli: Cli) -> AnyResult<()> {
                 .iter()
                 .map(|id| json!({ "blockId": id, "block": title_of(id) }))
                 .collect();
+            let mentions: Vec<Value> = store
+                .mentions_of(&b.id)?
+                .iter()
+                .map(|m| json!({ "blockId": m.id, "block": label(m) }))
+                .collect();
             let condition_text = b.condition.as_ref().map(|c| describe(&store, c));
             let value = json!({
                 "id": b.id, "title": b.title, "pinned": b.pinned, "group": b.is_group, "tags": b.tags, "text": text,
                 "perspectives": perspectives, "blocks": children,
-                "condition": b.condition, "conditionText": condition_text, "found": found,
+                "condition": b.condition, "conditionText": condition_text, "found": found, "mentionedIn": mentions,
             });
             out.print(value, || {
                 let mut s = format!(
                     "{}  [{}]{}{}\n",
                     label(&b),
                     b.id,
-                    if b.pinned { "  (fissato)" } else { "" },
-                    if b.is_group { "  (gruppo)" } else { "" }
+                    if b.pinned { "  (pinned)" } else { "" },
+                    if b.is_group { "  (group)" } else { "" }
                 );
                 if !b.tags.is_empty() {
                     s += &format!("Tag: {}\n", b.tags.iter().map(|t| format!("#{t}")).collect::<Vec<_>>().join(" "));
                 }
                 if let Some(condition) = &condition_text {
-                    s += &format!("Pagina dinamica. Condizione: {condition}.\n");
+                    s += &format!("Dynamic page. Condition: {condition}.\n");
                 }
-                s += "\nTesto principale:\n";
+                s += "\nMain text:\n";
                 for line in text.lines() {
                     s += &format!("  {line}\n");
                 }
-                s += "\nProspettive (argomenti a cui è collegato):\n";
+                s += "\nPerspectives (topics it is linked to):\n";
                 if perspectives.is_empty() {
-                    s += "  nessuna\n";
+                    s += "  none\n";
                 }
                 for p in &perspectives {
                     let kind = p["kind"].as_str().unwrap_or("");
@@ -418,28 +422,34 @@ fn run(cli: Cli) -> AnyResult<()> {
                     let highlight = p["highlight"].as_str().unwrap_or("");
                     if !highlight.is_empty() {
                         let review = if p["highlightNeedsReview"].as_bool() == Some(true) {
-                            " (da rivedere: non è più nel testo principale)"
+                            " (to review: no longer in the main text)"
                         } else {
                             ""
                         };
-                        s += &format!("      evidenziato: «{highlight}»{review}\n");
+                        s += &format!("      highlighted: “{highlight}”{review}\n");
                     }
                 }
                 if b.condition.is_some() {
-                    s += "\nBlocchi trovati dalla condizione:\n";
+                    s += "\nBlocks found by the condition:\n";
                     if found.is_empty() {
-                        s += "  nessuno\n";
+                        s += "  none\n";
                     }
                     for (i, f) in found.iter().enumerate() {
                         s += &format!("  {}. {} [{}]\n", i + 1, f["block"].as_str().unwrap_or(""), f["blockId"].as_str().unwrap_or(""));
                     }
                 }
-                s += if b.condition.is_some() { "\nBlocchi collegati a mano:\n" } else { "\nBlocchi in questa pagina:\n" };
+                s += if b.condition.is_some() { "\nBlocks linked by hand:\n" } else { "\nBlocks on this page:\n" };
                 if children.is_empty() {
-                    s += "  nessuno\n";
+                    s += "  none\n";
                 }
                 for (i, c) in children.iter().enumerate() {
                     s += &format!("  {}. {} [{}]\n", i + 1, c["block"].as_str().unwrap_or(""), c["blockId"].as_str().unwrap_or(""));
+                }
+                if !mentions.is_empty() {
+                    s += "\nMentioned in (blocks whose text refers to this one):\n";
+                    for m in &mentions {
+                        s += &format!("  - {} [{}]\n", m["block"].as_str().unwrap_or(""), m["blockId"].as_str().unwrap_or(""));
+                    }
                 }
                 s.trim_end().to_string()
             });
@@ -457,7 +467,7 @@ fn run(cli: Cli) -> AnyResult<()> {
                 .collect();
             out.print(Value::Array(value), || {
                 if hits.is_empty() {
-                    return format!("Nessun blocco contiene «{text}».");
+                    return format!("No block contains “{text}”.");
                 }
                 hits.iter()
                     .map(|h| format!("{}  [{}]\n    {}", label(&h.block), h.block.id, plain(&h.snippet).replace('\n', " ")))
@@ -472,9 +482,9 @@ fn run(cli: Cli) -> AnyResult<()> {
             let text = read_text(&text)?;
             store.set_highlight(&link.id, &text)?;
             let message = if text.is_empty() {
-                format!("Tolta l'evidenziazione della prospettiva «{}» di «{}».", label(&t), label(&b))
+                format!("Removed the highlight of the “{}” perspective of “{}”.", label(&t), label(&b))
             } else {
-                format!("Nella prospettiva «{}» di «{}» è evidenziato «{text}».", label(&t), label(&b))
+                format!("In the “{}” perspective of “{}”, “{text}” is highlighted.", label(&t), label(&b))
             };
             out.done(&message, Value::Null);
         }
@@ -482,20 +492,20 @@ fn run(cli: Cli) -> AnyResult<()> {
             let b = store.resolve(&block)?;
             let saved = tags.iter().map(|t| store.add_tag(&b.id, t)).collect::<Result<Vec<_>, _>>()?;
             let shown: Vec<String> = saved.iter().map(|t| format!("#{t}")).collect();
-            out.done(&format!("Tag di «{}»: aggiunti {}.", label(&b), shown.join(" ")), json!({ "tags": saved }));
+            out.done(&format!("Tags of “{}”: added {}.", label(&b), shown.join(" ")), json!({ "tags": saved }));
         }
         Command::Untag { block, tags } => {
             let b = store.resolve(&block)?;
             for t in &tags {
                 store.remove_tag(&b.id, t)?;
             }
-            out.done(&format!("Tag di «{}»: tolti {}.", label(&b), tags.join(" ")), Value::Null);
+            out.done(&format!("Tags of “{}”: removed {}.", label(&b), tags.join(" ")), Value::Null);
         }
         Command::Tags => {
             let tags = store.tags()?;
             out.print(json!(tags.iter().map(|(t, n)| json!({ "tag": t, "blocks": n })).collect::<Vec<_>>()), || {
                 if tags.is_empty() {
-                    return "Nessun tag.".to_string();
+                    return "No tags.".to_string();
                 }
                 tags.iter().map(|(t, n)| format!("#{t}  ({n})")).collect::<Vec<_>>().join("\n")
             });
@@ -504,7 +514,7 @@ fn run(cli: Cli) -> AnyResult<()> {
             let blocks = store.blocks_with_tag(&tag)?;
             out.print(Value::Array(blocks.iter().map(summary).collect()), || {
                 if blocks.is_empty() {
-                    return format!("Nessun blocco ha il tag «{tag}».");
+                    return format!("No block has the tag “{tag}”.");
                 }
                 blocks.iter().map(|b| format!("{}  [{}]", label(b), b.id)).collect::<Vec<_>>().join("\n")
             });
@@ -519,9 +529,9 @@ fn run(cli: Cli) -> AnyResult<()> {
             let link = linked(&store, &b, &t)?;
             store.set_link_kind(&link.id, &kind)?;
             let message = if kind.trim().is_empty() {
-                format!("Tolto il tipo del collegamento tra «{}» e «{}».", label(&b), label(&t))
+                format!("Removed the type of the link between “{}” and “{}”.", label(&b), label(&t))
             } else {
-                format!("Il collegamento tra «{}» e «{}» è di tipo «{}».", label(&b), label(&t), kind.trim())
+                format!("The link between “{}” and “{}” has the type “{}”.", label(&b), label(&t), kind.trim())
             };
             out.done(&message, Value::Null);
         }
@@ -529,7 +539,7 @@ fn run(cli: Cli) -> AnyResult<()> {
             let p = store.resolve(&page)?;
             if clear {
                 store.set_condition(&p.id, None)?;
-                out.done(&format!("«{}» è tornata una pagina normale.", label(&p)), Value::Null);
+                out.done(&format!("“{}” is a normal page again.", label(&p)), Value::Null);
             } else {
                 let mut rules = Vec::new();
                 for (specs, not) in [(&linked, false), (&not_linked, true)] {
@@ -548,20 +558,20 @@ fn run(cli: Cli) -> AnyResult<()> {
                     for v in values {
                         let test = make(v.trim().to_string());
                         if !test.is_complete() {
-                            return Err(format!("la regola «{v}» è vuota").into());
+                            return Err(format!("the rule “{v}” is empty").into());
                         }
                         rules.push(Rule { not, test });
                     }
                 }
                 if rules.is_empty() {
-                    return Err("indica almeno una regola (--linked, --kind, --tag, --text o le forme --not-…) oppure --clear".into());
+                    return Err("give at least one rule (--linked, --kind, --tag, --text or the --not-… forms) or --clear".into());
                 }
                 let condition = Condition { mode: if any { Mode::Any } else { Mode::All }, rules };
                 store.set_condition(&p.id, Some(&condition))?;
                 let found = store.dynamic_blocks(&p.id)?;
                 out.done(
                     &format!(
-                        "«{}» è una pagina dinamica. Condizione: {}. Blocchi trovati: {}.",
+                        "“{}” is a dynamic page. Condition: {}. Blocks found: {}.",
                         label(&p),
                         describe(&store, &condition),
                         found.len()
@@ -572,7 +582,7 @@ fn run(cli: Cli) -> AnyResult<()> {
         }
         Command::NewPage { title, unpinned } => {
             let id = store.create_block(&title, None, !unpinned)?;
-            out.done(&format!("Pagina «{title}» creata [{id}]."), json!({ "id": id }));
+            out.done(&format!("Page “{title}” created [{id}]."), json!({ "id": id }));
         }
         Command::NewBlock { topic, title, text, perspective, kind } => {
             let topic = store.resolve(&topic)?;
@@ -584,17 +594,17 @@ fn run(cli: Cli) -> AnyResult<()> {
             {
                 store.set_link_kind(&link_id, kind)?;
             }
-            out.done(&format!("Blocco creato [{id}] nella pagina «{}».", label(&topic)), json!({ "id": id }));
+            out.done(&format!("Block created [{id}] in the page “{}”.", label(&topic)), json!({ "id": id }));
         }
         Command::SetText { block, text } => {
             let b = store.resolve(&block)?;
             store.set_content(&b.id, &text_to_doc(&read_text(&text)?))?;
-            out.done(&format!("Testo di «{}» aggiornato.", label(&b)), json!({ "id": b.id }));
+            out.done(&format!("Text of “{}” updated.", label(&b)), json!({ "id": b.id }));
         }
         Command::SetTitle { block, title } => {
             let b = store.resolve(&block)?;
             store.set_title(&b.id, &title)?;
-            out.done(&format!("Titolo aggiornato: «{title}»."), json!({ "id": b.id }));
+            out.done(&format!("Title updated: “{title}”."), json!({ "id": b.id }));
         }
         Command::Link { block, topic, perspective, kind } => {
             let b = store.resolve(&block)?;
@@ -605,9 +615,9 @@ fn run(cli: Cli) -> AnyResult<()> {
                     if let Some(kind) = &kind {
                         store.set_link_kind(&id, kind)?;
                     }
-                    out.done(&format!("«{}» collegato a «{}».", label(&b), label(&t)), json!({ "linkId": id }))
+                    out.done(&format!("“{}” linked to “{}”.", label(&b), label(&t)), json!({ "linkId": id }))
                 }
-                None => out.done(&format!("«{}» era già collegato a «{}».", label(&b), label(&t)), Value::Null),
+                None => out.done(&format!("“{}” was already linked to “{}”.", label(&b), label(&t)), Value::Null),
             }
         }
         Command::Unlink { block, topic } => {
@@ -615,34 +625,34 @@ fn run(cli: Cli) -> AnyResult<()> {
             let t = store.resolve(&topic)?;
             let link = linked(&store, &b, &t)?;
             store.unlink(&link.id)?;
-            out.done(&format!("«{}» tolto dalla pagina «{}».", label(&b), label(&t)), Value::Null);
+            out.done(&format!("“{}” removed from the page “{}”.", label(&b), label(&t)), Value::Null);
         }
         Command::Perspective { block, topic, text } => {
             let b = store.resolve(&block)?;
             let t = store.resolve(&topic)?;
             let link = linked(&store, &b, &t)?;
             store.set_perspective(&link.id, &read_text(&text)?)?;
-            out.done(&format!("Prospettiva «{}» di «{}» aggiornata.", label(&t), label(&b)), Value::Null);
+            out.done(&format!("“{}” perspective of “{}” updated.", label(&t), label(&b)), Value::Null);
         }
         Command::Pin { block } => {
             let b = store.resolve(&block)?;
             store.set_pinned(&b.id, true)?;
-            out.done(&format!("«{}» fissato nella barra laterale.", label(&b)), Value::Null);
+            out.done(&format!("“{}” pinned in the sidebar.", label(&b)), Value::Null);
         }
         Command::Unpin { block } => {
             let b = store.resolve(&block)?;
             store.set_pinned(&b.id, false)?;
-            out.done(&format!("«{}» tolto dalla barra laterale.", label(&b)), Value::Null);
+            out.done(&format!("“{}” unpinned from the sidebar.", label(&b)), Value::Null);
         }
         Command::Group { block } => {
             let b = store.resolve(&block)?;
             store.set_group(&b.id, true)?;
-            out.done(&format!("«{}» ora è un gruppo.", label(&b)), Value::Null);
+            out.done(&format!("“{}” is now a group.", label(&b)), Value::Null);
         }
         Command::Ungroup { block } => {
             let b = store.resolve(&block)?;
             store.set_group(&b.id, false)?;
-            out.done(&format!("«{}» ora è un blocco normale.", label(&b)), Value::Null);
+            out.done(&format!("“{}” is now a normal block.", label(&b)), Value::Null);
         }
         Command::MoveInto { block, from, to, position } => {
             let b = store.resolve(&block)?;
@@ -650,22 +660,22 @@ fn run(cli: Cli) -> AnyResult<()> {
             let t = store.resolve(&to)?;
             let link = linked(&store, &b, &f)?;
             store.move_link_into(&link.id, &t.id, position.map_or(usize::MAX, |p| p.saturating_sub(1)))?;
-            out.done(&format!("«{}» spostato da «{}» a «{}».", label(&b), label(&f), label(&t)), Value::Null);
+            out.done(&format!("“{}” moved from “{}” to “{}”.", label(&b), label(&f), label(&t)), Value::Null);
         }
         Command::Move { block, topic, direction } => {
             let b = store.resolve(&block)?;
             let t = store.resolve(&topic)?;
             let link = linked(&store, &b, &t)?;
             store.move_link(&link.id, if matches!(direction, Direction::Up) { -1 } else { 1 })?;
-            out.done(&format!("«{}» spostato nella pagina «{}».", label(&b), label(&t)), Value::Null);
+            out.done(&format!("“{}” moved in the page “{}”.", label(&b), label(&t)), Value::Null);
         }
         Command::Delete { block, yes } => {
             let b = store.resolve(&block)?;
             if !yes {
-                return Err(format!("per eliminare «{}» da tutte le pagine aggiungi --yes", label(&b)).into());
+                return Err(format!("to delete “{}” from every page, add --yes", label(&b)).into());
             }
             store.delete_block(&b.id)?;
-            out.done(&format!("«{}» eliminato.", label(&b)), Value::Null);
+            out.done(&format!("“{}” deleted.", label(&b)), Value::Null);
         }
         Command::Import { dir } => {
             let report = store.import_markdown(&dir, Some(&files_dir))?;
@@ -675,14 +685,14 @@ fn run(cli: Cli) -> AnyResult<()> {
             let dir = dir.unwrap_or(export_dir.clone());
             let pages = export(&store.load()?, &dir, Some(&files_dir))?;
             out.done(
-                &format!("Esportate {pages} pagine in {}.", dir.display()),
+                &format!("Exported {pages} pages to {}.", dir.display()),
                 json!({ "dir": dir.display().to_string(), "pages": pages }),
             );
         }
     }
     // Dopo una modifica la cartella di esportazione resta aggiornata anche se l'app è chiusa.
     if modifies && let Err(e) = store.load().map_err(|e| e.to_string()).and_then(|d| export(&d, &export_dir, Some(&files_dir)).map_err(|e| e.to_string())) {
-        eprintln!("attenzione: esportazione in {} non riuscita: {e}", export_dir.display());
+        eprintln!("warning: export to {} failed: {e}", export_dir.display());
     }
     Ok(())
 }

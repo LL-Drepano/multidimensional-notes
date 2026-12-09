@@ -29,13 +29,13 @@ export function GraphView() {
   return (
     <main className="page page--wide">
       <header className="page__header">
-        <h1 className="graph-view__title">Grafo</h1>
+        <h1 className="graph-view__title">Graph</h1>
       </header>
       <p className="graph-view__help">
-        Le pagine sono i punti grandi. Un clic su un punto apre il blocco o la pagina; la rotella del mouse ingrandisce.
+        Pages are the large dots. Click a dot to open the block or the page; the mouse wheel zooms.
       </p>
       <fieldset className="graph-view__filter">
-        <legend>Collegamenti da mostrare</legend>
+        <legend>Links to show</legend>
         {filterKinds.map((k) => (
           <label key={k}>
             <input type="checkbox" checked={!hidden.has(k)} onChange={() => toggle(k)} /> {k}

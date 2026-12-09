@@ -20,7 +20,7 @@ export interface BlockType {
 
 const heading = (level: 1 | 2 | 3 | 4): BlockType => ({
   id: `h${level}`,
-  label: `Titolo ${level}`,
+  label: `Heading ${level}`,
   icon: `H${level}`,
   keywords: ['titolo', 'heading', `h${level}`],
   apply: (c) => c.clearNodes().setHeading({ level }).run(),
@@ -28,14 +28,14 @@ const heading = (level: 1 | 2 | 3 | 4): BlockType => ({
 })
 
 export const BLOCK_TYPES: BlockType[] = [
-  { id: 'text', label: 'Testo', icon: 'T', keywords: ['testo', 'paragrafo', 'text'], apply: (c) => c.clearNodes().run(), turnInto: true },
+  { id: 'text', label: 'Text', icon: 'T', keywords: ['text', 'paragraph', 'testo', 'paragrafo'], apply: (c) => c.clearNodes().run(), turnInto: true },
   heading(1),
   heading(2),
   heading(3),
   heading(4),
   {
     id: 'bullet',
-    label: 'Elenco puntato',
+    label: 'Bulleted list',
     icon: '•',
     keywords: ['elenco', 'puntato', 'bullet', 'list'],
     apply: (c) => c.clearNodes().toggleBulletList().run(),
@@ -43,7 +43,7 @@ export const BLOCK_TYPES: BlockType[] = [
   },
   {
     id: 'ordered',
-    label: 'Elenco numerato',
+    label: 'Numbered list',
     icon: '1.',
     keywords: ['elenco', 'numerato', 'numbered', 'list'],
     apply: (c) => c.clearNodes().toggleOrderedList().run(),
@@ -51,7 +51,7 @@ export const BLOCK_TYPES: BlockType[] = [
   },
   {
     id: 'task',
-    label: 'Cose da fare',
+    label: 'To-do list',
     icon: '☐',
     keywords: ['cose da fare', 'caselle', 'todo', 'to-do', 'task'],
     apply: (c) => c.clearNodes().toggleTaskList().run(),
@@ -59,7 +59,7 @@ export const BLOCK_TYPES: BlockType[] = [
   },
   {
     id: 'quote',
-    label: 'Citazione',
+    label: 'Quote',
     icon: '❝',
     keywords: ['citazione', 'quote'],
     apply: (c) => c.clearNodes().toggleBlockquote().run(),
@@ -84,7 +84,7 @@ export const BLOCK_TYPES: BlockType[] = [
   },
   {
     id: 'code',
-    label: 'Codice',
+    label: 'Code',
     icon: '</>',
     keywords: ['codice', 'code', 'programma', 'script'],
     apply: (c) => c.clearNodes().setCodeBlock().run(),
@@ -99,21 +99,21 @@ export const BLOCK_TYPES: BlockType[] = [
   },
   {
     id: 'inline-math',
-    label: 'Formula nella riga',
+    label: 'Inline formula',
     icon: '√x',
     keywords: ['formula', 'equazione', 'inline', 'math', 'latex', 'tex'],
     apply: (c) => c.insertContent({ type: 'inlineMath', attrs: { latex: '' } }).editMath().run(),
   },
   {
     id: 'table',
-    label: 'Tabella',
+    label: 'Table',
     icon: '▦',
     keywords: ['tabella', 'table', 'griglia'],
     apply: (c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
   },
   {
     id: 'image',
-    label: 'Immagine',
+    label: 'Image',
     icon: '🖼',
     keywords: ['immagine', 'image', 'foto', 'figura', 'picture'],
     apply: (c) =>
@@ -126,7 +126,7 @@ export const BLOCK_TYPES: BlockType[] = [
   },
   {
     id: 'divider',
-    label: 'Linea di separazione',
+    label: 'Divider',
     icon: '—',
     keywords: ['linea', 'separazione', 'divider', 'separatore'],
     apply: (c) => c.setHorizontalRule().run(),

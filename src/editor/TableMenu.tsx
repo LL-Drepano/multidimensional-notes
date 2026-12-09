@@ -102,25 +102,25 @@ export function TableMenu({ editor }: { editor: Editor }) {
 
   return (
     <>
-      <div ref={toolbar} className="table-menu" role="toolbar" aria-label="Tabella">
-        {button('+ Riga sopra', 'Aggiungi una riga sopra', () => chain().addRowBefore().run())}
-        {button('+ Riga sotto', 'Aggiungi una riga sotto', () => chain().addRowAfter().run())}
-        {button('− Riga', 'Togli la riga', () => chain().deleteRow().run())}
+      <div ref={toolbar} className="table-menu" role="toolbar" aria-label="Table">
+        {button('+ Row above', 'Add a row above', () => chain().addRowBefore().run())}
+        {button('+ Row below', 'Add a row below', () => chain().addRowAfter().run())}
+        {button('− Row', 'Delete the row', () => chain().deleteRow().run())}
         <span className="table-menu__separator" />
-        {button('+ Colonna a sinistra', 'Aggiungi una colonna a sinistra', () => chain().addColumnBefore().run())}
-        {button('+ Colonna a destra', 'Aggiungi una colonna a destra', () => chain().addColumnAfter().run())}
-        {button('− Colonna', 'Togli la colonna', () => chain().deleteColumn().run())}
+        {button('+ Column left', 'Add a column on the left', () => chain().addColumnBefore().run())}
+        {button('+ Column right', 'Add a column on the right', () => chain().addColumnAfter().run())}
+        {button('− Column', 'Delete the column', () => chain().deleteColumn().run())}
         <span className="table-menu__separator" />
-        {button('Intestazione', 'Prima riga come intestazione', () => chain().toggleHeaderRow().run(), { active: state.header })}
-        {state.canMerge && button('Unisci celle', 'Unisci le celle selezionate', () => chain().mergeCells().run())}
-        {state.canSplit && button('Dividi cella', 'Dividi la cella unita', () => chain().splitCell().run())}
-        {button('Elimina tabella', 'Elimina la tabella', () => chain().deleteTable().run(), { danger: true })}
+        {button('Header', 'First row as header', () => chain().toggleHeaderRow().run(), { active: state.header })}
+        {state.canMerge && button('Merge cells', 'Merge the selected cells', () => chain().mergeCells().run())}
+        {state.canSplit && button('Split cell', 'Split the merged cell', () => chain().splitCell().run())}
+        {button('Delete table', 'Delete the table', () => chain().deleteTable().run(), { danger: true })}
       </div>
       <button
         ref={below}
         type="button"
         className="table-add table-add--row"
-        title="Aggiungi una riga in fondo"
+        title="Add a row at the bottom"
         onMouseDown={(e) => e.preventDefault()}
         onClick={appendRow}
       >
@@ -130,7 +130,7 @@ export function TableMenu({ editor }: { editor: Editor }) {
         ref={right}
         type="button"
         className="table-add table-add--column"
-        title="Aggiungi una colonna a destra"
+        title="Add a column on the right"
         onMouseDown={(e) => e.preventDefault()}
         onClick={appendColumn}
       >

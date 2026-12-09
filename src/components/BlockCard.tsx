@@ -131,7 +131,7 @@ export function BlockCard({
   }
 
   const tabs = (
-    <div className="perspective__tabs" role="tablist" aria-label="Prospettive">
+    <div className="perspective__tabs" role="tablist" aria-label="Perspectives">
       {blockLinks.map((l) => {
         const current = l.topicId === selected?.topicId
         return (
@@ -141,13 +141,13 @@ export function BlockCard({
             role="tab"
             aria-selected={current}
             aria-expanded={current && expanded}
-            title={current && expanded ? 'Chiudi i dettagli della prospettiva' : 'Apri i dettagli della prospettiva'}
+            title={current && expanded ? 'Close the perspective details' : 'Open the perspective details'}
             className={current ? (expanded ? 'chip chip--active chip--open' : 'chip chip--active') : 'chip'}
             onClick={() => choose(l.topicId)}
           >
             {blocks[l.topicId]?.title || blockLabel(blocks[l.topicId])}
             {l.kind && <span className="chip__kind"> · {l.kind}</span>}
-            {highlightNeedsReview(l, block) && <span className="chip__review"> · da rivedere</span>}
+            {highlightNeedsReview(l, block) && <span className="chip__review"> · to review</span>}
           </button>
         )
       })}
@@ -155,7 +155,7 @@ export function BlockCard({
         <select
           className="chip chip--select"
           value=""
-          aria-label="Collega a un'altra pagina"
+          aria-label="Link to another page"
           onChange={(e) => {
             if (!e.target.value) return
             store.link(block.id, e.target.value)
@@ -163,7 +163,7 @@ export function BlockCard({
             setExpanded(true)
           }}
         >
-          <option value="">+ Collega a…</option>
+          <option value="">+ Link to…</option>
           {linkable.map((b) => (
             <option key={b.id} value={b.id}>
               {b.title}
@@ -177,7 +177,7 @@ export function BlockCard({
   const perspectives = (
     <section className="perspective">
       {tabs}
-      {!selected && <p className="empty">Questo blocco non è collegato a nessuna pagina, quindi non ha prospettive.</p>}
+      {!selected && <p className="empty">This block is not linked to any page, so it has no perspectives.</p>}
       {selected && !expanded && selected.perspective.trim() && (
         // Con i dettagli chiusi resta visibile il testo aggiuntivo della prospettiva scelta.
         <p className="perspective__preview" onClick={() => setExpanded(true)}>
@@ -198,8 +198,8 @@ export function BlockCard({
       />
       {selection.insideHighlights.length > 0 && (
         <p className="highlight-warning" role="status">
-          Questo passaggio è evidenziato nelle prospettive {selection.insideHighlights.join(', ')}: se lo modifichi,
-          quelle evidenziazioni andranno riviste.
+          This passage is highlighted in the perspectives {selection.insideHighlights.join(', ')}: if you change it, those
+          highlights will need a review.
         </p>
       )}
     </>
@@ -218,7 +218,7 @@ export function BlockCard({
               <button
                 type="button"
                 className="block__add"
-                title="Aggiungi un blocco qui sotto"
+                title="Add a block below"
                 onClick={() => store.createBlockIn(pageLink.topicId, index + 1)}
               >
                 +
@@ -226,8 +226,8 @@ export function BlockCard({
               <button
                 type="button"
                 className="block__drag"
-                title="Trascina per spostare il blocco, anche dentro o fuori da un gruppo"
-                aria-label="Sposta il blocco"
+                title="Drag to move the block, also into or out of a group"
+                aria-label="Move the block"
                 onPointerDown={(e) => {
                   if (e.button !== 0) return
                   e.preventDefault()
@@ -249,11 +249,11 @@ export function BlockCard({
             title={
               group
                 ? collapsed
-                  ? 'Mostra i blocchi del gruppo'
-                  : 'Mostra solo il nome del gruppo'
+                  ? 'Show the blocks of the group'
+                  : 'Show only the title of the group'
                 : collapsed
-                  ? 'Mostra il blocco intero'
-                  : 'Mostra solo il titolo'
+                  ? 'Show the whole block'
+                  : 'Show only the title'
             }
             onClick={toggle}
           >
@@ -269,7 +269,7 @@ export function BlockCard({
           <TitleEditor
             block={block}
             className="block__title"
-            placeholder={group ? 'Nome del gruppo' : 'Titolo del blocco'}
+            placeholder={group ? 'Group title' : 'Block title'}
             levels
             focusNow={fresh}
             onFocused={focused}
@@ -279,45 +279,45 @@ export function BlockCard({
         <div className="block__actions">
           {pageLink && (
             <>
-              <button type="button" title="Sposta su" disabled={isFirst} onClick={() => store.move(pageLink.id, -1)}>
+              <button type="button" title="Move up" disabled={isFirst} onClick={() => store.move(pageLink.id, -1)}>
                 ↑
               </button>
-              <button type="button" title="Sposta giù" disabled={isLast} onClick={() => store.move(pageLink.id, 1)}>
+              <button type="button" title="Move down" disabled={isLast} onClick={() => store.move(pageLink.id, 1)}>
                 ↓
               </button>
             </>
           )}
-          <button type="button" title="Apri il blocco come pagina" onClick={() => store.open(block.id)}>
-            Apri
+          <button type="button" title="Open the block as a page" onClick={() => store.open(block.id)}>
+            Open
           </button>
           <button
             type="button"
             title={
               group
-                ? 'I blocchi del gruppo restano collegati a lui, ma qui non si vedono più: si vedono aprendolo come pagina'
-                : 'Il blocco diventa un gruppo: mostra qui dentro i blocchi che contiene e si comprime al solo nome'
+                ? 'The blocks of the group stay linked to it, but are no longer shown here: open it as a page to see them'
+                : 'The block becomes a group: it shows its blocks inside it and collapses to its title'
             }
             onClick={() => store.setGroup(block.id, !group)}
           >
-            {group ? 'Trasforma in blocco normale' : 'Trasforma in gruppo'}
+            {group ? 'Turn into normal block' : 'Turn into group'}
           </button>
           {pageLink && (
-            <button type="button" title="Togli il blocco da questa pagina" onClick={() => store.unlink(pageLink.id)}>
-              Togli
+            <button type="button" title="Remove the block from this page" onClick={() => store.unlink(pageLink.id)}>
+              Remove
             </button>
           )}
           <button
             type="button"
             className="danger"
-            title="Elimina il blocco da tutte le pagine"
+            title="Delete the block from every page"
             onClick={async () => {
-              const inside = group ? ' I blocchi del gruppo non vengono eliminati.' : ''
-              const message = `Eliminare «${blockLabel(block)}» da tutte le pagine?${inside} Potrai annullare l'eliminazione con Ctrl+Z.`
-              if (await askConfirmation(group ? 'Eliminare il gruppo?' : 'Eliminare il blocco?', message, 'Elimina'))
+              const inside = group ? ' The blocks of the group are not deleted.' : ''
+              const message = `Delete “${blockLabel(block)}” from every page?${inside} You can undo with Ctrl+Z.`
+              if (await askConfirmation(group ? 'Delete the group?' : 'Delete the block?', message, 'Delete'))
                 store.deleteBlock(block.id)
             }}
           >
-            Elimina
+            Delete
           </button>
         </div>
       </header>
@@ -333,9 +333,9 @@ export function BlockCard({
                   outer={[...outer, block.id]}
                   empty={
                     <p className="block-list__empty">
-                      Gruppo vuoto: trascina qui un blocco con «⠿», oppure{' '}
+                      Empty group: drag a block here with “⠿”, or{' '}
                       <button type="button" className="block-list__new" onClick={() => store.createBlockIn(block.id)}>
-                        + crea un blocco nel gruppo
+                        + create a block in the group
                       </button>
                     </p>
                   }
@@ -400,40 +400,40 @@ function PerspectiveDetails({
   return (
     <>
       <label className="perspective__kind">
-        Tipo del collegamento con {blocks[selected.topicId]?.title ?? ''}:{' '}
+        Link type for {blocks[selected.topicId]?.title ?? ''}:{' '}
         <select
           value={selected.kind}
           onChange={(e) => {
             let kind = e.target.value
             if (kind === NEW_KIND) {
-              kind = prompt('Nome del nuovo tipo di collegamento:')?.trim() ?? ''
+              kind = prompt('Name of the new link type:')?.trim() ?? ''
               if (!kind) return
             }
             store.setLinkKind(selected.id, kind)
           }}
         >
-          <option value="">nessun tipo</option>
+          <option value="">no type</option>
           {kinds.map((k) => (
             <option key={k} value={k}>
               {k}
             </option>
           ))}
           {selected.kind && !kinds.includes(selected.kind) && <option value={selected.kind}>{selected.kind}</option>}
-          <option value={NEW_KIND}>+ Nuovo tipo…</option>
+          <option value={NEW_KIND}>+ New type…</option>
         </select>
       </label>
       <div className={needsReview ? 'perspective__highlight perspective__highlight--review' : 'perspective__highlight'}>
         {needsReview ? (
           <span>
-            Da rivedere: il passaggio evidenziato «{selected.highlight}» non è più nel testo principale. Seleziona il
-            passaggio giusto e premi «Evidenzia la selezione», oppure togli l'evidenziazione.
+            To review: the highlighted passage “{selected.highlight}” is no longer in the main text. Select the right
+            passage and press “Highlight selection”, or remove the highlight.
           </span>
         ) : selected.highlight ? (
           <span>
-            Passaggio evidenziato per {topicTitle(selected.topicId)}: «{selected.highlight}»
+            Passage highlighted for {topicTitle(selected.topicId)}: “{selected.highlight}”
           </span>
         ) : (
-          <span>Nessun passaggio evidenziato per {topicTitle(selected.topicId)}.</span>
+          <span>No passage highlighted for {topicTitle(selected.topicId)}.</span>
         )}
         <span className="perspective__highlight-actions">
           <button
@@ -441,18 +441,18 @@ function PerspectiveDetails({
             disabled={!selectionText || selectionText.includes('\n')}
             title={
               selectionText.includes('\n')
-                ? 'Seleziona un passaggio dentro un solo paragrafo'
-                : 'Seleziona un passaggio nel testo principale, poi premi qui'
+                ? 'Select a passage within a single paragraph'
+                : 'Select a passage in the main text, then press here'
             }
             // Il clic non deve togliere la selezione dall'editor.
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => store.setHighlight(selected.id, selectionText)}
           >
-            Evidenzia la selezione
+            Highlight selection
           </button>
           {selected.highlight && (
             <button type="button" onClick={() => store.setHighlight(selected.id, '')}>
-              Togli l'evidenziazione
+              Remove highlight
             </button>
           )}
         </span>
@@ -461,7 +461,7 @@ function PerspectiveDetails({
         className="perspective__text"
         rows={2}
         value={selected.perspective}
-        placeholder={`Testo aggiuntivo per la prospettiva ${blocks[selected.topicId]?.title ?? ''}`}
+        placeholder={`Additional text for the ${blocks[selected.topicId]?.title ?? ''} perspective`}
         onChange={(e) => store.setPerspective(selected.id, e.target.value)}
       />
     </>

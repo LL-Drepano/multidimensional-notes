@@ -5,12 +5,12 @@ import { useStore } from '../store'
 
 /** Voci del primo menu di una regola: tipo di regola e negazione insieme. */
 const RULE_TYPES: { value: string; label: string; type: Rule['type']; not: boolean }[] = [
-  { value: 'linked', label: 'è collegato a', type: 'linked', not: false },
-  { value: '!linked', label: 'non è collegato a', type: 'linked', not: true },
-  { value: 'tag', label: 'ha il tag', type: 'tag', not: false },
-  { value: '!tag', label: 'non ha il tag', type: 'tag', not: true },
-  { value: 'text', label: 'contiene le parole', type: 'text', not: false },
-  { value: '!text', label: 'non contiene le parole', type: 'text', not: true },
+  { value: 'linked', label: 'is linked to', type: 'linked', not: false },
+  { value: '!linked', label: 'is not linked to', type: 'linked', not: true },
+  { value: 'tag', label: 'has the tag', type: 'tag', not: false },
+  { value: '!tag', label: 'does not have the tag', type: 'tag', not: true },
+  { value: 'text', label: 'contains the words', type: 'text', not: false },
+  { value: '!text', label: 'does not contain the words', type: 'text', not: true },
 ]
 
 function emptyRule(type: Rule['type'], not: boolean): Rule {
@@ -39,16 +39,16 @@ export function ConditionEditor({ page, condition }: { page: Block; condition: C
   const tagListId = `condition-tags-${page.id}`
 
   return (
-    <section className="condition" aria-label="Condizione della pagina dinamica">
+    <section className="condition" aria-label="Condition of the dynamic page">
       <p className="condition__intro">
-        Pagina dinamica: mostra i blocchi che soddisfano{' '}
+        Dynamic page: shows the blocks that match{' '}
         <select
           value={condition.mode}
-          aria-label="Come combinare le regole"
+          aria-label="How to combine the rules"
           onChange={(e) => save({ mode: e.target.value as Condition['mode'] })}
         >
-          <option value="all">tutte le regole</option>
-          <option value="any">almeno una regola</option>
+          <option value="all">all the rules</option>
+          <option value="any">at least one rule</option>
         </select>
       </p>
       <ul className="condition__rules">
@@ -56,7 +56,7 @@ export function ConditionEditor({ page, condition }: { page: Block; condition: C
           <li key={i} className="condition__rule">
             <select
               value={(rule.not ? '!' : '') + rule.type}
-              aria-label="Tipo di regola"
+              aria-label="Rule type"
               onChange={(e) => {
                 const choice = RULE_TYPES.find((t) => t.value === e.target.value)
                 if (!choice) return
@@ -74,29 +74,29 @@ export function ConditionEditor({ page, condition }: { page: Block; condition: C
               <>
                 <select
                   value={rule.topic}
-                  aria-label="Pagina"
+                  aria-label="Page"
                   onChange={(e) => setRule(i, { ...rule, topic: e.target.value })}
                 >
-                  <option value="">una pagina qualunque</option>
+                  <option value="">any page</option>
                   {topics.map((b) => (
                     <option key={b.id} value={b.id}>
                       {b.title}
                     </option>
                   ))}
-                  {rule.topic && !blocks[rule.topic] && <option value={rule.topic}>una pagina eliminata</option>}
+                  {rule.topic && !blocks[rule.topic] && <option value={rule.topic}>a deleted page</option>}
                 </select>
                 <select
                   value={rule.kind}
-                  aria-label="Tipo del collegamento"
+                  aria-label="Link type"
                   onChange={(e) => setRule(i, { ...rule, kind: e.target.value })}
                 >
-                  <option value="">con o senza tipo</option>
+                  <option value="">with or without a type</option>
                   {kinds.map((k) => (
                     <option key={k} value={k}>
-                      con tipo «{k}»
+                      with type “{k}”
                     </option>
                   ))}
-                  {rule.kind && !kinds.includes(rule.kind) && <option value={rule.kind}>con tipo «{rule.kind}»</option>}
+                  {rule.kind && !kinds.includes(rule.kind) && <option value={rule.kind}>with type “{rule.kind}”</option>}
                 </select>
               </>
             )}
@@ -112,17 +112,17 @@ export function ConditionEditor({ page, condition }: { page: Block; condition: C
             {rule.type === 'text' && (
               <input
                 value={rule.words}
-                placeholder="parole da cercare"
-                aria-label="Parole"
+                placeholder="words to search"
+                aria-label="Words"
                 onChange={(e) => setRule(i, { ...rule, words: e.target.value })}
               />
             )}
-            {!ruleIsComplete(rule) && <span className="condition__incomplete">regola da completare</span>}
+            {!ruleIsComplete(rule) && <span className="condition__incomplete">incomplete rule</span>}
             <button
               type="button"
               className="condition__remove"
-              title="Togli questa regola"
-              aria-label="Togli questa regola"
+              title="Remove this rule"
+              aria-label="Remove this rule"
               onClick={() => save({ rules: condition.rules.filter((_, j) => j !== i) })}
             >
               ×
@@ -136,7 +136,7 @@ export function ConditionEditor({ page, condition }: { page: Block; condition: C
         ))}
       </datalist>
       <button type="button" onClick={() => save({ rules: [...condition.rules, EMPTY_RULE] })}>
-        + Aggiungi una regola
+        + Add a rule
       </button>
     </section>
   )

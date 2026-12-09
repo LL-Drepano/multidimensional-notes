@@ -101,8 +101,8 @@ export const backend: Backend = {
   },
   pickImage: async () => {
     const path = await open({
-      title: 'Immagine',
-      filters: [{ name: 'Immagini', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif'] }],
+      title: 'Image',
+      filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif'] }],
     })
     if (typeof path !== 'string') return null
     return `files/${await invoke<string>('copy_file', { path })}`
@@ -118,7 +118,7 @@ export const backend: Backend = {
   setCondition: (id, condition) => invoke('set_condition', { id, condition }),
   dynamicBlocks: (pageId) => invoke('dynamic_blocks', { pageId }),
   importMarkdown: async () => {
-    const dir = await open({ directory: true, title: 'Cartella di file Markdown da importare' })
+    const dir = await open({ directory: true, title: 'Folder of Markdown files to import' })
     if (typeof dir !== 'string') return null
     return invoke('import_markdown', { dir })
   },
@@ -139,5 +139,5 @@ export const backend: Backend = {
  * promessa (sempre «vera» in un `if`) invece della risposta.
  */
 export function askConfirmation(title: string, message: string, okLabel: string): Promise<boolean> {
-  return ask(message, { title, kind: 'warning', okLabel, cancelLabel: 'Annulla' })
+  return ask(message, { title, kind: 'warning', okLabel, cancelLabel: 'Cancel' })
 }

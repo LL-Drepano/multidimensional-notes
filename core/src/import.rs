@@ -59,40 +59,40 @@ impl ImportReport {
     /// Riassunto in italiano, da mostrare all'utente.
     pub fn summary(&self) -> String {
         let mut s = format!(
-            "Importazione completata: {} letti, {}, {} e {}.",
-            count(self.files, "file", "file"),
-            count(self.pages_created, "pagina nuova", "pagine nuove"),
-            count(self.blocks_created, "blocco nuovo", "blocchi nuovi"),
-            count(self.links_created, "collegamento nuovo", "collegamenti nuovi"),
+            "Import completed: {} read, {}, {} and {}.",
+            count(self.files, "file", "files"),
+            count(self.pages_created, "new page", "new pages"),
+            count(self.blocks_created, "new block", "new blocks"),
+            count(self.links_created, "new link", "new links"),
         );
         if self.images_copied > 0 {
-            s += &format!(" {} nella cartella dei file.", count(self.images_copied, "immagine copiata", "immagini copiate"));
+            s += &format!(" {} into the files folder.", count(self.images_copied, "image copied", "images copied"));
         }
         if self.images_missing > 0 {
-            s += &format!(" {} non trovate, rimaste come testo.", count(self.images_missing, "immagine", "immagini"));
+            s += &format!(" {} not found, left as text.", count(self.images_missing, "image", "images"));
         }
         if self.pages_existing > 0 {
             s += &format!(
-                " {} già con lo stesso titolo di un file: l'importazione {} invece di crearne {}.",
-                count(self.pages_existing, "pagina esisteva", "pagine esistevano"),
-                if self.pages_existing == 1 { "l'ha usata" } else { "le ha usate" },
-                if self.pages_existing == 1 { "una nuova" } else { "di nuove" },
+                " {} with the title of a file already existed: the import used {} instead of creating {}.",
+                count(self.pages_existing, "page", "pages"),
+                if self.pages_existing == 1 { "it" } else { "them" },
+                if self.pages_existing == 1 { "a new one" } else { "new ones" },
             );
         }
         if self.blocks_existing > 0 {
             s += &format!(
-                " {} già nella pagina e non {} di nuovo.",
-                count(self.blocks_existing, "sezione era", "sezioni erano"),
-                if self.blocks_existing == 1 { "è stata importata" } else { "sono state importate" }
+                " {} already in the page and {} not imported again.",
+                count(self.blocks_existing, "section was", "sections were"),
+                if self.blocks_existing == 1 { "was" } else { "were" }
             );
         }
         if !self.unresolved.is_empty() {
-            let names: Vec<String> = self.unresolved.iter().map(|n| format!("«{n}»")).collect();
-            s += &format!(" Riferimenti a pagine non trovate: {}.", names.join(", "));
+            let names: Vec<String> = self.unresolved.iter().map(|n| format!("“{n}”")).collect();
+            s += &format!(" References to pages not found: {}.", names.join(", "));
         }
         if !self.skipped.is_empty() {
             let files: Vec<String> = self.skipped.iter().map(|f| format!("{} ({})", f.path, f.reason)).collect();
-            s += &format!(" File non importati: {}.", files.join("; "));
+            s += &format!(" Files not imported: {}.", files.join("; "));
         }
         s
     }
@@ -108,7 +108,12 @@ const REFERENCE_MARK: &str = "mdnotesReference";
 const IMPORT_IMAGE: &str = "import:";
 
 /// Tipo dei collegamenti fra una sottopagina e la sua pagina madre (è uno dei tipi iniziali).
-const PART_OF: &str = "parte di";
+const PART_OF: &str = "part of";
+
+/// Nome italiano di [`PART_OF`] nei database creati prima che l'app fosse
+/// tradotta in inglese (9 dicembre 2026): in quei database l'importazione
+/// continua a usarlo, così i collegamenti vecchi e nuovi hanno lo stesso tipo.
+const LEGACY_PART_OF: &str = "parte di";
 
 /// Lunghezza massima, in caratteri, della prima riga di un toggle di Notion
 /// che diventa il titolo del blocco.
@@ -925,7 +930,7 @@ fn parse_file(rel: &Path, source: &str) -> std::result::Result<ParsedFile, Strin
     let source = source.replace("\r\n", "\n");
     let (front, body) = split_front_matter(&source);
     if front.lines().any(|l| l.starts_with("mdnotes-id:")) {
-        return Err("è un file esportato da Multidimensional Notes".to_string());
+        return Err("it is a file exported by Multidimensional Notes".to_string());
     }
     let stem = rel.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let (file_title, from_notion) = strip_notion_id(&stem);
@@ -1092,7 +1097,7 @@ impl Store {
                 },
                 Err(_) => report.skipped.push(SkippedFile {
                     path: shown,
-                    reason: "non si può leggere come testo UTF-8".to_string(),
+                    reason: "it cannot be read as UTF-8 text".to_string(),
                 }),
             }
         }
@@ -1213,13 +1218,19 @@ impl Store {
             }
         }
 
-        // 2. Ogni sottopagina compare nella pagina madre con il tipo «parte di».
+        // 2. Ogni sottopagina compare nella pagina madre con il tipo «part of».
+        let kinds = self.kinds()?;
+        let part_of = if kinds.iter().any(|k| k == LEGACY_PART_OF) && !kinds.iter().any(|k| k == PART_OF) {
+            LEGACY_PART_OF
+        } else {
+            PART_OF
+        };
         for (p, children) in children_of.iter().enumerate() {
             for &c in children {
                 if pages[c] != pages[p]
                     && let Some(link) = self.link(&pages[c], &pages[p], "")?
                 {
-                    self.set_link_kind(&link, PART_OF)?;
+                    self.set_link_kind(&link, part_of)?;
                     report.links_created += 1;
                 }
             }
@@ -1291,14 +1302,14 @@ mod tests {
         s.links_of_block(block_id).unwrap().iter().map(|l| s.block(&l.topic_id).unwrap().title).collect()
     }
 
-    /// Cartella in stile Obsidian. I dati di esempio hanno già le pagine Python e Matematica.
+    /// Cartella in stile Obsidian. I dati di esempio hanno già le pagine Python e Mathematics.
     fn obsidian_folder() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
         write(
             d,
             "Python.md",
-            "Testo della pagina, vedi [[Matematica]].\n\n## Liste\n\nLe liste sono **ordinate**.\n\n### Dettagli\n\n- uno\n- due\n\n## Dizionari\n\nVedi [[Algebra|l'algebra]] e [[Inesistente]].\n",
+            "Testo della pagina, vedi [[Mathematics]].\n\n## Liste\n\nLe liste sono **ordinate**.\n\n### Dettagli\n\n- uno\n- due\n\n## Dizionari\n\nVedi [[Algebra|l'algebra]] e [[Inesistente]].\n",
         );
         write(
             d,
@@ -1328,8 +1339,8 @@ mod tests {
 
         // La pagina Python esisteva già: riceve il testo, che era vuoto, e i blocchi dopo il Transformer.
         let python = page(&s, "Python");
-        assert_eq!(doc_to_text(&python.content), "Testo della pagina, vedi Matematica.");
-        assert_eq!(topics(&s, &python.id), ["Matematica"]);
+        assert_eq!(doc_to_text(&python.content), "Testo della pagina, vedi Mathematics.");
+        assert_eq!(topics(&s, &python.id), ["Mathematics"]);
         // «Prodotto scalare» (dal file Algebra.md) compare qui perché il suo testo cita Python.md: viene dopo i
         // blocchi del file Python.md.
         let blocks = children(&s, &python.id);
@@ -1411,7 +1422,14 @@ mod tests {
         assert_eq!(topics(&s, &blocks[1].id), ["Strumenti"]);
         let sotto = page(&s, "Sotto");
         assert!(!sotto.pinned);
-        assert_eq!(s.link_between(&sotto.id, &page_.id).unwrap().kind, "parte di");
+        assert_eq!(s.link_between(&sotto.id, &page_.id).unwrap().kind, "part of");
+
+        // In un database creato prima della traduzione, che ha il tipo «parte di», si usa quello.
+        let mut old = Store::open_in_memory().unwrap();
+        old.conn.execute("UPDATE link_kinds SET name = ?1 WHERE name = ?2", [LEGACY_PART_OF, PART_OF]).unwrap();
+        old.import_markdown(dir.path(), None).unwrap();
+        let (sotto, page_) = (page(&old, "Sotto"), page(&old, "Strumenti"));
+        assert_eq!(old.link_between(&sotto.id, &page_.id).unwrap().kind, LEGACY_PART_OF);
     }
 
     #[test]
@@ -1505,7 +1523,7 @@ mod tests {
         let mut s = Store::open_in_memory().unwrap();
         let report = s.import_markdown(&dir.path().join("Note"), Some(&files_dir)).unwrap();
         assert_eq!((report.images_copied, report.images_missing), (1, 1));
-        assert!(report.summary().contains("1 immagine copiata"), "{}", report.summary());
+        assert!(report.summary().contains("1 image copied"), "{}", report.summary());
         let n = page(&s, "Rete").content["content"].as_array().unwrap().clone();
         let kinds: Vec<&str> = n.iter().map(|c| c["type"].as_str().unwrap()).collect();
         assert_eq!(kinds, ["paragraph", "image", "paragraph", "paragraph", "image"]);

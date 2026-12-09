@@ -83,7 +83,7 @@ export function MathPopover({ editor }: { editor: Editor }) {
         value={latex}
         rows={block ? 3 : 1}
         spellCheck={false}
-        placeholder={block ? 'Formula LaTeX, per esempio \\frac{a}{b}' : 'LaTeX, per esempio x^2'}
+        placeholder={block ? 'LaTeX formula, for example \\frac{a}{b}' : 'LaTeX, for example x^2'}
         onChange={(e) => change(e.target.value)}
         onKeyDown={(e) => {
           if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Escape') {
@@ -93,9 +93,9 @@ export function MathPopover({ editor }: { editor: Editor }) {
         }}
       />
       <div className="math-popover__bar">
-        <span className="math-popover__hint">Invio per confermare</span>
+        <span className="math-popover__hint">Enter to confirm</span>
         <button type="button" className="math-popover__done" onClick={close}>
-          Fatto
+          Done
         </button>
       </div>
     </div>

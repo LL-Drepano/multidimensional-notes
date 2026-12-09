@@ -22,12 +22,12 @@ export function PageMenu({ page }: { page: Block }) {
 
   return (
     <div className="menu" ref={box}>
-      <button type="button" className="icon-button" title="Opzioni della pagina" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" className="icon-button" title="Page options" aria-expanded={open} onClick={() => setOpen(!open)}>
         ⋯
       </button>
       {open && (
         <div className="menu__panel" role="menu">
-          <p className="menu__label">Carattere</p>
+          <p className="menu__label">Font</p>
           <div className="menu__fonts">
             {FONTS.map((f) => (
               <button
@@ -43,34 +43,34 @@ export function PageMenu({ page }: { page: Block }) {
           </div>
           <label className="menu__item">
             <input type="checkbox" checked={page.pinned} onChange={(e) => store.setPinned(page.id, e.target.checked)} />
-            Fissata nella barra laterale
+            Pinned in the sidebar
           </label>
           {page.condition ? (
             <button
               type="button"
               className="menu__item"
-              title="Togli la condizione: la pagina mostrerà solo i blocchi collegati a mano"
+              title="Remove the condition: the page will only show the blocks linked by hand"
               onClick={async () => {
                 setOpen(false)
                 const message =
-                  'La condizione andrà persa; i blocchi collegati a mano restano. Potrai annullare con Ctrl+Z.'
-                if (await askConfirmation('Rendere normale la pagina?', message, 'Rendi normale'))
+                  'The condition will be lost; the blocks linked by hand stay. You can undo with Ctrl+Z.'
+                if (await askConfirmation('Make the page normal?', message, 'Make normal'))
                   store.setCondition(page.id, null)
               }}
             >
-              Rendi normale
+              Make normal
             </button>
           ) : (
             <button
               type="button"
               className="menu__item"
-              title="Mostra i blocchi che soddisfano una condizione, invece dei blocchi collegati a mano"
+              title="Show the blocks that match a condition, instead of the blocks linked by hand"
               onClick={() => {
                 store.setCondition(page.id, { mode: 'all', rules: [EMPTY_RULE] })
                 setOpen(false)
               }}
             >
-              Rendi dinamica
+              Make dynamic
             </button>
           )}
         </div>

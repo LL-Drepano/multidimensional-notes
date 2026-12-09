@@ -22,7 +22,7 @@ export interface GraphData {
 }
 
 /** Nome usato nel filtro per i collegamenti senza tipo. */
-export const NO_KIND = 'senza tipo'
+export const NO_KIND = 'no type'
 
 /** Grafo di tutti i blocchi; i collegamenti dei tipi in `hiddenKinds` non compaiono. */
 export function fullGraph(data: Data, hiddenKinds: ReadonlySet<string> = new Set()): GraphData {

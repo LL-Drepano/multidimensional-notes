@@ -52,14 +52,14 @@ export function Search() {
       <input
         type="search"
         value={query}
-        placeholder="Cerca…"
-        aria-label="Cerca nelle note"
+        placeholder="Search…"
+        aria-label="Search the notes"
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
       />
       {shown && (
         <ul className="search__results">
-          {shown.length === 0 && <li className="empty">Nessun risultato.</li>}
+          {shown.length === 0 && <li className="empty">No results.</li>}
           {shown.map((h) => (
             <li key={h.block.id}>
               <button type="button" className="search__hit" onClick={() => useStore.getState().show(h.block.id)}>
