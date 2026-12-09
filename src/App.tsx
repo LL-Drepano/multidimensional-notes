@@ -1,11 +1,12 @@
 import { isTauri } from '@tauri-apps/api/core'
-import { useEffect } from 'react'
+import { useEffect, useLayoutEffect } from 'react'
 import { GraphView } from './components/GraphView'
 import { PageView } from './components/PageView'
 import { Sidebar } from './components/Sidebar'
 import { TagView } from './components/TagView'
 import { UndoToast } from './components/UndoToast'
 import { useStore } from './store'
+import { escapeAction } from './escapeKey'
 import { isUndoDeletionKey } from './undoKey'
 
 export default function App() {
@@ -41,6 +42,26 @@ function NotesApp() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+
+  // Esc nel testo fa uscire il cursore dal testo; fuori dal testo torna alla schermata precedente.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const action = escapeAction(e)
+      if (action === 'blur') (document.activeElement as HTMLElement | null)?.blur()
+      else if (action === 'back' && useStore.getState().history.length > 0) {
+        e.preventDefault()
+        useStore.getState().back()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  // Il grafo e la vista di un tag si mostrano dall'inizio, o dove li si era lasciati tornando indietro con Esc.
+  const openCount = useStore((s) => s.openCount)
+  useLayoutEffect(() => {
+    if (useStore.getState().view !== 'page') window.scrollTo(0, useStore.getState().restoreScroll ?? 0)
+  }, [openCount])
 
   if (!loaded) return <p className="loading">Caricamento…</p>
 

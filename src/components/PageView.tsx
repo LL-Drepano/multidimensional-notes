@@ -28,10 +28,22 @@ export function PageView({ id }: { id: Id }) {
   const openCount = useStore((s) => s.openCount)
 
   // A ogni apertura la pagina si mostra dall'inizio, oppure con il blocco
-  // indicato da `focusId` in vista. Senza questo la finestra resterebbe allo
-  // scorrimento della pagina precedente.
+  // indicato da `focusId` in vista, oppure (tornando indietro con Esc) dove
+  // la si era lasciata. Senza questo la finestra resterebbe allo scorrimento
+  // della pagina precedente.
   useLayoutEffect(() => {
-    const focus = useStore.getState().focusId
+    const { focusId: focus, restoreScroll } = useStore.getState()
+    if (restoreScroll !== null) {
+      const restore = () => window.scrollTo(0, restoreScroll)
+      restore()
+      // Gli elementi disegnati da React dentro gli editor possono cambiare le altezze dopo il primo disegno.
+      const frame = requestAnimationFrame(restore)
+      const timer = setTimeout(restore, 150)
+      return () => {
+        cancelAnimationFrame(frame)
+        clearTimeout(timer)
+      }
+    }
     const target = focus ? document.querySelector<HTMLElement>(`[data-block="${CSS.escape(focus)}"]`) : null
     if (!target) {
       window.scrollTo(0, 0)

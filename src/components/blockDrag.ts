@@ -56,7 +56,7 @@ export function startBlockDrag(handle: HTMLElement, startY: number, onDrop: (pos
     cancelAnimationFrame(frame)
     window.removeEventListener('pointermove', move)
     window.removeEventListener('pointerup', up)
-    window.removeEventListener('keydown', key)
+    window.removeEventListener('keydown', key, true)
     line.remove()
     article.classList.remove('block--dragging')
     document.body.classList.remove('dragging-block')
@@ -64,11 +64,15 @@ export function startBlockDrag(handle: HTMLElement, startY: number, onDrop: (pos
   }
   const up = () => finish(true)
   const key = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') finish(false)
+    if (e.key !== 'Escape') return
+    // Esc annulla solo il trascinamento: non deve anche tornare alla pagina precedente.
+    e.preventDefault()
+    e.stopPropagation()
+    finish(false)
   }
   window.addEventListener('pointermove', move)
   window.addEventListener('pointerup', up)
-  window.addEventListener('keydown', key)
+  window.addEventListener('keydown', key, true)
   place()
   frame = requestAnimationFrame(tick)
 }

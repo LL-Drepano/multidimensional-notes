@@ -16,6 +16,15 @@ interface Undo {
   reopen?: Id
 }
 
+/** Schermata visitata: Esc vi riporta, allo stesso punto della pagina. */
+interface Visit {
+  view: 'page' | 'graph' | 'tag'
+  id: Id | null
+  tag: string
+  /** Scorrimento verticale della finestra quando si è lasciata la schermata. */
+  scroll: number
+}
+
 /** Messaggio breve in fondo alla finestra, dopo un'eliminazione o un annullamento. */
 export interface Toast {
   text: string
@@ -61,8 +70,17 @@ interface State extends Data {
   show: (id: Id) => void
   /** Blocco da mettere al centro dello schermo nella pagina aperta; null: la pagina si mostra dall'inizio. */
   focusId: Id | null
-  /** Cresce a ogni apertura di una pagina, anche di quella già aperta: dice alla pagina quando scorrere. */
+  /**
+   * Cresce a ogni cambio di schermata, anche quando si riapre la pagina già
+   * aperta: dice alla schermata quando scorrere.
+   */
   openCount: number
+  /** Schermate visitate prima di quella mostrata, dalla più vecchia (solo in memoria). */
+  history: Visit[]
+  /** Torna alla schermata precedente, allo stesso punto (Esc). */
+  back: () => void
+  /** Scorrimento da rimettere dopo `back`; null: la pagina si mostra dall'inizio o con `focusId` in vista. */
+  restoreScroll: number | null
   /** Blocchi mostrati solo con il titolo, come chiavi pagina-blocco (vedi collapsed.ts). */
   collapsed: string[]
   /** Comprime (o espande) i blocchi indicati nella pagina indicata. */
@@ -123,6 +141,8 @@ function writeCurrent(id: Id | null) {
 
 const data = (s: State): Data => ({ blocks: s.blocks, links: s.links, kinds: s.kinds })
 
+/** Schermate ricordate per Esc. */
+const MAX_HISTORY = 100
 /** Eliminazioni ricordate per Ctrl+Z. */
 const MAX_UNDO = 50
 /** Durata del messaggio in fondo alla finestra. */
@@ -147,6 +167,13 @@ export const useStore = create<State>()((set, get) => {
   const remember = (undo: Undo) => {
     set({ undoStack: [...get().undoStack, undo].slice(-MAX_UNDO) })
     showToast(undo.label, true)
+  }
+
+  /** Ricorda la schermata mostrata prima di cambiarla, per tornarci con Esc. */
+  const leave = () => {
+    const s = get()
+    const visit: Visit = { view: s.view, id: s.currentId, tag: s.currentTag, scroll: window.scrollY }
+    set({ history: [...s.history, visit].slice(-MAX_HISTORY), restoreScroll: null })
   }
 
   /** Nome di un blocco nei messaggi. */
@@ -175,6 +202,8 @@ export const useStore = create<State>()((set, get) => {
     currentTag: '',
     focusId: null,
     openCount: 0,
+    history: [],
+    restoreScroll: null,
     collapsed: readCollapsed(),
     undoStack: [],
     toast: null,
@@ -222,8 +251,27 @@ export const useStore = create<State>()((set, get) => {
         })
         .catch(fail),
     open: (id, focus) => {
+      leave()
       writeCurrent(id)
       set({ currentId: id, view: 'page', focusId: focus ?? null, openCount: get().openCount + 1 })
+    },
+    back: () => {
+      const s = get()
+      const history = [...s.history]
+      // Si saltano le pagine eliminate nel frattempo.
+      let visit = history.pop()
+      while (visit && visit.view === 'page' && !(visit.id && s.blocks[visit.id])) visit = history.pop()
+      if (!visit) return set({ history })
+      if (visit.view === 'page' && visit.id) writeCurrent(visit.id)
+      set({
+        history,
+        view: visit.view,
+        currentId: visit.view === 'page' ? visit.id : s.currentId,
+        currentTag: visit.tag,
+        focusId: null,
+        restoreScroll: visit.scroll,
+        openCount: s.openCount + 1,
+      })
     },
     show: (id) => {
       const s = get()
@@ -255,8 +303,14 @@ export const useStore = create<State>()((set, get) => {
       writeCollapsed(collapsed)
       set({ collapsed })
     },
-    showGraph: () => set({ view: 'graph' }),
-    showTag: (tag) => set({ view: 'tag', currentTag: tag }),
+    showGraph: () => {
+      leave()
+      set({ view: 'graph', openCount: get().openCount + 1 })
+    },
+    showTag: (tag) => {
+      leave()
+      set({ view: 'tag', currentTag: tag, openCount: get().openCount + 1 })
+    },
     addTag: (blockId, tag) => structural(backend.addTag(blockId, tag)),
     removeTag: (blockId, tag) => {
       const label = `Tolto il tag #${tag} da «${named(blockId)}»`

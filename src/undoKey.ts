@@ -1,5 +1,5 @@
-/** Parte di un evento della tastiera che serve a riconoscere Ctrl+Z. */
-interface KeyInfo {
+/** Parte di un evento della tastiera che serve a riconoscere Ctrl+Z ed Esc. */
+export interface KeyInfo {
   key: string
   ctrlKey: boolean
   metaKey: boolean
@@ -18,7 +18,8 @@ export function isUndoDeletionKey(e: KeyInfo): boolean {
   return !isEditable(e.target)
 }
 
-function isEditable(target: EventTarget | null): boolean {
+/** Vero se l'elemento è una casella di testo, un menu a tendina o un editor, oppure è dentro uno di questi. */
+export function isEditable(target: EventTarget | null): boolean {
   const element = target as { isContentEditable?: boolean; closest?: (selector: string) => unknown } | null
   if (!element) return false
   if (element.isContentEditable) return true

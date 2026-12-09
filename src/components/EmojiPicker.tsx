@@ -22,7 +22,10 @@ export function EmojiPicker({ onPick, onRemove, onClose }: Props) {
       if (box.current && !box.current.contains(e.target as Node)) onClose()
     }
     const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key !== 'Escape') return
+      // Esc chiude solo il riquadro: non deve anche tornare alla pagina precedente.
+      e.preventDefault()
+      onClose()
     }
     document.addEventListener('mousedown', outside)
     document.addEventListener('keydown', escape)
