@@ -1,13 +1,22 @@
 import { isEditable, type KeyInfo } from './undoKey'
 
 /**
- * Che cosa fa Esc premuto da solo:
- * - 'blur' nelle caselle di testo e negli editor: il cursore esce dal testo;
- * - 'back' altrove: si torna alla schermata precedente.
- * null se il tasto non è Esc, se è premuto con altri tasti o se l'ha già
- * usato qualcos'altro (per esempio il menu «/» o un trascinamento, che Esc chiude).
+ * Menu e riquadri che Esc chiude da soli: il menu «/», quello delle emoji,
+ * il riquadro di una formula e la scelta dell'icona della pagina.
  */
-export function escapeAction(e: KeyInfo & { defaultPrevented: boolean }): 'blur' | 'back' | null {
-  if (e.key !== 'Escape' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return null
-  return isEditable(e.target) ? 'blur' : 'back'
+export const ESCAPE_MENUS = '.slash-menu, .math-popover, .emoji-picker'
+
+/**
+ * Che cosa fa Esc premuto da solo:
+ * - niente se era aperto uno dei menu di ESCAPE_MENUS (`menuOpen`), che Esc chiude;
+ * - 'blur' nelle caselle di testo e negli editor: il cursore esce dal testo;
+ * - 'back' altrove: si torna alla schermata precedente, se Esc non l'ha già
+ *   usato qualcos'altro (per esempio un trascinamento, che Esc annulla).
+ * Negli editor non si guarda `defaultPrevented`: l'editor di testo lo imposta
+ * sempre per Esc.
+ */
+export function escapeAction(e: KeyInfo & { defaultPrevented: boolean }, menuOpen: boolean): 'blur' | 'back' | null {
+  if (e.key !== 'Escape' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || menuOpen) return null
+  if (isEditable(e.target)) return 'blur'
+  return e.defaultPrevented ? null : 'back'
 }

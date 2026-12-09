@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { backend } from '../backend'
 import { ruleIsComplete, type Block, type Condition, type Id } from '../model'
+import { cardsOf } from '../operations'
 import { useStore } from '../store'
 import { BlockCard } from './BlockCard'
 import { CollapseAll } from './CollapseAll'
@@ -35,7 +36,8 @@ export function DynamicResults({ page, condition, handLinked }: { page: Block; c
     }
   }, [page.id, blocks, links])
 
-  const shown = (found ?? []).filter((id) => blocks[id] && !handLinked.includes(id))
+  const shown = useMemo(() => (found ?? []).filter((id) => blocks[id] && !handLinked.includes(id)), [found, blocks, handLinked])
+  const cards = useMemo(() => cardsOf({ blocks, links, kinds: [] }, page.id, shown, [page.id]), [blocks, links, page.id, shown])
   const preferredTopics = condition.rules.flatMap((r) => (r.type === 'linked' && !r.not && r.topic ? [r.topic] : []))
   const complete = condition.rules.some(ruleIsComplete)
 
@@ -43,14 +45,16 @@ export function DynamicResults({ page, condition, handLinked }: { page: Block; c
     <section className="page__blocks">
       <div className="page__blocks-head">
         <h2>Blocchi trovati dalla condizione{found && complete ? ` (${shown.length})` : ''}</h2>
-        {complete && <CollapseAll pageId={page.id} blockIds={shown} />}
+        {complete && <CollapseAll cards={cards} />}
       </div>
       {!complete ? (
         <p className="empty">Completa almeno una regola: finché le regole sono vuote, la pagina non mostra blocchi.</p>
       ) : found && shown.length === 0 ? (
         <p className="empty">Nessun blocco soddisfa la condizione.</p>
       ) : (
-        shown.map((id) => <BlockCard key={id} blockId={id} pageId={page.id} preferredTopics={preferredTopics} />)
+        shown.map((id) => (
+          <BlockCard key={id} blockId={id} pageId={page.id} preferredTopics={preferredTopics} outer={[page.id]} />
+        ))
       )}
     </section>
   )

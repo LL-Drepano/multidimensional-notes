@@ -357,13 +357,13 @@ pub fn export(data: &Data, dir: &Path, files_dir: Option<&Path>) -> Result<usize
             let found = data.dynamic.get(&page.id).into_iter().flatten();
             for id in found.filter(|id| !contained.iter().any(|l| &l.block_id == *id)) {
                 if let Some(block) = data.blocks.get(id) {
-                    md += &block_section(data, block, None, &link_to);
+                    md += &block_section(data, block, None, &link_to, 2, &[&page.id]);
                 }
             }
         }
         for link in contained {
             let Some(block) = data.blocks.get(&link.block_id) else { continue };
-            md += &block_section(data, block, Some((link, page)), &link_to);
+            md += &block_section(data, block, Some((link, page)), &link_to, 2, &[&page.id]);
         }
         let name = &names[page.id.as_str()];
         write_if_changed(&dir.join(name), &md)?;
@@ -410,11 +410,22 @@ fn copy_files(data: &Data, from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Sezione `##` di un blocco nel file di una pagina. `link` è il collegamento
+/// Sezione di un blocco nel file di una pagina, con un titolo Markdown di
+/// livello `level` (`##` per i blocchi della pagina). `link` è il collegamento
 /// del blocco alla pagina, con la pagina; manca per i blocchi trovati dalla
 /// condizione di una pagina dinamica, che quindi non hanno una prospettiva.
-fn block_section(data: &Data, block: &Block, link: Option<(&crate::Link, &Block)>, link_to: &dyn Fn(&str) -> String) -> String {
-    let mut md = format!("\n## {}\n", label(block));
+/// Un gruppo contiene le sezioni dei suoi blocchi, un livello più in basso;
+/// `outer` sono la pagina e i gruppi che contengono la sezione, perché un
+/// gruppo non si ripeta dentro sé stesso.
+fn block_section(
+    data: &Data,
+    block: &Block,
+    link: Option<(&crate::Link, &Block)>,
+    link_to: &dyn Fn(&str) -> String,
+    level: usize,
+    outer: &[&str],
+) -> String {
+    let mut md = format!("\n{} {}\n", "#".repeat(level.min(6)), label(block));
     if let Some((link, _)) = link
         && !link.kind.is_empty()
     {
@@ -443,6 +454,16 @@ fn block_section(data: &Data, block: &Block, link: Option<(&crate::Link, &Block)
         links_of_block(data, &block.id).filter(|l| Some(l.topic_id.as_str()) != page_id).map(|l| link_to(&l.topic_id)).collect();
     if !others.is_empty() {
         md += &format!("\n{}: {}\n", if page_id.is_some() { "Anche in" } else { "In" }, others.join(", "));
+    }
+    if block.is_group && !outer.contains(&block.id.as_str()) {
+        let mut inner: Vec<&crate::Link> = data.links.values().filter(|l| l.topic_id == block.id).collect();
+        inner.sort_by(|a, b| a.order.cmp(&b.order).then(a.id.cmp(&b.id)));
+        let outer: Vec<&str> = outer.iter().copied().chain([block.id.as_str()]).collect();
+        for l in inner {
+            if let Some(child) = data.blocks.get(&l.block_id) {
+                md += &block_section(data, child, Some((l, block)), link_to, level + 1, &outer);
+            }
+        }
     }
     md
 }
@@ -493,6 +514,31 @@ mod tests {
         assert_eq!(json["blocks"].as_array().unwrap().len(), 5);
         assert_eq!(json["links"].as_array().unwrap().len(), 4);
         assert!(json["blocks"].as_array().unwrap().iter().any(|b| b["text"].as_str().unwrap().contains("Transformer")));
+    }
+
+    #[test]
+    fn un_gruppo_esporta_i_suoi_blocchi_un_livello_piu_in_basso() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open_in_memory().unwrap();
+        let group = s.create_block_in("python").unwrap();
+        s.set_title(&group, "Argomenti prioritari").unwrap();
+        s.set_group(&group, true).unwrap();
+        let link = s.link_between("transformer", "python").unwrap();
+        s.move_link_into(&link.id, &group, 0).unwrap();
+        // Un gruppo dentro sé stesso (fatto con un collegamento a mano) non si ripete all'infinito.
+        let inner = s.create_block_in(&group).unwrap();
+        s.set_title(&inner, "Interno").unwrap();
+        s.set_group(&inner, true).unwrap();
+        s.link(&group, &inner, "").unwrap();
+        export(&s.load().unwrap(), dir.path(), None).unwrap();
+        let python = std::fs::read_to_string(dir.path().join("Python.md")).unwrap();
+        let group_at = python.find("## Argomenti prioritari").unwrap();
+        let transformer_at = python.find("### Transformer").unwrap();
+        assert!(group_at < transformer_at);
+        assert!(python.contains("> **Prospettiva Argomenti prioritari:**\n> Implementazione tramite PyTorch"));
+        assert!(python.contains("### Interno"));
+        assert!(python.contains("#### Argomenti prioritari"));
+        assert!(!python.contains("##### Transformer"));
     }
 
     #[test]

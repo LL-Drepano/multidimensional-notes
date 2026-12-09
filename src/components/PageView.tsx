@@ -1,9 +1,9 @@
 import { useLayoutEffect, useMemo, useState } from 'react'
 import { blockLabel, type Id } from '../model'
-import { linksOfBlock, linksOfTopic } from '../operations'
+import { cardsOf, linksOfBlock, linksOfTopic } from '../operations'
 import { useStore } from '../store'
 import { localGraph } from '../graph'
-import { BlockCard } from './BlockCard'
+import { BlockList } from './BlockCard'
 import { CollapseAll } from './CollapseAll'
 import { ConditionEditor } from './ConditionEditor'
 import { DynamicResults } from './DynamicResults'
@@ -14,6 +14,7 @@ import { PageCover } from './PageCover'
 import { PageMenu } from './PageMenu'
 import { RichEditor } from './RichEditor'
 import { TagEditor } from './TagEditor'
+import { TitleEditor } from './TitleEditor'
 
 /** Un blocco aperto come pagina, con i blocchi collegati a lui o, se è una pagina dinamica, trovati dalla sua condizione. */
 export function PageView({ id }: { id: Id }) {
@@ -69,6 +70,8 @@ export function PageView({ id }: { id: Id }) {
 
   const children = useMemo(() => linksOfTopic({ blocks, links, kinds }, id), [blocks, links, kinds, id])
   const childIds = useMemo(() => children.map((l) => l.blockId), [children])
+  // Schede della pagina, comprese quelle dentro i gruppi: «Mostra solo i titoli» le comprime tutte.
+  const cards = useMemo(() => cardsOf({ blocks, links, kinds }, id, childIds, [id]), [blocks, links, kinds, id, childIds])
   const parents = useMemo(() => linksOfBlock({ blocks, links, kinds }, id), [blocks, links, kinds, id])
   const graph = useMemo(() => localGraph({ blocks, links, kinds }, id), [blocks, links, kinds, id])
   const addable = useMemo(
@@ -82,17 +85,7 @@ export function PageView({ id }: { id: Id }) {
   if (!page) return <p className="empty">Questa pagina non esiste più.</p>
   const condition = page.condition
 
-  const handLinkedCards = children.map((l, i) => (
-    <BlockCard
-      key={l.id}
-      blockId={l.blockId}
-      pageId={id}
-      pageLink={l}
-      isFirst={i === 0}
-      isLast={i === children.length - 1}
-      index={i}
-    />
-  ))
+  const handLinkedCards = <BlockList topicId={id} outer={[id]} />
 
   return (
     <main className={`page font-${page.font || 'default'}`}>
@@ -135,12 +128,7 @@ export function PageView({ id }: { id: Id }) {
           />
         )}
         <div className="page__title-row">
-          <input
-            className="page__title"
-            value={page.title}
-            placeholder="Senza titolo"
-            onChange={(e) => store.setTitle(id, e.target.value)}
-          />
+          <TitleEditor block={page} className="page__title" placeholder="Senza titolo" levels={false} />
           <PageMenu page={page} />
         </div>
         <TagEditor block={page} />
@@ -148,7 +136,7 @@ export function PageView({ id }: { id: Id }) {
           <p className="page__parents">
             Collegata a{' '}
             {parents.map((l) => (
-              <button key={l.id} type="button" className="link-chip" onClick={() => store.open(l.topicId, id)}>
+              <button key={l.id} type="button" className="link-chip" onClick={() => store.reveal(id, l.topicId)}>
                 {blockLabel(blocks[l.topicId])}
               </button>
             ))}
@@ -179,7 +167,7 @@ export function PageView({ id }: { id: Id }) {
             <section className="page__blocks">
               <div className="page__blocks-head">
                 <h2>Blocchi collegati a mano</h2>
-                <CollapseAll pageId={id} blockIds={childIds} />
+                <CollapseAll cards={cards} />
               </div>
               <p className="graph-view__help">
                 Questi blocchi sono collegati alla pagina a mano: compaiono qui anche se non soddisfano la condizione.
@@ -192,7 +180,7 @@ export function PageView({ id }: { id: Id }) {
         <section className="page__blocks">
           <div className="page__blocks-head">
             <h2>Blocchi in questa pagina</h2>
-            <CollapseAll pageId={id} blockIds={childIds} />
+            <CollapseAll cards={cards} />
           </div>
           {children.length === 0 && (
             <p className="empty">Nessun blocco in questa pagina: aggiungine uno con «+ Nuovo blocco».</p>
@@ -201,6 +189,14 @@ export function PageView({ id }: { id: Id }) {
           <div className="page__new">
             <button type="button" className="page__new-block" onClick={() => store.createBlockIn(id)}>
               + Nuovo blocco
+            </button>
+            <button
+              type="button"
+              className="page__new-block"
+              title="Un gruppo raccoglie dei blocchi sotto un nome e si comprime al solo nome"
+              onClick={() => store.createBlockIn(id, undefined, true)}
+            >
+              + Nuovo gruppo
             </button>
             {addable.length > 0 && (
               <select

@@ -1,40 +1,58 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import type { JSONContent } from '@tiptap/react'
 import { askConfirmation } from '../backend'
 import { collapseKey } from '../collapsed'
 import type { HighlightSpec } from '../highlights'
-import { blockLabel, highlightNeedsReview, type Id, type Link } from '../model'
-import { linksOfBlock } from '../operations'
+import { blockLabel, highlightNeedsReview, titleLevel, type Id, type Link } from '../model'
+import { linksOfBlock, linksOfTopic, showsInside } from '../operations'
 import { useStore } from '../store'
 import { RichEditor, type SelectionInfo } from './RichEditor'
 import { startBlockDrag } from './blockDrag'
 import { TagEditor } from './TagEditor'
+import { TitleEditor } from './TitleEditor'
 
 /** Valore della voce «+ Nuovo tipo…»: non può coincidere con il nome di un tipo. */
 const NEW_KIND = '\u0000nuovo'
 
+/** Vero se il documento non contiene niente: nessun elemento, o un solo paragrafo vuoto. */
+function isEmptyDoc(doc: JSONContent): boolean {
+  const nodes = doc.content ?? []
+  return nodes.length === 0 || (nodes.length === 1 && nodes[0].type === 'paragraph' && !nodes[0].content?.length)
+}
+
 interface Props {
   blockId: Id
-  /** Pagina in cui compare il blocco: serve a ricordare se il blocco vi è compresso. */
+  /**
+   * Argomento in cui compare la scheda: la pagina, oppure il gruppo che
+   * contiene il blocco. Serve a ricordare se il blocco vi è compresso.
+   */
   pageId: Id
   /**
-   * Collegamento del blocco alla pagina aperta. Manca per i blocchi trovati
-   * dalla condizione di una pagina dinamica: questi blocchi non si spostano
-   * e non si tolgono dalla pagina.
+   * Collegamento del blocco all'argomento in cui compare. Manca per i blocchi
+   * trovati dalla condizione di una pagina dinamica: questi blocchi non si
+   * spostano e non si tolgono dalla pagina.
    */
   pageLink?: Link
   isFirst?: boolean
   isLast?: boolean
-  /** Posizione del blocco nella pagina (contando da 0), per aggiungere un blocco subito sotto. */
+  /** Posizione del blocco nell'elenco (contando da 0), per aggiungere un blocco subito sotto. */
   index?: number
   /** Argomenti di cui mostrare per prima la prospettiva, se il blocco è collegato a uno di loro. */
   preferredTopics?: Id[]
+  /**
+   * Pagina e gruppi che contengono la scheda: un gruppo che è fra questi non
+   * mostra di nuovo i suoi blocchi, altrimenti comparirebbe dentro sé stesso.
+   */
+  outer?: Id[]
 }
 
 /**
- * Un blocco dentro una pagina: testo principale condiviso e, sotto, le
- * prospettive del blocco. Le etichette delle prospettive sono una riga
+ * Un blocco dentro una pagina: titolo, testo principale condiviso e, sotto,
+ * le prospettive del blocco. Le etichette delle prospettive sono una riga
  * compatta; un clic su un'etichetta apre i dettagli di quella prospettiva
  * (tipo del collegamento, passaggio evidenziato, testo aggiuntivo).
+ * Un gruppo mostra, prima delle prospettive, i blocchi che contiene; il suo
+ * testo principale si vede solo se non è vuoto.
  * Un blocco compresso mostra solo la riga del titolo.
  */
 export function BlockCard({
@@ -45,13 +63,13 @@ export function BlockCard({
   isLast = true,
   index = 0,
   preferredTopics = [],
+  outer = [],
 }: Props) {
   const blocks = useStore((s) => s.blocks)
   const links = useStore((s) => s.links)
   const kinds = useStore((s) => s.kinds)
   const collapsed = useStore((s) => s.collapsed.includes(collapseKey(pageId, blockId)))
   const fresh = useStore((s) => s.freshId === blockId)
-  const titleRef = useRef<HTMLInputElement>(null)
   const store = useStore.getState()
   const block = blocks[blockId]
 
@@ -88,15 +106,12 @@ export function BlockCard({
     [blocks, blockLinks, blockId],
   )
 
-  // Un blocco appena creato si porta in vista con il cursore nel titolo.
-  useEffect(() => {
-    if (!fresh || !titleRef.current) return
-    titleRef.current.focus()
-    titleRef.current.scrollIntoView({ block: 'nearest' })
-    useStore.setState({ freshId: null })
-  }, [fresh])
+  // Un blocco appena creato riceve il cursore nel titolo.
+  const focused = useCallback(() => useStore.setState({ freshId: null }), [])
 
   if (!block) return null
+  const group = block.isGroup
+  const level = titleLevel(block)
 
   const choose = (topicId: Id) => {
     if (topicId === selected?.topicId) setExpanded(!expanded)
@@ -106,14 +121,96 @@ export function BlockCard({
     }
   }
 
-  const toggle = () => store.setCollapsed(pageId, [block.id], !collapsed)
+  const toggle = () => store.setCollapsed([[pageId, block.id]], !collapsed)
+
+  /** Argomenti in cui il blocco può andare trascinandolo: non sé stesso, non un gruppo che contiene, non dove c'è già. */
+  const canDropInto = (topicId: Id) => {
+    if (!pageLink || topicId === pageLink.topicId) return true
+    const data = { blocks, links, kinds }
+    return topicId !== block.id && !blockLinks.some((l) => l.topicId === topicId) && !showsInside(data, block.id, topicId)
+  }
+
+  const tabs = (
+    <div className="perspective__tabs" role="tablist" aria-label="Prospettive">
+      {blockLinks.map((l) => {
+        const current = l.topicId === selected?.topicId
+        return (
+          <button
+            key={l.id}
+            type="button"
+            role="tab"
+            aria-selected={current}
+            aria-expanded={current && expanded}
+            title={current && expanded ? 'Chiudi i dettagli della prospettiva' : 'Apri i dettagli della prospettiva'}
+            className={current ? (expanded ? 'chip chip--active chip--open' : 'chip chip--active') : 'chip'}
+            onClick={() => choose(l.topicId)}
+          >
+            {blocks[l.topicId]?.title || blockLabel(blocks[l.topicId])}
+            {l.kind && <span className="chip__kind"> · {l.kind}</span>}
+            {highlightNeedsReview(l, block) && <span className="chip__review"> · da rivedere</span>}
+          </button>
+        )
+      })}
+      {linkable.length > 0 && (
+        <select
+          className="chip chip--select"
+          value=""
+          aria-label="Collega a un'altra pagina"
+          onChange={(e) => {
+            if (!e.target.value) return
+            store.link(block.id, e.target.value)
+            setSelectedTopic(e.target.value)
+            setExpanded(true)
+          }}
+        >
+          <option value="">+ Collega a…</option>
+          {linkable.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.title}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  )
+
+  const perspectives = (
+    <section className="perspective">
+      {tabs}
+      {!selected && <p className="empty">Questo blocco non è collegato a nessuna pagina, quindi non ha prospettive.</p>}
+      {selected && !expanded && selected.perspective.trim() && (
+        // Con i dettagli chiusi resta visibile il testo aggiuntivo della prospettiva scelta.
+        <p className="perspective__preview" onClick={() => setExpanded(true)}>
+          {selected.perspective}
+        </p>
+      )}
+      {selected && expanded && <PerspectiveDetails link={selected} needsReview={needsReview} selectionText={selectionText} />}
+    </section>
+  )
+
+  const editor = (
+    <>
+      <RichEditor
+        content={block.content}
+        onChange={(c) => store.setContent(block.id, c)}
+        highlights={highlights}
+        onSelection={setSelection}
+      />
+      {selection.insideHighlights.length > 0 && (
+        <p className="highlight-warning" role="status">
+          Questo passaggio è evidenziato nelle prospettive {selection.insideHighlights.join(', ')}: se lo modifichi,
+          quelle evidenziazioni andranno riviste.
+        </p>
+      )}
+    </>
+  )
+
+  const classes = ['block', 'reveal', `block--t${level}`]
+  if (collapsed) classes.push('block--collapsed')
+  if (group) classes.push('block--group')
 
   return (
-    <article
-      className={collapsed ? 'block block--collapsed reveal' : 'block reveal'}
-      data-block={block.id}
-      data-link={pageLink?.id}
-    >
+    <article className={classes.join(' ')} data-block={block.id} data-link={pageLink?.id}>
       <header className="block__head">
         <div className="block__gutter">
           {pageLink && (
@@ -129,12 +226,16 @@ export function BlockCard({
               <button
                 type="button"
                 className="block__drag"
-                title="Trascina per spostare il blocco nella pagina"
+                title="Trascina per spostare il blocco, anche dentro o fuori da un gruppo"
                 aria-label="Sposta il blocco"
                 onPointerDown={(e) => {
                   if (e.button !== 0) return
                   e.preventDefault()
-                  startBlockDrag(e.currentTarget, e.clientY, (position) => store.moveTo(pageLink.id, position))
+                  startBlockDrag(e.currentTarget, e.clientY, canDropInto, ({ topicId, position }) =>
+                    topicId === pageLink.topicId
+                      ? store.moveTo(pageLink.id, position)
+                      : store.moveInto(pageLink.id, topicId, position),
+                  )
                 }}
               >
                 ⠿
@@ -145,7 +246,15 @@ export function BlockCard({
             type="button"
             className="block__toggle"
             aria-expanded={!collapsed}
-            title={collapsed ? 'Mostra il blocco intero' : 'Mostra solo il titolo'}
+            title={
+              group
+                ? collapsed
+                  ? 'Mostra i blocchi del gruppo'
+                  : 'Mostra solo il nome del gruppo'
+                : collapsed
+                  ? 'Mostra il blocco intero'
+                  : 'Mostra solo il titolo'
+            }
             onClick={toggle}
           >
             {collapsed ? '▸' : '▾'}
@@ -157,12 +266,13 @@ export function BlockCard({
             {blockLabel(block)}
           </button>
         ) : (
-          <input
-            ref={titleRef}
+          <TitleEditor
+            block={block}
             className="block__title"
-            value={block.title}
-            placeholder="Titolo del blocco"
-            onChange={(e) => store.setTitle(block.id, e.target.value)}
+            placeholder={group ? 'Nome del gruppo' : 'Titolo del blocco'}
+            levels
+            focusNow={fresh}
+            onFocused={focused}
           />
         )}
         <TagEditor block={block} />
@@ -180,6 +290,17 @@ export function BlockCard({
           <button type="button" title="Apri il blocco come pagina" onClick={() => store.open(block.id)}>
             Apri
           </button>
+          <button
+            type="button"
+            title={
+              group
+                ? 'I blocchi del gruppo restano collegati a lui, ma qui non si vedono più: si vedono aprendolo come pagina'
+                : 'Il blocco diventa un gruppo: mostra qui dentro i blocchi che contiene e si comprime al solo nome'
+            }
+            onClick={() => store.setGroup(block.id, !group)}
+          >
+            {group ? 'Trasforma in blocco normale' : 'Trasforma in gruppo'}
+          </button>
           {pageLink && (
             <button type="button" title="Togli il blocco da questa pagina" onClick={() => store.unlink(pageLink.id)}>
               Togli
@@ -190,8 +311,10 @@ export function BlockCard({
             className="danger"
             title="Elimina il blocco da tutte le pagine"
             onClick={async () => {
-              const message = `Eliminare «${blockLabel(block)}» da tutte le pagine? Potrai annullare l'eliminazione con Ctrl+Z.`
-              if (await askConfirmation('Eliminare il blocco?', message, 'Elimina')) store.deleteBlock(block.id)
+              const inside = group ? ' I blocchi del gruppo non vengono eliminati.' : ''
+              const message = `Eliminare «${blockLabel(block)}» da tutte le pagine?${inside} Potrai annullare l'eliminazione con Ctrl+Z.`
+              if (await askConfirmation(group ? 'Eliminare il gruppo?' : 'Eliminare il blocco?', message, 'Elimina'))
+                store.deleteBlock(block.id)
             }}
           >
             Elimina
@@ -199,81 +322,64 @@ export function BlockCard({
         </div>
       </header>
 
-      {!collapsed && (
-        <>
-          <RichEditor
-            content={block.content}
-            onChange={(c) => store.setContent(block.id, c)}
-            highlights={highlights}
-            onSelection={setSelection}
-          />
-          {selection.insideHighlights.length > 0 && (
-            <p className="highlight-warning" role="status">
-              Questo passaggio è evidenziato nelle prospettive {selection.insideHighlights.join(', ')}: se lo modifichi,
-              quelle evidenziazioni andranno riviste.
-            </p>
-          )}
-
-          <section className="perspective">
-            <div className="perspective__tabs" role="tablist" aria-label="Prospettive">
-              {blockLinks.map((l) => {
-                const current = l.topicId === selected?.topicId
-                return (
-                  <button
-                    key={l.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={current}
-                    aria-expanded={current && expanded}
-                    title={
-                      current && expanded ? 'Chiudi i dettagli della prospettiva' : 'Apri i dettagli della prospettiva'
-                    }
-                    className={current ? (expanded ? 'chip chip--active chip--open' : 'chip chip--active') : 'chip'}
-                    onClick={() => choose(l.topicId)}
-                  >
-                    {blocks[l.topicId]?.title || blockLabel(blocks[l.topicId])}
-                    {l.kind && <span className="chip__kind"> · {l.kind}</span>}
-                    {highlightNeedsReview(l, block) && <span className="chip__review"> · da rivedere</span>}
-                  </button>
-                )
-              })}
-              {linkable.length > 0 && (
-                <select
-                  className="chip chip--select"
-                  value=""
-                  aria-label="Collega a un'altra pagina"
-                  onChange={(e) => {
-                    if (!e.target.value) return
-                    store.link(block.id, e.target.value)
-                    setSelectedTopic(e.target.value)
-                    setExpanded(true)
-                  }}
-                >
-                  <option value="">+ Collega a…</option>
-                  {linkable.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.title}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-            {!selected && (
-              <p className="empty">Questo blocco non è collegato a nessuna pagina, quindi non ha prospettive.</p>
+      {!collapsed &&
+        (group ? (
+          <>
+            {!isEmptyDoc(block.content) && editor}
+            {!outer.includes(block.id) && (
+              <div className="block__children">
+                <BlockList
+                  topicId={block.id}
+                  outer={[...outer, block.id]}
+                  empty={
+                    <p className="block-list__empty">
+                      Gruppo vuoto: trascina qui un blocco con «⠿», oppure{' '}
+                      <button type="button" className="block-list__new" onClick={() => store.createBlockIn(block.id)}>
+                        + crea un blocco nel gruppo
+                      </button>
+                    </p>
+                  }
+                />
+              </div>
             )}
-            {selected && !expanded && selected.perspective.trim() && (
-              // Con i dettagli chiusi resta visibile il testo aggiuntivo della prospettiva scelta.
-              <p className="perspective__preview" onClick={() => setExpanded(true)}>
-                {selected.perspective}
-              </p>
-            )}
-            {selected && expanded && (
-              <PerspectiveDetails link={selected} needsReview={needsReview} selectionText={selectionText} />
-            )}
-          </section>
-        </>
-      )}
+            {perspectives}
+          </>
+        ) : (
+          <>
+            {editor}
+            {perspectives}
+          </>
+        ))}
     </article>
+  )
+}
+
+/**
+ * Blocchi collegati a un argomento (una pagina o un gruppo), nel loro ordine.
+ * L'elemento ha l'attributo `data-topic`, con cui il trascinamento trova gli
+ * elenchi in cui si può lasciare un blocco. `empty` si mostra se l'elenco è vuoto.
+ */
+export function BlockList({ topicId, outer, empty }: { topicId: Id; outer: Id[]; empty?: ReactNode }) {
+  const blocks = useStore((s) => s.blocks)
+  const links = useStore((s) => s.links)
+  const kinds = useStore((s) => s.kinds)
+  const children = useMemo(() => linksOfTopic({ blocks, links, kinds }, topicId), [blocks, links, kinds, topicId])
+  return (
+    <div className="block-list" data-topic={topicId}>
+      {children.map((l, i) => (
+        <BlockCard
+          key={l.id}
+          blockId={l.blockId}
+          pageId={topicId}
+          pageLink={l}
+          isFirst={i === 0}
+          isLast={i === children.length - 1}
+          index={i}
+          outer={outer}
+        />
+      ))}
+      {children.length === 0 && empty}
+    </div>
   )
 }
 

@@ -3,12 +3,21 @@ import { BubbleMenu } from '@tiptap/react/menus'
 import { useState } from 'react'
 import { backgroundColor, COLORS, textColor } from '../colors'
 
+/** Tipi di riga di un titolo: testo normale (0) o titolo di livello da 1 a 3. */
+const LEVELS: [number, string, string][] = [
+  [0, 'Testo', 'Testo normale'],
+  [1, 'T1', 'Titolo 1 (il più grande)'],
+  [2, 'T2', 'Titolo 2'],
+  [3, 'T3', 'Titolo 3'],
+]
+
 /**
  * Menu che compare sopra il testo selezionato, come in Notion: grassetto,
  * corsivo, sottolineato, barrato, codice, link, colori e «togli la
- * formattazione».
+ * formattazione». Con `levels` offre anche il tipo di riga (testo normale o
+ * titolo, per i titoli dei blocchi); con `math` falso non offre le formule.
  */
-export function FormatMenu({ editor }: { editor: Editor }) {
+export function FormatMenu({ editor, levels = false, math = true }: { editor: Editor; levels?: boolean; math?: boolean }) {
   const [colorsOpen, setColorsOpen] = useState(false)
   // Lo stato dei pulsanti si aggiorna quando cambia la selezione.
   const state = useEditorState({
@@ -20,6 +29,7 @@ export function FormatMenu({ editor }: { editor: Editor }) {
       strike: e.isActive('strike'),
       code: e.isActive('code'),
       link: e.isActive('link'),
+      level: [1, 2, 3].find((level) => e.isActive('heading', { level })) ?? 0,
       color: (e.getAttributes('textStyle').color as string | undefined) ?? '',
       background: (e.getAttributes('textStyle').backgroundColor as string | undefined) ?? '',
     }),
@@ -50,13 +60,24 @@ export function FormatMenu({ editor }: { editor: Editor }) {
 
   return (
     <BubbleMenu editor={editor} className="format-menu" options={{ placement: 'top', offset: 8 }}>
+      {levels &&
+        LEVELS.map(([level, label, title]) =>
+          button(
+            label,
+            title,
+            state.level === level,
+            () => (level === 0 ? chain().setParagraph().run() : chain().setHeading({ level: level as 1 | 2 | 3 }).run()),
+            level === 3 ? 'format-menu__level format-menu__level--last' : 'format-menu__level',
+          ),
+        )}
       {button('B', 'Grassetto (Ctrl+B)', state.bold, () => chain().toggleBold().run(), 'format-menu__bold')}
       {button('i', 'Corsivo (Ctrl+I)', state.italic, () => chain().toggleItalic().run(), 'format-menu__italic')}
       {button('U', 'Sottolineato (Ctrl+U)', state.underline, () => chain().toggleUnderline().run(), 'format-menu__underline')}
       {button('S', 'Barrato (Ctrl+Maiusc+S)', state.strike, () => chain().toggleStrike().run(), 'format-menu__strike')}
       {button('<>', 'Codice dentro la riga (Ctrl+E)', state.code, () => chain().toggleCode().run(), 'format-menu__code')}
       {button('Link', 'Link', state.link, editLink)}
-      {button('√x', 'Trasforma in formula (Ctrl+Maiusc+E)', false, () => chain().selectionToMath().run(), 'format-menu__math')}
+      {math &&
+        button('√x', 'Trasforma in formula (Ctrl+Maiusc+E)', false, () => chain().selectionToMath().run(), 'format-menu__math')}
       <span className="format-menu__colors">
         {button('A', 'Colore del testo e dello sfondo', colorsOpen, () => setColorsOpen(!colorsOpen), 'format-menu__color')}
         {colorsOpen && (

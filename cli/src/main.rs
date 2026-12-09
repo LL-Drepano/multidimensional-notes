@@ -158,6 +158,23 @@ enum Command {
     Unpin { block: String },
     /// Sposta un blocco di una posizione nella pagina di un argomento.
     Move { block: String, topic: String, direction: Direction },
+    /// Rende un blocco un gruppo: nelle pagine mostra dentro di sé i blocchi
+    /// collegati a lui e, compresso, mostra solo il suo titolo.
+    Group { block: String },
+    /// Fa tornare un gruppo un blocco normale; i suoi blocchi restano
+    /// collegati a lui.
+    Ungroup { block: String },
+    /// Sposta un blocco dalla pagina di FROM a quella di TO (per esempio da
+    /// una pagina a un suo gruppo), con la stessa prospettiva, lo stesso tipo
+    /// e lo stesso passaggio evidenziato.
+    MoveInto {
+        block: String,
+        from: String,
+        to: String,
+        /// Posizione nella pagina di TO, contando da 1 (predefinita: in fondo).
+        #[arg(long)]
+        position: Option<usize>,
+    },
     /// Aggiorna la cartella di esportazione: un file Markdown per pagina e
     /// notes.json con tutti i dati. I comandi che modificano le note la
     /// aggiornano già da soli.
@@ -363,12 +380,18 @@ fn run(cli: Cli) -> AnyResult<()> {
                 .collect();
             let condition_text = b.condition.as_ref().map(|c| describe(&store, c));
             let value = json!({
-                "id": b.id, "title": b.title, "pinned": b.pinned, "tags": b.tags, "text": text,
+                "id": b.id, "title": b.title, "pinned": b.pinned, "group": b.is_group, "tags": b.tags, "text": text,
                 "perspectives": perspectives, "blocks": children,
                 "condition": b.condition, "conditionText": condition_text, "found": found,
             });
             out.print(value, || {
-                let mut s = format!("{}  [{}]{}\n", label(&b), b.id, if b.pinned { "  (fissato)" } else { "" });
+                let mut s = format!(
+                    "{}  [{}]{}{}\n",
+                    label(&b),
+                    b.id,
+                    if b.pinned { "  (fissato)" } else { "" },
+                    if b.is_group { "  (gruppo)" } else { "" }
+                );
                 if !b.tags.is_empty() {
                     s += &format!("Tag: {}\n", b.tags.iter().map(|t| format!("#{t}")).collect::<Vec<_>>().join(" "));
                 }
@@ -610,6 +633,24 @@ fn run(cli: Cli) -> AnyResult<()> {
             let b = store.resolve(&block)?;
             store.set_pinned(&b.id, false)?;
             out.done(&format!("«{}» tolto dalla barra laterale.", label(&b)), Value::Null);
+        }
+        Command::Group { block } => {
+            let b = store.resolve(&block)?;
+            store.set_group(&b.id, true)?;
+            out.done(&format!("«{}» ora è un gruppo.", label(&b)), Value::Null);
+        }
+        Command::Ungroup { block } => {
+            let b = store.resolve(&block)?;
+            store.set_group(&b.id, false)?;
+            out.done(&format!("«{}» ora è un blocco normale.", label(&b)), Value::Null);
+        }
+        Command::MoveInto { block, from, to, position } => {
+            let b = store.resolve(&block)?;
+            let f = store.resolve(&from)?;
+            let t = store.resolve(&to)?;
+            let link = linked(&store, &b, &f)?;
+            store.move_link_into(&link.id, &t.id, position.map_or(usize::MAX, |p| p.saturating_sub(1)))?;
+            out.done(&format!("«{}» spostato da «{}» a «{}».", label(&b), label(&f), label(&t)), Value::Null);
         }
         Command::Move { block, topic, direction } => {
             let b = store.resolve(&block)?;

@@ -24,6 +24,8 @@ export function withBlock(data: Data, fields: Partial<Block> & { id: Id }): Data
     font: '',
     icon: '',
     cover: '',
+    titleDoc: null,
+    isGroup: false,
     ...fields,
   }
   return { ...data, blocks: { ...data.blocks, [block.id]: block } }

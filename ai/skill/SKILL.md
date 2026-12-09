@@ -24,6 +24,8 @@ When the environment variable `CLAUDE_CONFIG_DIR` is set, the skill folder is `$
 - **Tags**: free labels on a block, stored in a normal form (lowercase, no leading `#`, hyphens instead of spaces: «#Da Studiare» becomes `da-studiare`). Reuse existing tags (`mdnotes tags`) instead of creating near-duplicates.
 - **Link type** (kind): an optional label of a link, such as «implementazione», «fondamento matematico», «esempio» or «parte di». `mdnotes kinds` lists the available types; a new type is added to the list when you first use it. Prefer an existing type when one fits.
 - **Dynamic page**: a page with a **condition**. Instead of (or besides) the blocks linked to it by hand, it shows every block that satisfies the condition, computed again whenever the notes change. A condition is a list of rules, all required (default) or at least one (`--any`): linked to a topic (optionally with a link type), linked to any topic with a link type, has a tag, contains words (as in `search`); each rule can be negated. `show` prints the condition and the blocks found; `pages` marks dynamic pages.
+- **Group**: a block that, in every page where it appears, shows the blocks linked to it inside itself, in order; collapsed, it shows only its title. Use a group to gather some blocks of a page under one name (for example «Argomenti prioritari»): create the group in the page, make it a group with `group`, then move the blocks into it with `move-into BLOCK PAGE GROUP`, which keeps their perspectives. A block with blocks of its own that is not a group is shown in other pages with its title and text only and opens as a page.
+- **Title formatting**: in the app a title can be formatted like text (normal text or a heading of level 1 to 3, bold, colours). `set-title` keeps the title's level but removes bold and colours.
 - **Pinned** blocks appear in the app's sidebar.
 
 ## Commands
@@ -43,13 +45,15 @@ Every BLOCK or TOPIC argument is a block id or a block title (case is ignored). 
 | `mdnotes new-page TITLE [--unpinned]` | Create a page (pinned unless `--unpinned`). |
 | `mdnotes new-block --in TOPIC [--title T] [--text TEXT] [--perspective P] [--kind K]` | Create a block at the end of TOPIC's page. |
 | `mdnotes set-text BLOCK TEXT` | Replace the main text. |
-| `mdnotes set-title BLOCK TITLE` | Change the title. |
+| `mdnotes set-title BLOCK TITLE` | Change the title (its level stays, bold and colours are removed). |
 | `mdnotes link BLOCK TOPIC [--perspective P] [--kind K]` | Link a block to another topic. |
 | `mdnotes perspective BLOCK TOPIC TEXT` | Replace the perspective of BLOCK for TOPIC. |
 | `mdnotes highlight BLOCK TOPIC TEXT` | Highlight TEXT (a passage of the main text, within one paragraph) in the perspective of TOPIC (`""` removes it). |
 | `mdnotes set-kind BLOCK TOPIC KIND` | Set the type of the link between BLOCK and TOPIC (`""` removes it). |
 | `mdnotes unlink BLOCK TOPIC` | Remove a block from TOPIC's page (the block stays on its other pages). |
 | `mdnotes move BLOCK TOPIC up\|down` | Move a block one place in TOPIC's page. |
+| `mdnotes move-into BLOCK FROM TO [--position N]` | Move a block from FROM's page to TO's page (for example into a group of that page, or out of it), at the end or at position N (from 1), keeping perspective, link type and highlight. |
+| `mdnotes group BLOCK` / `mdnotes ungroup BLOCK` | Make a block a group, or a normal block again (its blocks stay linked to it). |
 | `mdnotes condition PAGE [--any] [--linked TOPIC[=KIND]]... [--kind KIND]... [--tag TAG]... [--text WORDS]... [--not-linked …] [--not-kind …] [--not-tag …] [--not-text …]` | Make PAGE a dynamic page with these rules, replacing its previous condition. Example: `condition "Da ripassare" --linked Python --linked Matematica --not-tag fatto`. |
 | `mdnotes condition PAGE --clear` | Make PAGE a normal page again (blocks linked by hand stay). |
 | `mdnotes pin BLOCK` / `mdnotes unpin BLOCK` | Add to or remove from the sidebar. |

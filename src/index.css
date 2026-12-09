@@ -234,21 +234,25 @@ select:focus {
 
 /*
  * Elementi che compaiono solo quando il mouse è sopra il contenitore
- * (classe «reveal») o quando il contenitore ha il fuoco della tastiera.
+ * (classe «reveal») o quando il contenitore ha il fuoco della tastiera. In un
+ * gruppo compaiono solo quelli della scheda più interna sotto il mouse: non
+ * anche quelli del gruppo che la contiene.
  */
 .reveal .tags__input,
 .reveal .block__actions,
-.block__title:placeholder-shown {
+.block__title .is-editor-empty::before {
   opacity: 0;
   transition: opacity 0.12s;
 }
 
-.reveal:hover .tags__input,
-.reveal:focus-within .tags__input,
-.reveal:hover > .block__head .block__actions,
-.reveal:focus-within > .block__head .block__actions,
-.reveal:hover > .block__head .block__title:placeholder-shown,
-.block__title:focus {
+.page__header.reveal:hover .tags__input,
+.page__header.reveal:focus-within .tags__input,
+.block:hover:not(:has(.block:hover)) > .block__head .tags__input,
+.block:focus-within:not(:has(.block:focus-within)) > .block__head .tags__input,
+.block:hover:not(:has(.block:hover)) > .block__head .block__actions,
+.block:focus-within:not(:has(.block:focus-within)) > .block__head .block__actions,
+.block:hover:not(:has(.block:hover)) > .block__head .block__title .is-editor-empty::before,
+.block__title:focus-within .is-editor-empty::before {
   opacity: 1;
 }
 
@@ -468,20 +472,31 @@ select:focus {
   gap: 0.5rem;
 }
 
+/* Titolo della pagina: si formatta come quello dei blocchi, ma ha sempre la stessa grandezza. */
 .page__title {
   flex: 1;
-  font-size: 2.5rem;
-  font-weight: 700;
-  line-height: 1.2;
-  border: none;
-  background: none;
-  padding: 0;
   min-width: 0;
 }
 
-.page__title::placeholder,
-.block__title::placeholder {
+.page__title .tiptap > * {
+  margin: 0;
+  font-size: 2.5rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.page__title .tiptap,
+.block__title .tiptap {
+  outline: none;
+}
+
+.page__title .is-editor-empty::before,
+.block__title .is-editor-empty::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
   color: var(--faint);
+  pointer-events: none;
 }
 
 .page__parents {
@@ -742,7 +757,7 @@ select:focus {
   cursor: grab;
 }
 
-.reveal:hover > .block__head .block__gutter button,
+.block:hover:not(:has(.block:hover)) > .block__head .block__gutter button,
 .block__gutter button:focus-visible,
 .block--collapsed .block__toggle {
   opacity: 1;
@@ -769,14 +784,75 @@ body.dragging-block * {
   user-select: none;
 }
 
+/*
+ * Titolo di un blocco: testo normale o titolo di livello 1, 2 o 3, con le
+ * stesse grandezze del testo dei blocchi. Il margine a sinistra (+, ⠿ e
+ * triangolo) è alto quanto la riga del titolo.
+ */
 .block__title {
   flex: 1;
   min-width: 8rem;
-  font-size: 1.15rem;
-  font-weight: 600;
+}
+
+.block__title .tiptap > * {
+  margin: 0;
+}
+
+.block__title .tiptap > p {
+  line-height: 1.6;
+}
+
+.block__title .tiptap > h1,
+.block__title .tiptap > h2,
+.block__title .tiptap > h3 {
+  line-height: 1.3;
+}
+
+.block__title .tiptap > h1 {
+  font-size: 1.75rem;
+}
+
+.block__title .tiptap > h2 {
+  font-size: 1.4rem;
+}
+
+.block__title .tiptap > h3 {
+  font-size: 1.2rem;
+}
+
+.block--t1 > .block__head > .block__gutter {
+  height: 2.3rem;
+}
+
+.block--t2 > .block__head > .block__gutter {
+  height: 1.85rem;
+}
+
+/* Gruppo: il triangolo resta visibile e i blocchi del gruppo sono rientrati sotto il nome. */
+.block--group > .block__head .block__toggle {
+  opacity: 1;
+}
+
+.block__children {
+  margin: 0.3rem 0 0 1.6rem;
+}
+
+.block-list__empty {
+  margin: 0;
+  padding: 0.5rem 0;
+  border-top: 1px dashed var(--border);
+  color: var(--faint);
+  font-size: 0.85rem;
+}
+
+.block-list__new {
   border: none;
-  background: none;
   padding: 0;
+  color: var(--muted);
+  font-size: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--border);
+  text-underline-offset: 3px;
 }
 
 .block--collapsed {
@@ -985,6 +1061,14 @@ body.dragging-block * {
 .format-menu__button--active {
   color: var(--accent);
   background: var(--accent-soft);
+}
+
+.format-menu__level {
+  font-size: 0.8rem;
+}
+
+.format-menu__level--last {
+  margin-right: 0.3rem;
 }
 
 .format-menu__bold {

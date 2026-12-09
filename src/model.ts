@@ -29,6 +29,42 @@ export interface Block {
   icon: string
   /** Copertina della pagina: vuoto, un'immagine («files/<nome>») o una sfumatura («gradient:1» … «gradient:8»). */
   cover: string
+  /**
+   * Titolo con la sua formattazione: documento Tiptap con un solo elemento,
+   * un paragrafo o un titolo di livello da 1 a 3. `title` ne è il testo
+   * semplice. null per i titoli mai formattati (vedi titleDocOf).
+   */
+  titleDoc: JSONContent | null
+  /** Un gruppo mostra dentro di sé i blocchi collegati a lui; compresso, mostra solo il titolo. */
+  isGroup: boolean
+}
+
+/** Livello dei titoli mai formattati: è quello con cui si mostravano prima che i titoli si potessero formattare. */
+export const DEFAULT_TITLE_LEVEL = 3
+
+/**
+ * Documento del titolo di un blocco: quello salvato oppure, per un titolo mai
+ * formattato, un titolo di livello DEFAULT_TITLE_LEVEL con il testo del titolo
+ * (un paragrafo vuoto se il titolo è vuoto), come `title_doc_of` in Rust.
+ */
+export function titleDocOf(block: Block): JSONContent {
+  if (block.titleDoc) return block.titleDoc
+  if (!block.title) return { type: 'doc', content: [{ type: 'paragraph' }] }
+  return {
+    type: 'doc',
+    content: [{ type: 'heading', attrs: { level: DEFAULT_TITLE_LEVEL }, content: [{ type: 'text', text: block.title }] }],
+  }
+}
+
+/** Livello del titolo di un blocco: 0 per il testo normale, da 1 a 3 per i titoli. */
+export function titleLevel(block: Block): number {
+  const first = titleDocOf(block).content?.[0]
+  return first?.type === 'heading' ? Number(first.attrs?.level ?? DEFAULT_TITLE_LEVEL) : 0
+}
+
+/** Testo semplice del documento di un titolo, su una sola riga. */
+export function titleText(doc: JSONContent): string {
+  return docToText(doc).replace(/[\r\n]/g, ' ')
 }
 
 /**

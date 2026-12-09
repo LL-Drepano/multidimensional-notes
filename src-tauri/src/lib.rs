@@ -80,9 +80,17 @@ fn create_page(state: State<AppState>, title: String) -> CmdResult<Created> {
 /// Crea un blocco vuoto nella pagina dell'argomento: in fondo, oppure nella
 /// posizione indicata (contando da 0). Restituisce i dati e il nuovo blocco.
 #[tauri::command]
-fn create_block_in(state: State<AppState>, topic_id: String, position: Option<usize>) -> CmdResult<Created> {
+fn create_block_in(
+    state: State<AppState>,
+    topic_id: String,
+    position: Option<usize>,
+    group: Option<bool>,
+) -> CmdResult<Created> {
     modify(&state, |s| {
         let id = s.create_block_in(&topic_id)?;
+        if group == Some(true) {
+            s.set_group(&id, true)?;
+        }
         if let Some(position) = position {
             let link = s.link_between(&id, &topic_id)?;
             s.move_link_to(&link.id, position)?;
@@ -97,8 +105,13 @@ fn set_content(state: State<AppState>, id: String, content: Value) -> CmdResult<
 }
 
 #[tauri::command]
-fn set_title(state: State<AppState>, id: String, title: String) -> CmdResult<()> {
-    modify(&state, |s| s.set_title(&id, &title))
+fn set_title_doc(state: State<AppState>, id: String, doc: Value) -> CmdResult<()> {
+    modify(&state, |s| s.set_title_doc(&id, &doc))
+}
+
+#[tauri::command]
+fn set_group(state: State<AppState>, id: String, group: bool) -> CmdResult<Data> {
+    change(&state, |s| s.set_group(&id, group))
 }
 
 #[tauri::command]
@@ -260,6 +273,11 @@ fn move_link_to(state: State<AppState>, link_id: String, position: usize) -> Cmd
 }
 
 #[tauri::command]
+fn move_link_into(state: State<AppState>, link_id: String, topic_id: String, position: usize) -> CmdResult<Data> {
+    change(&state, |s| s.move_link_into(&link_id, &topic_id, position))
+}
+
+#[tauri::command]
 fn delete_block(state: State<AppState>, id: String) -> CmdResult<Deleted> {
     modify(&state, |s| {
         let deleted = s.delete_block(&id)?;
@@ -354,7 +372,8 @@ pub fn run() {
             create_page,
             create_block_in,
             set_content,
-            set_title,
+            set_title_doc,
+            set_group,
             set_pinned,
             set_font,
             set_icon,
@@ -375,6 +394,7 @@ pub fn run() {
             move_link,
             delete_block,
             move_link_to,
+            move_link_into,
             restore_block,
             restore_link,
             reset_demo,

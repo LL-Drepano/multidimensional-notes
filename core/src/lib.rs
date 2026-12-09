@@ -4,7 +4,7 @@
 //! [`Store`], che applica gli stessi controlli per l'app desktop e per gli
 //! strumenti a riga di comando.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -49,6 +49,58 @@ pub struct Block {
     /// sfumatura (`gradient:1` … `gradient:8`, vedi [`set_cover`](Store::set_cover)).
     #[serde(default)]
     pub cover: String,
+    /// Titolo con la sua formattazione: documento Tiptap con un solo elemento,
+    /// un paragrafo o un titolo di livello da 1 a 3, con grassetto, colori e
+    /// gli altri segni del testo. `title` ne è il testo semplice. `None` per i
+    /// titoli mai formattati, che si mostrano come titoli di livello 3 (vedi
+    /// [`title_doc_of`]).
+    #[serde(default)]
+    pub title_doc: Option<Value>,
+    /// Un gruppo mostra dentro di sé, nelle pagine in cui compare, i blocchi
+    /// collegati a lui; compresso, mostra solo il titolo.
+    #[serde(default)]
+    pub is_group: bool,
+}
+
+/// Livello dei titoli mai formattati: è quello con cui si mostravano prima che
+/// i titoli si potessero formattare.
+pub const DEFAULT_TITLE_LEVEL: u64 = 3;
+
+/// Documento del titolo di un blocco: quello salvato oppure, per un titolo mai
+/// formattato, un titolo di livello [`DEFAULT_TITLE_LEVEL`] con il testo del
+/// titolo (un paragrafo vuoto se il titolo è vuoto).
+pub fn title_doc_of(block: &Block) -> Value {
+    if let Some(doc) = &block.title_doc {
+        return doc.clone();
+    }
+    title_doc_with_text(None, &block.title)
+}
+
+/// Documento del titolo con il testo indicato, senza formattazione. Mantiene
+/// il tipo di elemento di `old` (paragrafo o titolo, con il livello); senza
+/// `old` un testo diventa un titolo di livello [`DEFAULT_TITLE_LEVEL`] e il
+/// testo vuoto un paragrafo.
+fn title_doc_with_text(old: Option<&Value>, text: &str) -> Value {
+    let mut node = match old.and_then(|d| d.pointer("/content/0")) {
+        Some(first) => {
+            let mut node = json!({ "type": first.get("type").cloned().unwrap_or(json!("paragraph")) });
+            if let Some(attrs) = first.get("attrs") {
+                node["attrs"] = attrs.clone();
+            }
+            node
+        }
+        None if text.is_empty() => json!({ "type": "paragraph" }),
+        None => json!({ "type": "heading", "attrs": { "level": DEFAULT_TITLE_LEVEL } }),
+    };
+    if !text.is_empty() {
+        node["content"] = json!([{ "type": "text", "text": text }]);
+    }
+    json!({ "type": "doc", "content": [node] })
+}
+
+/// Testo semplice del documento di un titolo, su una sola riga.
+pub fn title_text(doc: &Value) -> String {
+    doc_to_plain_text(doc).replace(['\r', '\n'], " ")
 }
 
 /// Caratteri che si possono scegliere per una pagina, oltre a quello predefinito (vuoto).
@@ -266,6 +318,10 @@ pub enum Error {
     SelfLink,
     #[error("«{block}» non è collegato a «{topic}»")]
     NotLinked { block: String, topic: String },
+    #[error("«{block}» è già collegato a «{topic}»")]
+    AlreadyLinked { block: String, topic: String },
+    #[error("un gruppo non può stare dentro sé stesso né dentro uno dei gruppi che contiene")]
+    GroupCycle,
     #[error("il testo principale del blocco non contiene «{0}»")]
     HighlightNotInText(String),
     #[error("il tag è vuoto")]
@@ -403,7 +459,8 @@ CREATE VIRTUAL TABLE search_index USING fts5(
 ";
 
 const LINK_COLUMNS: &str = "id, block_id, topic_id, perspective, ord, kind, highlight";
-const BLOCK_COLUMNS: &str = "id, title, content, pinned, created_at, updated_at, condition, font, icon, cover";
+const BLOCK_COLUMNS: &str =
+    "id, title, content, pinned, created_at, updated_at, condition, font, icon, cover, title_doc, is_group";
 
 /// Accesso ai dati salvati in un database SQLite.
 pub struct Store {
@@ -490,6 +547,14 @@ impl Store {
                 "ALTER TABLE blocks ADD COLUMN icon TEXT NOT NULL DEFAULT '';
                  ALTER TABLE blocks ADD COLUMN cover TEXT NOT NULL DEFAULT '';
                  PRAGMA user_version = 7;",
+            )?;
+        }
+        if version < 8 {
+            // Titoli formattati e gruppi di blocchi (9 dicembre 2026).
+            self.conn.execute_batch(
+                "ALTER TABLE blocks ADD COLUMN title_doc TEXT NOT NULL DEFAULT '';
+                 ALTER TABLE blocks ADD COLUMN is_group INTEGER NOT NULL DEFAULT 0;
+                 PRAGMA user_version = 8;",
             )?;
         }
         // L'indice si costruisce quando lo schema è completo. Dalla versione 6 il
@@ -709,11 +774,14 @@ impl Store {
                 r.get::<_, String>(7)?,
                 r.get::<_, String>(8)?,
                 r.get::<_, String>(9)?,
+                r.get::<_, String>(10)?,
+                r.get::<_, bool>(11)?,
             ))
         })?;
         let mut blocks = Vec::new();
         for row in rows {
-            let (id, title, content, pinned, created_at, updated_at, condition, font, icon, cover) = row?;
+            let (id, title, content, pinned, created_at, updated_at, condition, font, icon, cover, title_doc, is_group) =
+                row?;
             blocks.push(Block {
                 id,
                 title,
@@ -726,6 +794,8 @@ impl Store {
                 font,
                 icon,
                 cover,
+                title_doc: if title_doc.is_empty() { None } else { Some(serde_json::from_str(&title_doc)?) },
+                is_group,
             });
         }
         let mut stmt = self.conn.prepare("SELECT tag FROM block_tags WHERE block_id = ?1 ORDER BY tag")?;
@@ -793,9 +863,31 @@ impl Store {
         self.reindex_block(id)
     }
 
+    /// Cambia il testo del titolo. Un titolo formattato mantiene il tipo di
+    /// elemento (paragrafo o titolo con il suo livello) ma perde i segni come
+    /// grassetto e colori.
     pub fn set_title(&self, id: &str, title: &str) -> Result<()> {
+        let block = self.block(id)?;
+        if let Some(old) = &block.title_doc {
+            let doc = title_doc_with_text(Some(old), title);
+            self.update_block(id, "title_doc", &serde_json::to_string(&doc)?)?;
+        }
         self.update_block(id, "title", &title)?;
         self.reindex_block(id)
+    }
+
+    /// Cambia il titolo con la sua formattazione (vedi [`Block::title_doc`]);
+    /// il testo semplice del titolo si ricava dal documento.
+    pub fn set_title_doc(&self, id: &str, doc: &Value) -> Result<()> {
+        self.update_block(id, "title_doc", &serde_json::to_string(doc)?)?;
+        self.update_block(id, "title", &title_text(doc))?;
+        self.reindex_block(id)
+    }
+
+    /// Rende il blocco un gruppo (vedi [`Block::is_group`]) o lo fa tornare un
+    /// blocco normale. I blocchi collegati a lui restano collegati.
+    pub fn set_group(&self, id: &str, is_group: bool) -> Result<()> {
+        self.update_block(id, "is_group", &is_group)
     }
 
     pub fn set_pinned(&self, id: &str, pinned: bool) -> Result<()> {
@@ -899,8 +991,12 @@ impl Store {
             Some(c) => serde_json::to_string(c)?,
             None => String::new(),
         };
+        let title_doc = match &b.title_doc {
+            Some(doc) => serde_json::to_string(doc)?,
+            None => String::new(),
+        };
         self.conn.execute(
-            &format!("INSERT INTO blocks ({BLOCK_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"),
+            &format!("INSERT INTO blocks ({BLOCK_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)"),
             params![
                 b.id,
                 b.title,
@@ -911,7 +1007,9 @@ impl Store {
                 condition,
                 b.font,
                 b.icon,
-                b.cover
+                b.cover,
+                title_doc,
+                b.is_group
             ],
         )?;
         for tag in &b.tags {
@@ -1056,6 +1154,59 @@ impl Store {
         let moved = siblings.remove(i);
         siblings.insert(position.min(siblings.len()), moved);
         self.renumber(&siblings)
+    }
+
+    /// Sposta un blocco dalla pagina del suo argomento a quella di un altro
+    /// argomento, nella posizione indicata (contando da 0): per esempio da
+    /// una pagina a un gruppo della pagina, o viceversa. Il collegamento
+    /// mantiene prospettiva, tipo e passaggio evidenziato. Se l'argomento è
+    /// lo stesso, è come [`move_link_to`](Store::move_link_to).
+    pub fn move_link_into(&mut self, link_id: &str, topic_id: &str, position: usize) -> Result<()> {
+        let link = self.link_by_id(link_id)?;
+        if link.topic_id == topic_id {
+            return self.move_link_to(link_id, position);
+        }
+        if link.block_id == topic_id {
+            return Err(Error::SelfLink);
+        }
+        let topic = self.block(topic_id)?;
+        if self.link_between(&link.block_id, topic_id).is_ok() {
+            let block = self.block(&link.block_id)?;
+            return Err(Error::AlreadyLinked { block: block.title, topic: topic.title });
+        }
+        if self.shows_inside(&link.block_id, topic_id)? {
+            return Err(Error::GroupCycle);
+        }
+        let old: Vec<Link> = self.links_of_topic(&link.topic_id)?.into_iter().filter(|l| l.id != link_id).collect();
+        let mut new = self.links_of_topic(topic_id)?;
+        new.insert(position.min(new.len()), link.clone());
+        let tx = self.conn.transaction()?;
+        tx.execute("UPDATE links SET topic_id = ?1 WHERE id = ?2", params![topic_id, link_id])?;
+        for (order, l) in old.iter().enumerate().chain(new.iter().enumerate()) {
+            tx.execute("UPDATE links SET ord = ?1 WHERE id = ?2", params![order as i64, l.id])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Vero se `group` è un gruppo che mostra dentro di sé `target`, fra i
+    /// suoi blocchi o dentro uno dei suoi gruppi: mettere `group` dentro
+    /// `target` lo farebbe comparire dentro sé stesso.
+    fn shows_inside(&self, group: &str, target: &str) -> Result<bool> {
+        let mut seen = HashSet::new();
+        let mut queue = vec![group.to_string()];
+        while let Some(id) = queue.pop() {
+            if !seen.insert(id.clone()) || !self.block(&id)?.is_group {
+                continue;
+            }
+            for link in self.links_of_topic(&id)? {
+                if link.block_id == target {
+                    return Ok(true);
+                }
+                queue.push(link.block_id);
+            }
+        }
+        Ok(false)
     }
 
     /// Salva l'ordine dei collegamenti di una pagina: 0, 1, 2… nell'ordine dato.
@@ -1242,6 +1393,97 @@ mod tests {
     }
 
     #[test]
+    fn il_titolo_si_formatta_e_il_testo_semplice_lo_segue() {
+        let mut s = store();
+        // Un titolo mai formattato si mostra come titolo di livello 3; un titolo vuoto come paragrafo.
+        let python = s.block("python").unwrap();
+        assert_eq!(title_doc_of(&python)["content"][0]["attrs"]["level"], 3);
+        assert_eq!(title_doc_of(&python)["content"][0]["content"][0]["text"], "Python");
+        let id = s.create_block("", None, false).unwrap();
+        assert_eq!(title_doc_of(&s.block(&id).unwrap())["content"][0], json!({ "type": "paragraph" }));
+
+        let doc = json!({ "type": "doc", "content": [{ "type": "heading", "attrs": { "level": 1 }, "content": [
+            { "type": "text", "text": "Argomenti " },
+            { "type": "text", "text": "prioritari", "marks": [{ "type": "bold" }] }
+        ] }] });
+        s.set_title_doc(&id, &doc).unwrap();
+        let block = s.block(&id).unwrap();
+        assert_eq!(block.title, "Argomenti prioritari");
+        assert_eq!(block.title_doc, Some(doc));
+        assert_eq!(found(&s, "prioritari"), [id.clone()]);
+
+        // Il titolo cambiato come testo semplice (per esempio da mdnotes) resta di livello 1, senza grassetto.
+        s.set_title(&id, "Priorità").unwrap();
+        let block = s.block(&id).unwrap();
+        assert_eq!(block.title, "Priorità");
+        assert_eq!(
+            block.title_doc.unwrap(),
+            json!({ "type": "doc", "content": [{ "type": "heading", "attrs": { "level": 1 },
+                "content": [{ "type": "text", "text": "Priorità" }] }] })
+        );
+        // Un titolo mai formattato resta senza documento.
+        s.set_title("python", "Python 3").unwrap();
+        assert_eq!(s.block("python").unwrap().title_doc, None);
+    }
+
+    #[test]
+    fn un_blocco_si_sposta_in_un_gruppo_e_ne_esce() {
+        let mut s = store();
+        let group = s.create_block_in("python").unwrap();
+        s.set_group(&group, true).unwrap();
+        assert!(s.block(&group).unwrap().is_group);
+        let a = s.create_block_in("python").unwrap();
+        let b = s.create_block_in("python").unwrap();
+        let link = s.link_between("transformer", "python").unwrap();
+        s.set_perspective(&link.id, "Con PyTorch.").unwrap();
+
+        // Dentro il gruppo il collegamento mantiene la prospettiva; le due pagine si rinumerano.
+        s.move_link_into(&link.id, &group, 0).unwrap();
+        assert_eq!(blocks_in(&s, "python"), [group.clone(), a.clone(), b.clone()]);
+        assert_eq!(blocks_in(&s, &group), ["transformer".to_string()]);
+        let moved = s.link_by_id(&link.id).unwrap();
+        assert_eq!((moved.topic_id.as_str(), moved.perspective.as_str(), moved.order), (group.as_str(), "Con PyTorch.", 0));
+        let orders: Vec<i64> = s.links_of_topic("python").unwrap().iter().map(|l| l.order).collect();
+        assert_eq!(orders, [0, 1, 2]);
+        let b_link = s.link_between(&b, "python").unwrap();
+        s.move_link_into(&b_link.id, &group, 0).unwrap();
+        assert_eq!(blocks_in(&s, &group), [b.clone(), "transformer".to_string()]);
+
+        // Fuori dal gruppo, nella posizione indicata della pagina.
+        s.move_link_into(&b_link.id, "python", 1).unwrap();
+        assert_eq!(blocks_in(&s, "python"), [group.clone(), b.clone(), a.clone()]);
+
+        // Un gruppo non va dentro sé stesso né dentro un gruppo che contiene; un blocco non si collega due volte.
+        let inner = s.create_block_in(&group).unwrap();
+        s.set_group(&inner, true).unwrap();
+        let group_link = s.link_between(&group, "python").unwrap();
+        assert!(matches!(s.move_link_into(&group_link.id, &group, 0), Err(Error::SelfLink)));
+        assert!(matches!(s.move_link_into(&group_link.id, &inner, 0), Err(Error::GroupCycle)));
+        s.link(&a, &group, "").unwrap();
+        let a_link = s.link_between(&a, "python").unwrap();
+        assert!(matches!(s.move_link_into(&a_link.id, &group, 0), Err(Error::AlreadyLinked { .. })));
+        assert_eq!(blocks_in(&s, "python"), [group.clone(), b, a]);
+        // Un gruppo che torna un blocco normale mantiene i suoi blocchi.
+        s.set_group(&group, false).unwrap();
+        assert_eq!(blocks_in(&s, &group).len(), 3);
+    }
+
+    #[test]
+    fn un_gruppo_eliminato_si_ripristina_con_titolo_formattato() {
+        let mut s = store();
+        let group = s.create_block_in("python").unwrap();
+        s.set_group(&group, true).unwrap();
+        s.set_title_doc(&group, &json!({ "type": "doc", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Gruppo" }] }] }))
+            .unwrap();
+        let link = s.link_between("transformer", "python").unwrap();
+        s.move_link_into(&link.id, &group, 0).unwrap();
+        let before = s.load().unwrap();
+        let deleted = s.delete_block(&group).unwrap();
+        s.restore_block(&deleted).unwrap();
+        assert_eq!(s.load().unwrap(), before);
+    }
+
+    #[test]
     fn una_pagina_si_puo_collegare_a_un_altra_pagina() {
         let mut s = store();
         s.link("reti-neurali", "machine-learning", "").unwrap();
@@ -1423,7 +1665,9 @@ mod tests {
         assert_eq!(found(&s, "prospettiva"), ["b"]);
         assert_eq!(s.kinds().unwrap(), DEFAULT_KINDS);
         let version: i64 = s.conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 7);
+        assert_eq!(version, 8);
+        assert_eq!(s.block("a").unwrap().title_doc, None);
+        assert!(!s.block("a").unwrap().is_group);
         assert_eq!(s.block("a").unwrap().font, "");
         assert_eq!(s.block("a").unwrap().icon, "");
         assert_eq!(s.block("a").unwrap().cover, "");

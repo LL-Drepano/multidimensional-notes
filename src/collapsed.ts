@@ -1,26 +1,30 @@
 import type { Id } from './model'
 
 /**
- * Blocchi compressi: in una pagina, un blocco compresso mostra solo il titolo.
- * Lo stato vale per la coppia pagina-blocco (lo stesso blocco può essere
- * compresso in una pagina e intero in un'altra) ed è ricordato nel
- * localStorage della finestra, non nel database.
+ * Blocchi compressi: un blocco compresso mostra solo il titolo. Lo stato vale
+ * per la scheda, cioè per la coppia argomento-blocco: lo stesso blocco può
+ * essere compresso in una pagina e intero in un'altra; un blocco dentro un
+ * gruppo ha come argomento il gruppo. Lo stato è ricordato nel localStorage
+ * della finestra, non nel database.
  */
 const KEY = 'multidimensional-notes-collapsed'
 
-/** Chiave di un blocco in una pagina. */
-export const collapseKey = (pageId: Id, blockId: Id) => `${pageId}\n${blockId}`
+/** Scheda di un blocco: l'argomento in cui compare (pagina o gruppo) e il blocco. */
+export type CardKey = [topicId: Id, blockId: Id]
 
-/** Elenco delle chiavi dopo aver compresso (o espanso) i blocchi indicati di una pagina. */
-export function withCollapsed(keys: readonly string[], pageId: Id, blockIds: readonly Id[], collapsed: boolean): string[] {
-  const changed = new Set(blockIds.map((b) => collapseKey(pageId, b)))
+/** Chiave di un blocco in un argomento. */
+export const collapseKey = (topicId: Id, blockId: Id) => `${topicId}\n${blockId}`
+
+/** Elenco delle chiavi dopo aver compresso (o espanso) le schede indicate. */
+export function withCollapsed(keys: readonly string[], cards: readonly CardKey[], collapsed: boolean): string[] {
+  const changed = new Set(cards.map(([t, b]) => collapseKey(t, b)))
   const rest = keys.filter((k) => !changed.has(k))
   return collapsed ? [...rest, ...changed] : rest
 }
 
-/** Vero se tutti i blocchi indicati (almeno uno) sono compressi nella pagina. */
-export function allCollapsed(keys: readonly string[], pageId: Id, blockIds: readonly Id[]): boolean {
-  return blockIds.length > 0 && blockIds.every((b) => keys.includes(collapseKey(pageId, b)))
+/** Vero se tutte le schede indicate (almeno una) sono compresse. */
+export function allCollapsed(keys: readonly string[], cards: readonly CardKey[]): boolean {
+  return cards.length > 0 && cards.every(([t, b]) => keys.includes(collapseKey(t, b)))
 }
 
 export function readCollapsed(): string[] {

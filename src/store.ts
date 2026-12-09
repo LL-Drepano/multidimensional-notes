@@ -1,7 +1,7 @@
 import type { JSONContent } from '@tiptap/react'
 import { create } from 'zustand'
 import { backend } from './backend'
-import { collapseKey, readCollapsed, withCollapsed, writeCollapsed } from './collapsed'
+import { readCollapsed, withCollapsed, writeCollapsed, type CardKey } from './collapsed'
 import { blockLabel, type Condition, type Data, type Id } from './model'
 import * as ops from './operations'
 import { applyTheme, savedTheme, type Theme } from './theme'
@@ -64,10 +64,17 @@ interface State extends Data {
   open: (id: Id, focus?: Id) => void
   /**
    * Mostra un blocco: se il blocco è dentro una pagina e non contiene altri
-   * blocchi, apre la pagina che lo contiene, con il blocco espanso e al centro
-   * dello schermo (vedi operations.containingPage); altrimenti lo apre come pagina.
+   * blocchi (o è un gruppo), apre la pagina che lo contiene, con il blocco e i
+   * gruppi che lo contengono espansi e il blocco al centro dello schermo
+   * (vedi operations.blockPath); altrimenti lo apre come pagina.
    */
   show: (id: Id) => void
+  /**
+   * Apre la pagina in cui si vede l'argomento `topicId` (lui stesso, o la
+   * pagina che contiene il gruppo `topicId`), con il blocco `blockId` al
+   * centro dello schermo e i gruppi che lo contengono espansi.
+   */
+  reveal: (blockId: Id, topicId: Id) => void
   /** Blocco da mettere al centro dello schermo nella pagina aperta; null: la pagina si mostra dall'inizio. */
   focusId: Id | null
   /**
@@ -81,10 +88,10 @@ interface State extends Data {
   back: () => void
   /** Scorrimento da rimettere dopo `back`; null: la pagina si mostra dall'inizio o con `focusId` in vista. */
   restoreScroll: number | null
-  /** Blocchi mostrati solo con il titolo, come chiavi pagina-blocco (vedi collapsed.ts). */
+  /** Blocchi mostrati solo con il titolo, come chiavi argomento-blocco (vedi collapsed.ts). */
   collapsed: string[]
-  /** Comprime (o espande) i blocchi indicati nella pagina indicata. */
-  setCollapsed: (pageId: Id, blockIds: Id[], collapsed: boolean) => void
+  /** Comprime (o espande) le schede indicate, ognuna come coppia argomento-blocco. */
+  setCollapsed: (cards: CardKey[], collapsed: boolean) => void
   /** Eliminazioni che si possono annullare, dalla più vecchia alla più recente (solo in memoria). */
   undoStack: Undo[]
   /** Annulla l'ultima eliminazione. */
@@ -92,12 +99,18 @@ interface State extends Data {
   toast: Toast | null
   dismissToast: () => void
   createPage: (title: string) => void
-  /** Crea un blocco vuoto nella pagina indicata: in fondo, oppure nella posizione indicata (contando da 0). */
-  createBlockIn: (topicId: Id, position?: number) => void
+  /**
+   * Crea un blocco vuoto nella pagina indicata: in fondo, oppure nella
+   * posizione indicata (contando da 0). Con `group` il blocco è un gruppo.
+   */
+  createBlockIn: (topicId: Id, position?: number, group?: boolean) => void
   /** Blocco appena creato: la sua scheda mette il cursore nel titolo. */
   freshId: Id | null
   setContent: (id: Id, content: JSONContent) => void
-  setTitle: (id: Id, title: string) => void
+  /** Titolo con la sua formattazione (documento Tiptap di un solo elemento). */
+  setTitleDoc: (id: Id, doc: JSONContent) => void
+  /** Rende il blocco un gruppo o lo fa tornare un blocco normale. */
+  setGroup: (id: Id, group: boolean) => void
   setPinned: (id: Id, pinned: boolean) => void
   /** Carattere della pagina: vuoto (predefinito), «serif» o «mono». */
   setFont: (id: Id, font: string) => void
@@ -116,6 +129,8 @@ interface State extends Data {
   move: (linkId: Id, direction: -1 | 1) => void
   /** Sposta un blocco nella posizione indicata (contando da 0) della pagina. */
   moveTo: (linkId: Id, position: number) => void
+  /** Sposta un blocco nella pagina di un altro argomento (per esempio in un gruppo), nella posizione indicata. */
+  moveInto: (linkId: Id, topicId: Id, position: number) => void
   deleteBlock: (id: Id) => void
   resetDemo: () => void
 }
@@ -140,6 +155,9 @@ function writeCurrent(id: Id | null) {
 }
 
 const data = (s: State): Data => ({ blocks: s.blocks, links: s.links, kinds: s.kinds })
+
+/** Schede lungo una catena pagina → gruppo → … → blocco: ogni elemento nella scheda del precedente. */
+const cardsAlong = (path: Id[]): CardKey[] => path.slice(1).map((id, i) => [path[i], id])
 
 /** Schermate ricordate per Esc. */
 const MAX_HISTORY = 100
@@ -275,10 +293,16 @@ export const useStore = create<State>()((set, get) => {
     },
     show: (id) => {
       const s = get()
-      const page = ops.containingPage(data(s), id, s.view === 'page' ? s.currentId : null)
-      if (!page) return s.open(id)
-      if (s.collapsed.includes(collapseKey(page, id))) s.setCollapsed(page, [id], false)
-      s.open(page, id)
+      const path = ops.blockPath(data(s), id, s.view === 'page' ? s.currentId : null)
+      if (!path) return s.open(id)
+      s.setCollapsed(cardsAlong([...path, id]), false)
+      s.open(path[0], id)
+    },
+    reveal: (blockId, topicId) => {
+      const s = get()
+      const path = ops.topicPath(data(s), topicId, s.view === 'page' ? s.currentId : null)
+      s.setCollapsed(cardsAlong(path), false)
+      s.open(path[0], blockId)
     },
     undo: () => {
       const stack = get().undoStack
@@ -298,8 +322,8 @@ export const useStore = create<State>()((set, get) => {
       clearTimeout(toastTimer)
       set({ toast: null })
     },
-    setCollapsed: (pageId, blockIds, value) => {
-      const collapsed = withCollapsed(get().collapsed, pageId, blockIds, value)
+    setCollapsed: (cards, value) => {
+      const collapsed = withCollapsed(get().collapsed, cards, value)
       writeCollapsed(collapsed)
       set({ collapsed })
     },
@@ -330,13 +354,17 @@ export const useStore = create<State>()((set, get) => {
           get().open(id)
         })
         .catch(fail),
-    createBlockIn: (topicId, position) =>
+    createBlockIn: (topicId, position, group) =>
       backend
-        .createBlockIn(topicId, position)
+        .createBlockIn(topicId, position, group)
         .then(({ data: d, id }) => set({ blocks: d.blocks, links: d.links, kinds: d.kinds, freshId: id }))
         .catch(fail),
     setContent: (id, content) => textEdit((d) => ops.setContent(d, id, content), backend.setContent(id, content)),
-    setTitle: (id, title) => textEdit((d) => ops.setTitle(d, id, title), backend.setTitle(id, title)),
+    setTitleDoc: (id, doc) => textEdit((d) => ops.setTitleDoc(d, id, doc), backend.setTitleDoc(id, doc)),
+    setGroup: (id, group) => {
+      set(ops.setGroup(data(get()), id, group))
+      structural(backend.setGroup(id, group))
+    },
     setPinned: (id, pinned) => structural(backend.setPinned(id, pinned)),
     setFont: (id, font) => structural(backend.setFont(id, font)),
     setIcon: (id, icon) => {
@@ -395,6 +423,10 @@ export const useStore = create<State>()((set, get) => {
       // Il nuovo ordine si vede subito; poi arrivano i dati salvati.
       set(ops.moveLinkTo(data(get()), linkId, position))
       structural(backend.moveTo(linkId, position))
+    },
+    moveInto: (linkId, topicId, position) => {
+      set(ops.moveLinkInto(data(get()), linkId, topicId, position))
+      structural(backend.moveInto(linkId, topicId, position))
     },
     deleteBlock: (id) => {
       const label = `Eliminato il blocco «${named(id)}»`

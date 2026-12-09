@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { docToText, highlightNeedsReview, normalizeTag, ruleIsComplete } from './model'
+import { docToText, highlightNeedsReview, normalizeTag, ruleIsComplete, titleDocOf, titleLevel, titleText } from './model'
 import * as ops from './operations'
 import { demoData, textToDoc, withBlock, withLink } from './testData'
 
@@ -18,17 +18,95 @@ describe('dati mostrati dall\'interfaccia', () => {
   it('un blocco senza blocchi propri si mostra nella pagina che lo contiene', () => {
     const data = demoData()
     // Fra le pagine che contengono il blocco, la prima in ordine di titolo o quella preferita.
-    expect(ops.containingPage(data, 'transformer')).toBe('machine-learning')
-    expect(ops.containingPage(data, 'transformer', 'python')).toBe('python')
-    expect(ops.containingPage(data, 'transformer', 'altra')).toBe('machine-learning')
+    expect(ops.blockPath(data, 'transformer')).toEqual(['machine-learning'])
+    expect(ops.blockPath(data, 'transformer', 'python')).toEqual(['python'])
+    expect(ops.blockPath(data, 'transformer', 'altra')).toEqual(['machine-learning'])
     // Si aprono come pagine a sé: una pagina con blocchi, un blocco che non è in
     // nessuna pagina, una pagina fissata o dinamica.
-    expect(ops.containingPage(data, 'python')).toBeNull()
-    expect(ops.containingPage(withBlock(data, { id: 'solo' }), 'solo')).toBeNull()
+    expect(ops.blockPath(data, 'python')).toBeNull()
+    expect(ops.blockPath(withBlock(data, { id: 'solo' }), 'solo')).toBeNull()
     let other = withLink(withBlock(data, { id: 'fissata', pinned: true }), 'fissata', 'python')
-    expect(ops.containingPage(other, 'fissata')).toBeNull()
+    expect(ops.blockPath(other, 'fissata')).toBeNull()
     other = withLink(withBlock(data, { id: 'dinamica', condition: { mode: 'all', rules: [] } }), 'dinamica', 'python')
-    expect(ops.containingPage(other, 'dinamica')).toBeNull()
+    expect(ops.blockPath(other, 'dinamica')).toBeNull()
+  })
+
+  it('un blocco dentro un gruppo si mostra nella pagina del gruppo', () => {
+    // Python contiene il gruppo «priorità», che contiene il gruppo «interno», che contiene «foglia».
+    let data = withLink(withBlock(demoData(), { id: 'priorita', isGroup: true }), 'priorita', 'python')
+    data = withLink(withBlock(data, { id: 'interno', isGroup: true }), 'interno', 'priorita')
+    data = withLink(withBlock(data, { id: 'foglia' }), 'foglia', 'interno')
+    expect(ops.topicPath(data, 'interno')).toEqual(['python', 'priorita', 'interno'])
+    expect(ops.blockPath(data, 'foglia')).toEqual(['python', 'priorita', 'interno'])
+    // Un gruppo si mostra nella pagina che lo contiene anche se contiene altri blocchi.
+    expect(ops.blockPath(data, 'priorita')).toEqual(['python'])
+    // Con più pagine si sceglie quella preferita.
+    data = withLink(data, 'priorita', 'matematica')
+    expect(ops.blockPath(data, 'foglia')).toEqual(['matematica', 'priorita', 'interno'])
+    expect(ops.blockPath(data, 'foglia', 'python')).toEqual(['python', 'priorita', 'interno'])
+    // Un gruppo che contiene sé stesso non fa girare la ricerca all'infinito.
+    data = withLink(data, 'priorita', 'interno')
+    expect(ops.blockPath(data, 'foglia', 'python')).toEqual(['python', 'priorita', 'interno'])
+    expect(ops.blockPath(data, 'foglia')).toEqual(['matematica', 'priorita', 'interno'])
+    expect(ops.showsInside(data, 'priorita', 'foglia')).toBe(true)
+    expect(ops.showsInside(data, 'priorita', 'python')).toBe(false)
+    // Un blocco normale non mostra niente dentro di sé.
+    expect(ops.showsInside(data, 'python', 'transformer')).toBe(false)
+    // Le schede della pagina comprendono quelle dentro i gruppi, senza ripetere un gruppo dentro sé stesso.
+    const blocks = ops.linksOfTopic(data, 'python').map((l) => l.blockId)
+    expect(ops.cardsOf(data, 'python', blocks, ['python'])).toEqual([
+      ['python', 'transformer'],
+      ['python', 'priorita'],
+      ['priorita', 'interno'],
+      ['interno', 'foglia'],
+      ['interno', 'priorita'],
+    ])
+  })
+
+  it('un blocco si sposta in un gruppo e ne esce', () => {
+    let data = withLink(withBlock(demoData(), { id: 'gruppo', isGroup: true }), 'gruppo', 'python')
+    data = withLink(withBlock(data, { id: 'a' }), 'a', 'python')
+    const order = (d: typeof data, topic: string) => ops.linksOfTopic(d, topic).map((l) => [l.blockId, l.order])
+    const link = ops.linksOfTopic(data, 'python')[0]
+    const inside = ops.moveLinkInto(data, link.id, 'gruppo', 0)
+    expect(order(inside, 'python')).toEqual([
+      ['gruppo', 0],
+      ['a', 1],
+    ])
+    expect(order(inside, 'gruppo')).toEqual([['transformer', 0]])
+    expect(inside.links[link.id].perspective).toBe(data.links[link.id].perspective)
+    const outside = ops.moveLinkInto(inside, link.id, 'python', 1)
+    expect(order(outside, 'python')).toEqual([
+      ['gruppo', 0],
+      ['transformer', 1],
+      ['a', 2],
+    ])
+    expect(order(outside, 'gruppo')).toEqual([])
+  })
+
+  it('il titolo si formatta e il testo semplice lo segue', () => {
+    const data = demoData()
+    // Un titolo mai formattato è un titolo di livello 3; un titolo vuoto è testo normale.
+    expect(titleLevel(data.blocks.python)).toBe(3)
+    expect(titleText(titleDocOf(data.blocks.python))).toBe('Python')
+    const empty = withBlock(data, { id: 'nuovo' })
+    expect(titleLevel(empty.blocks.nuovo)).toBe(0)
+    const doc = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Argomenti ' },
+            { type: 'text', text: 'prioritari', marks: [{ type: 'bold' }] },
+          ],
+        },
+      ],
+    }
+    const changed = ops.setTitleDoc(empty, 'nuovo', doc)
+    expect(changed.blocks.nuovo.title).toBe('Argomenti prioritari')
+    expect(changed.blocks.nuovo.titleDoc).toBe(doc)
+    expect(titleLevel(changed.blocks.nuovo)).toBe(0)
   })
 
   it('un blocco si sposta in una posizione qualunque della pagina', () => {

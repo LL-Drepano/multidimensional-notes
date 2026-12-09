@@ -6,7 +6,7 @@ import { Sidebar } from './components/Sidebar'
 import { TagView } from './components/TagView'
 import { UndoToast } from './components/UndoToast'
 import { useStore } from './store'
-import { escapeAction } from './escapeKey'
+import { ESCAPE_MENUS, escapeAction } from './escapeKey'
 import { isUndoDeletionKey } from './undoKey'
 
 export default function App() {
@@ -44,17 +44,26 @@ function NotesApp() {
   }, [])
 
   // Esc nel testo fa uscire il cursore dal testo; fuori dal testo torna alla schermata precedente.
+  // Se Esc chiude un menu, non fa altro: i menu aperti si guardano prima che il tasto arrivi agli editor, che li chiudono.
   useEffect(() => {
+    let menuOpen = false
+    const before = () => {
+      menuOpen = !!document.querySelector(ESCAPE_MENUS)
+    }
     const onKey = (e: KeyboardEvent) => {
-      const action = escapeAction(e)
+      const action = escapeAction(e, menuOpen)
       if (action === 'blur') (document.activeElement as HTMLElement | null)?.blur()
       else if (action === 'back' && useStore.getState().history.length > 0) {
         e.preventDefault()
         useStore.getState().back()
       }
     }
+    window.addEventListener('keydown', before, true)
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', before, true)
+      window.removeEventListener('keydown', onKey)
+    }
   }, [])
 
   // Il grafo e la vista di un tag si mostrano dall'inizio, o dove li si era lasciati tornando indietro con Esc.

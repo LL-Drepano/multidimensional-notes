@@ -1,5 +1,6 @@
 import type { JSONContent } from '@tiptap/react'
-import type { Block, Condition, Data, Id, Link } from './model'
+import type { CardKey } from './collapsed'
+import { titleText, type Block, type Condition, type Data, type Id, type Link } from './model'
 
 /*
  * Operazioni sui dati già caricati nell'interfaccia. Sono funzioni pure:
@@ -24,19 +25,86 @@ export function linksOfBlock(data: Data, blockId: Id): Link[] {
 }
 
 /**
- * Pagina in cui mostrare un blocco aperto dalla ricerca, dal grafo, dall'elenco
- * di tutti i blocchi o dalla vista di un tag: la pagina che contiene il blocco,
- * se il blocco non contiene a sua volta altri blocchi e non è una pagina
- * fissata o dinamica. Se le pagine che lo contengono sono più di una, si
- * sceglie `preferred` (di solito la pagina aperta), altrimenti la prima in
- * ordine di titolo. Null: il blocco si apre come pagina a sé.
+ * Dove si vede un argomento: la catena che va dalla pagina che lo mostra fino
+ * all'argomento stesso, passando per i gruppi che lo contengono. Un argomento
+ * che non è un gruppo è una pagina: la catena è solo lui. Un gruppo si vede
+ * dentro un suo argomento: `preferred` (di solito la pagina aperta) se la
+ * catena può partire da lì, altrimenti il primo in ordine di titolo.
+ * Per esempio [Informatica, Argomenti prioritari] per il gruppo «Argomenti
+ * prioritari» della pagina Informatica.
  */
-export function containingPage(data: Data, blockId: Id, preferred?: Id | null): Id | null {
+export function topicPath(data: Data, topicId: Id, preferred?: Id | null): Id[] {
+  return pathOf(data, topicId, preferred, []) ?? [topicId]
+}
+
+/**
+ * Catena di `topicPath`; null se l'argomento è un gruppo già incontrato
+ * (`seen`): un gruppo che contiene sé stesso non porta a nessuna pagina.
+ * Un gruppo che non è dentro nessun argomento si apre come pagina.
+ */
+function pathOf(data: Data, topicId: Id, preferred: Id | null | undefined, seen: Id[]): Id[] | null {
+  if (!data.blocks[topicId]?.isGroup) return [topicId]
+  if (seen.includes(topicId)) return null
+  const paths = linksOfBlock(data, topicId)
+    .map((l) => pathOf(data, l.topicId, preferred, [...seen, topicId]))
+    .filter((p): p is Id[] => p !== null)
+  const path = paths.find((p) => p[0] === preferred) ?? paths[0]
+  return path ? [...path, topicId] : [topicId]
+}
+
+/**
+ * Dove mostrare un blocco aperto dalla ricerca, dal grafo, dall'elenco di
+ * tutti i blocchi o dalla vista di un tag: la catena di `topicPath` del suo
+ * argomento, se il blocco è un gruppo oppure non contiene altri blocchi, e
+ * non è una pagina fissata o dinamica. Fra gli argomenti del blocco si
+ * sceglie quello che si vede in `preferred` (di solito la pagina aperta),
+ * altrimenti il primo in ordine di titolo. Null: il blocco si apre come
+ * pagina a sé.
+ */
+export function blockPath(data: Data, blockId: Id, preferred?: Id | null): Id[] | null {
   const block = data.blocks[blockId]
-  if (!block || block.pinned || block.condition || linksOfTopic(data, blockId).length > 0) return null
-  const pages = linksOfBlock(data, blockId).map((l) => l.topicId)
-  if (pages.length === 0) return null
-  return preferred && pages.includes(preferred) ? preferred : pages[0]
+  if (!block || block.pinned || block.condition) return null
+  if (!block.isGroup && linksOfTopic(data, blockId).length > 0) return null
+  const paths = linksOfBlock(data, blockId)
+    .map((l) => pathOf(data, l.topicId, preferred, [blockId]))
+    .filter((p): p is Id[] => p !== null)
+  if (paths.length === 0) return null
+  return paths.find((p) => p[0] === preferred) ?? paths[0]
+}
+
+/**
+ * Schede mostrate da un elenco di blocchi dentro l'argomento `topicId`: le
+ * schede dei blocchi e, per ogni gruppo, quelle dei blocchi che mostra dentro
+ * di sé. `outer` sono la pagina e i gruppi che contengono l'elenco: un gruppo
+ * che è fra questi non mostra di nuovo i suoi blocchi.
+ */
+export function cardsOf(data: Data, topicId: Id, blockIds: Id[], outer: Id[]): CardKey[] {
+  return blockIds.flatMap((id): CardKey[] => {
+    const card: CardKey = [topicId, id]
+    if (!data.blocks[id]?.isGroup || outer.includes(id)) return [card]
+    const inner = linksOfTopic(data, id).map((l) => l.blockId)
+    return [card, ...cardsOf(data, id, inner, [...outer, id])]
+  })
+}
+
+/**
+ * Vero se `group` è un gruppo che mostra dentro di sé `target`, fra i suoi
+ * blocchi o dentro uno dei suoi gruppi: mettere `group` dentro `target` lo
+ * farebbe comparire dentro sé stesso (come `Store::shows_inside` in Rust).
+ */
+export function showsInside(data: Data, group: Id, target: Id): boolean {
+  const seen = new Set<Id>()
+  const queue = [group]
+  while (queue.length > 0) {
+    const id = queue.pop() as Id
+    if (seen.has(id) || !data.blocks[id]?.isGroup) continue
+    seen.add(id)
+    for (const l of linksOfTopic(data, id)) {
+      if (l.blockId === target) return true
+      queue.push(l.blockId)
+    }
+  }
+  return false
 }
 
 /**
@@ -49,6 +117,29 @@ export function moveLinkTo(data: Data, linkId: Id, position: number): Data {
   const siblings = linksOfTopic(data, link.topicId).filter((l) => l.id !== linkId)
   siblings.splice(Math.min(position, siblings.length), 0, link)
   const links = { ...data.links }
+  siblings.forEach((l, order) => {
+    links[l.id] = { ...l, order }
+  })
+  return { ...data, links }
+}
+
+/**
+ * Sposta un blocco nella pagina di un altro argomento (per esempio in un
+ * gruppo), nella posizione indicata (contando da 0), e rinumera le due
+ * pagine, come `Store::move_link_into`.
+ */
+export function moveLinkInto(data: Data, linkId: Id, topicId: Id, position: number): Data {
+  const link = data.links[linkId]
+  if (!link) return data
+  if (link.topicId === topicId) return moveLinkTo(data, linkId, position)
+  const moved = { ...link, topicId }
+  const old = linksOfTopic(data, link.topicId).filter((l) => l.id !== linkId)
+  const siblings = linksOfTopic(data, topicId)
+  siblings.splice(Math.min(position, siblings.length), 0, moved)
+  const links = { ...data.links }
+  old.forEach((l, order) => {
+    links[l.id] = { ...l, order }
+  })
   siblings.forEach((l, order) => {
     links[l.id] = { ...l, order }
   })
@@ -79,8 +170,13 @@ export function setContent(data: Data, id: Id, content: JSONContent): Data {
   return patchBlock(data, id, { content })
 }
 
-export function setTitle(data: Data, id: Id, title: string): Data {
-  return patchBlock(data, id, { title })
+/** Titolo con la sua formattazione: anche il testo semplice del titolo cambia. */
+export function setTitleDoc(data: Data, id: Id, titleDoc: JSONContent): Data {
+  return patchBlock(data, id, { titleDoc, title: titleText(titleDoc) })
+}
+
+export function setGroup(data: Data, id: Id, isGroup: boolean): Data {
+  return patchBlock(data, id, { isGroup })
 }
 
 /** Rende il blocco una pagina dinamica; null lo fa tornare una pagina normale. */
