@@ -40,7 +40,7 @@ export function withLink(data: Data, blockId: Id, topicId: Id, kind = ''): Data 
 
 /** L'esempio del Transformer della pagina Notion del progetto. */
 export function demoData(): Data {
-  let data: Data = { blocks: {}, links: {}, kinds: ['implementation', 'mathematical foundation', 'example', 'part of'] }
+  let data: Data = { blocks: {}, links: {}, kinds: ['implementation', 'foundation', 'example', 'part of'] }
   for (const [id, title] of [
     ['python', 'Python'],
     ['matematica', 'Mathematics'],
@@ -60,7 +60,7 @@ export function demoData(): Data {
     ['machine-learning', 'Learning representations from data.', 'example', 'deep learning architecture'],
     ['python', 'Implemented with PyTorch and tensors.', 'implementation', 'implementable in Python'],
     ['reti-neurali', 'Attention, feed-forward layers, residual connections.', 'example', 'based on attention'],
-    ['matematica', 'Dot products, linear algebra, softmax.', 'mathematical foundation', 'formalized through mathematical operations'],
+    ['matematica', 'Dot products, linear algebra, softmax.', 'foundation', 'formalized through mathematical operations'],
   ]
   for (const [topicId, perspective, kind, highlight] of perspectives) {
     data = withLink(data, 'transformer', topicId, kind)

@@ -298,7 +298,18 @@ pub const MARK_START: char = '\u{E000}';
 pub const MARK_END: char = '\u{E001}';
 
 /// Tipi di collegamento proposti in un database nuovo. L'utente può aggiungerne altri.
-pub const DEFAULT_KINDS: [&str; 4] = ["implementation", "mathematical foundation", "example", "part of"];
+pub const DEFAULT_KINDS: [&str; 4] = ["implementation", "foundation", "example", "part of"];
+
+/// Tipi iniziali dei database creati prima del 9 dicembre 2026, con il nome
+/// che hanno dalla versione 9 dello schema: in inglese e generali, uguali per
+/// tutti («fondamento matematico» diventa «foundation»).
+const RENAMED_KINDS: [(&str, &str); 5] = [
+    ("implementazione", "implementation"),
+    ("fondamento matematico", "foundation"),
+    ("mathematical foundation", "foundation"),
+    ("esempio", "example"),
+    ("parte di", "part of"),
+];
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -579,6 +590,42 @@ impl Store {
                  ALTER TABLE blocks ADD COLUMN is_group INTEGER NOT NULL DEFAULT 0;
                  PRAGMA user_version = 8;",
             )?;
+        }
+        if version < 9 {
+            // Tipi di collegamento iniziali in inglese e generali (9 dicembre 2026).
+            let tx = self.conn.transaction()?;
+            for (old, new) in RENAMED_KINDS {
+                tx.execute("UPDATE links SET kind = ?2 WHERE kind = ?1", params![old, new])?;
+                let has_new: bool =
+                    tx.query_row("SELECT EXISTS (SELECT 1 FROM link_kinds WHERE name = ?1)", [new], |r| r.get(0))?;
+                if has_new {
+                    tx.execute("DELETE FROM link_kinds WHERE name = ?1", [old])?;
+                } else {
+                    tx.execute("UPDATE link_kinds SET name = ?2 WHERE name = ?1", params![old, new])?;
+                }
+            }
+            // Anche le regole delle pagine dinamiche nominano i tipi.
+            let conditions: Vec<(String, String)> = {
+                let mut stmt = tx.prepare("SELECT id, condition FROM blocks WHERE condition <> ''")?;
+                stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?
+            };
+            for (id, text) in conditions {
+                let mut condition: Condition = serde_json::from_str(&text)?;
+                let mut changed = false;
+                for rule in &mut condition.rules {
+                    if let Test::Linked { kind, .. } = &mut rule.test
+                        && let Some((_, new)) = RENAMED_KINDS.iter().find(|(old, _)| old == kind)
+                    {
+                        *kind = new.to_string();
+                        changed = true;
+                    }
+                }
+                if changed {
+                    tx.execute("UPDATE blocks SET condition = ?1 WHERE id = ?2", params![serde_json::to_string(&condition)?, id])?;
+                }
+            }
+            tx.execute_batch("PRAGMA user_version = 9;")?;
+            tx.commit()?;
         }
         // L'indice si costruisce quando lo schema è completo. Dalla versione 6 il
         // testo indicizzato separa gli elementi con un a capo: l'indice va rifatto.
@@ -1327,7 +1374,7 @@ impl Store {
             (
                 "matematica",
                 "Dot products, linear algebra, softmax.",
-                "mathematical foundation",
+                "foundation",
                 "formalized through mathematical operations",
             ),
         ];
@@ -1726,7 +1773,7 @@ mod tests {
         assert_eq!(found(&s, "prospettiva"), ["b"]);
         assert_eq!(s.kinds().unwrap(), DEFAULT_KINDS);
         let version: i64 = s.conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 8);
+        assert_eq!(version, 9);
         assert_eq!(s.block("a").unwrap().title_doc, None);
         assert!(!s.block("a").unwrap().is_group);
         assert_eq!(s.block("a").unwrap().font, "");
@@ -1734,6 +1781,33 @@ mod tests {
         assert_eq!(s.block("a").unwrap().cover, "");
         assert_eq!(s.link_by_id("l").unwrap().highlight, "");
         assert_eq!(s.block("a").unwrap().condition, None);
+    }
+
+    #[test]
+    fn i_tipi_italiani_di_un_database_vecchio_diventano_inglesi() {
+        let mut s = store();
+        s.conn
+            .execute_batch(
+                "DELETE FROM link_kinds;
+                 INSERT INTO link_kinds VALUES ('implementazione', 0), ('fondamento matematico', 1), ('esempio', 2),
+                     ('parte di', 3), ('libreria', 4), ('part of', 5);
+                 UPDATE links SET kind = 'parte di' WHERE id = 'transformer-python';
+                 UPDATE links SET kind = 'fondamento matematico' WHERE id = 'transformer-matematica';
+                 UPDATE links SET kind = 'libreria' WHERE id = 'transformer-reti-neurali';
+                 PRAGMA user_version = 8;",
+            )
+            .unwrap();
+        let page = s.create_block("Esempi", None, true).unwrap();
+        let rule = |kind: &str| Rule { not: false, test: Test::Linked { topic: String::new(), kind: kind.into() } };
+        s.set_condition(&page, Some(&Condition { mode: Mode::Any, rules: vec![rule("esempio"), rule("libreria")] })).unwrap();
+        s.migrate().unwrap();
+        // I tipi iniziali diventano inglesi, nello stesso ordine; «part of» c'era già e non si ripete.
+        assert_eq!(s.kinds().unwrap(), ["implementation", "foundation", "example", "libreria", "part of"]);
+        assert_eq!(s.link_by_id("transformer-python").unwrap().kind, "part of");
+        assert_eq!(s.link_by_id("transformer-matematica").unwrap().kind, "foundation");
+        assert_eq!(s.link_by_id("transformer-reti-neurali").unwrap().kind, "libreria");
+        let condition = s.block(&page).unwrap().condition.unwrap();
+        assert_eq!(condition.rules, [rule("example"), rule("libreria")]);
     }
 
     #[test]
@@ -1778,7 +1852,7 @@ mod tests {
         let mut s = store();
         let scalar = s.create_block("Prodotto scalare", None, false).unwrap();
         let l = s.link(&scalar, "matematica", "").unwrap().unwrap();
-        s.set_link_kind(&l, "mathematical foundation").unwrap();
+        s.set_link_kind(&l, "foundation").unwrap();
         let l = s.link(&scalar, "python", "").unwrap().unwrap();
         s.set_link_kind(&l, "implementation").unwrap();
         s.add_tag(&scalar, "esame").unwrap();

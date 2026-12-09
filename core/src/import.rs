@@ -110,11 +110,6 @@ const IMPORT_IMAGE: &str = "import:";
 /// Tipo dei collegamenti fra una sottopagina e la sua pagina madre (è uno dei tipi iniziali).
 const PART_OF: &str = "part of";
 
-/// Nome italiano di [`PART_OF`] nei database creati prima che l'app fosse
-/// tradotta in inglese (9 dicembre 2026): in quei database l'importazione
-/// continua a usarlo, così i collegamenti vecchi e nuovi hanno lo stesso tipo.
-const LEGACY_PART_OF: &str = "parte di";
-
 /// Lunghezza massima, in caratteri, della prima riga di un toggle di Notion
 /// che diventa il titolo del blocco.
 const MAX_TOGGLE_TITLE: usize = 100;
@@ -1219,18 +1214,12 @@ impl Store {
         }
 
         // 2. Ogni sottopagina compare nella pagina madre con il tipo «part of».
-        let kinds = self.kinds()?;
-        let part_of = if kinds.iter().any(|k| k == LEGACY_PART_OF) && !kinds.iter().any(|k| k == PART_OF) {
-            LEGACY_PART_OF
-        } else {
-            PART_OF
-        };
         for (p, children) in children_of.iter().enumerate() {
             for &c in children {
                 if pages[c] != pages[p]
                     && let Some(link) = self.link(&pages[c], &pages[p], "")?
                 {
-                    self.set_link_kind(&link, part_of)?;
+                    self.set_link_kind(&link, PART_OF)?;
                     report.links_created += 1;
                 }
             }
@@ -1423,13 +1412,6 @@ mod tests {
         let sotto = page(&s, "Sotto");
         assert!(!sotto.pinned);
         assert_eq!(s.link_between(&sotto.id, &page_.id).unwrap().kind, "part of");
-
-        // In un database creato prima della traduzione, che ha il tipo «parte di», si usa quello.
-        let mut old = Store::open_in_memory().unwrap();
-        old.conn.execute("UPDATE link_kinds SET name = ?1 WHERE name = ?2", [LEGACY_PART_OF, PART_OF]).unwrap();
-        old.import_markdown(dir.path(), None).unwrap();
-        let (sotto, page_) = (page(&old, "Sotto"), page(&old, "Strumenti"));
-        assert_eq!(old.link_between(&sotto.id, &page_.id).unwrap().kind, LEGACY_PART_OF);
     }
 
     #[test]
