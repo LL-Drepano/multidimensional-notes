@@ -22,6 +22,17 @@ export function withCollapsed(keys: readonly string[], cards: readonly CardKey[]
   return collapsed ? [...rest, ...changed] : rest
 }
 
+/**
+ * Elenco delle chiavi dopo aver spostato un blocco da un argomento a un altro
+ * (per esempio da una pagina a un gruppo): la scheda nuova è compressa se lo
+ * era quella vecchia, altrimenti è intera.
+ */
+export function withMovedCard(keys: readonly string[], from: CardKey, to: CardKey): string[] {
+  const wasCollapsed = keys.includes(collapseKey(...from))
+  const rest = keys.filter((k) => k !== collapseKey(...from) && k !== collapseKey(...to))
+  return wasCollapsed ? [...rest, collapseKey(...to)] : rest
+}
+
 /** Vero se tutte le schede indicate (almeno una) sono compresse. */
 export function allCollapsed(keys: readonly string[], cards: readonly CardKey[]): boolean {
   return cards.length > 0 && cards.every(([t, b]) => keys.includes(collapseKey(t, b)))

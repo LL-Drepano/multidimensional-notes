@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { allCollapsed, collapseKey, withCollapsed } from './collapsed'
+import { allCollapsed, collapseKey, withCollapsed, withMovedCard } from './collapsed'
 
 describe('blocchi compressi', () => {
   it('si comprimono e si espandono per pagina', () => {
@@ -44,6 +44,15 @@ describe('blocchi compressi', () => {
         true,
       ),
     ).toEqual([collapseKey('p', 'a'), collapseKey('p', 'b')])
+  })
+
+  it('un blocco spostato in un gruppo mantiene il suo stato', () => {
+    const keys = [collapseKey('pagina', 'a'), collapseKey('gruppo', 'b')]
+    // Compresso nella pagina: resta compresso nel gruppo.
+    expect(withMovedCard(keys, ['pagina', 'a'], ['gruppo', 'a'])).toEqual([collapseKey('gruppo', 'b'), collapseKey('gruppo', 'a')])
+    // Intero fuori dal gruppo: resta intero, anche se in passato era stato compresso nel gruppo.
+    const old = [collapseKey('gruppo', 'c')]
+    expect(withMovedCard(old, ['pagina', 'c'], ['gruppo', 'c'])).toEqual([])
   })
 
   it('un elenco vuoto non è compresso', () => {

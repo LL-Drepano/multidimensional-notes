@@ -1,7 +1,7 @@
 import type { JSONContent } from '@tiptap/react'
 import { create } from 'zustand'
 import { backend } from './backend'
-import { readCollapsed, withCollapsed, writeCollapsed, type CardKey } from './collapsed'
+import { readCollapsed, withCollapsed, withMovedCard, writeCollapsed, type CardKey } from './collapsed'
 import { blockLabel, type Condition, type Data, type Id } from './model'
 import * as ops from './operations'
 import { applyTheme, savedTheme, type Theme } from './theme'
@@ -439,6 +439,13 @@ export const useStore = create<State>()((set, get) => {
       structural(backend.moveTo(linkId, position))
     },
     moveInto: (linkId, topicId, position) => {
+      // Il blocco spostato resta compresso o intero com'era (lo stato vale per la coppia argomento-blocco).
+      const link = get().links[linkId]
+      if (link) {
+        const collapsed = withMovedCard(get().collapsed, [link.topicId, link.blockId], [topicId, link.blockId])
+        writeCollapsed(collapsed)
+        set({ collapsed })
+      }
       set(ops.moveLinkInto(data(get()), linkId, topicId, position))
       structural(backend.moveInto(linkId, topicId, position))
     },
