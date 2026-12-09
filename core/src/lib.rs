@@ -262,6 +262,51 @@ impl Link {
     }
 }
 
+/// Tipo di collegamento tolto con [`delete_kind`](Store::delete_kind): il
+/// nome, la posizione nell'elenco e i collegamenti che lo avevano.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletedKind {
+    pub name: String,
+    pub position: i64,
+    pub links: Vec<Id>,
+}
+
+/// Rinomina i tipi di collegamento (coppie vecchio-nuovo) nei collegamenti,
+/// nell'elenco dei tipi e nelle regole delle pagine dinamiche. Se il nome
+/// nuovo è già nell'elenco, il vecchio si toglie.
+fn rename_kinds(conn: &Connection, pairs: &[(&str, &str)]) -> Result<()> {
+    for (old, new) in pairs {
+        conn.execute("UPDATE links SET kind = ?2 WHERE kind = ?1", params![old, new])?;
+        let has_new: bool = conn.query_row("SELECT EXISTS (SELECT 1 FROM link_kinds WHERE name = ?1)", [new], |r| r.get(0))?;
+        if has_new {
+            conn.execute("DELETE FROM link_kinds WHERE name = ?1", [old])?;
+        } else {
+            conn.execute("UPDATE link_kinds SET name = ?2 WHERE name = ?1", params![old, new])?;
+        }
+    }
+    let conditions: Vec<(String, String)> = {
+        let mut stmt = conn.prepare("SELECT id, condition FROM blocks WHERE condition <> ''")?;
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?
+    };
+    for (id, text) in conditions {
+        let mut condition: Condition = serde_json::from_str(&text)?;
+        let mut changed = false;
+        for rule in &mut condition.rules {
+            if let Test::Linked { kind, .. } = &mut rule.test
+                && let Some((_, new)) = pairs.iter().find(|(old, _)| old == kind)
+            {
+                *kind = new.to_string();
+                changed = true;
+            }
+        }
+        if changed {
+            conn.execute("UPDATE blocks SET condition = ?1 WHERE id = ?2", params![serde_json::to_string(&condition)?, id])?;
+        }
+    }
+    Ok(())
+}
+
 /// Blocco eliminato con [`delete_block`](Store::delete_block), con quello che
 /// serve per ripristinarlo: il blocco (con i tag) e i collegamenti in cui
 /// compariva, sia come blocco sia come argomento.
@@ -337,6 +382,10 @@ pub enum Error {
     HighlightNotInText(String),
     #[error("the tag is empty")]
     EmptyTag,
+    #[error("the link type is empty")]
+    EmptyKind,
+    #[error("link type not found: “{0}”")]
+    KindNotFound(String),
     #[error("unknown font: “{0}” (the choices are “serif”, “mono” and the default one)")]
     UnknownFont(String),
     #[error("invalid icon: “{0}” (it must be an emoji)")]
@@ -594,36 +643,7 @@ impl Store {
         if version < 9 {
             // Tipi di collegamento iniziali in inglese e generali (9 dicembre 2026).
             let tx = self.conn.transaction()?;
-            for (old, new) in RENAMED_KINDS {
-                tx.execute("UPDATE links SET kind = ?2 WHERE kind = ?1", params![old, new])?;
-                let has_new: bool =
-                    tx.query_row("SELECT EXISTS (SELECT 1 FROM link_kinds WHERE name = ?1)", [new], |r| r.get(0))?;
-                if has_new {
-                    tx.execute("DELETE FROM link_kinds WHERE name = ?1", [old])?;
-                } else {
-                    tx.execute("UPDATE link_kinds SET name = ?2 WHERE name = ?1", params![old, new])?;
-                }
-            }
-            // Anche le regole delle pagine dinamiche nominano i tipi.
-            let conditions: Vec<(String, String)> = {
-                let mut stmt = tx.prepare("SELECT id, condition FROM blocks WHERE condition <> ''")?;
-                stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?
-            };
-            for (id, text) in conditions {
-                let mut condition: Condition = serde_json::from_str(&text)?;
-                let mut changed = false;
-                for rule in &mut condition.rules {
-                    if let Test::Linked { kind, .. } = &mut rule.test
-                        && let Some((_, new)) = RENAMED_KINDS.iter().find(|(old, _)| old == kind)
-                    {
-                        *kind = new.to_string();
-                        changed = true;
-                    }
-                }
-                if changed {
-                    tx.execute("UPDATE blocks SET condition = ?1 WHERE id = ?2", params![serde_json::to_string(&condition)?, id])?;
-                }
-            }
+            rename_kinds(&tx, &RENAMED_KINDS)?;
             tx.execute_batch("PRAGMA user_version = 9;")?;
             tx.commit()?;
         }
@@ -1193,6 +1213,64 @@ impl Store {
             }
         }
         self.conn.execute("UPDATE links SET highlight = ?1 WHERE id = ?2", params![highlight, link_id])?;
+        Ok(())
+    }
+
+    /// Rinomina un tipo di collegamento, nell'elenco, nei collegamenti e nelle
+    /// regole delle pagine dinamiche. Se il nome nuovo è già un tipo, i due
+    /// tipi diventano uno solo, nella posizione di quello che c'era già.
+    pub fn rename_kind(&mut self, old: &str, new: &str) -> Result<()> {
+        let (old, new) = (old.trim(), new.trim());
+        if new.is_empty() {
+            return Err(Error::EmptyKind);
+        }
+        if !self.kinds()?.iter().any(|k| k == old) {
+            return Err(Error::KindNotFound(old.to_string()));
+        }
+        if old == new {
+            return Ok(());
+        }
+        let tx = self.conn.transaction()?;
+        rename_kinds(&tx, &[(old, new)])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Toglie un tipo dall'elenco: i collegamenti che lo avevano restano senza
+    /// tipo. Le regole delle pagine dinamiche che lo nominano restano com'erano
+    /// (e non trovano più blocchi). Restituisce quello che serve per
+    /// ripristinarlo con [`restore_kind`](Store::restore_kind).
+    pub fn delete_kind(&mut self, name: &str) -> Result<DeletedKind> {
+        let name = name.trim();
+        let position: Option<i64> =
+            self.conn.query_row("SELECT ord FROM link_kinds WHERE name = ?1", [name], |r| r.get(0)).optional()?;
+        let position = position.ok_or_else(|| Error::KindNotFound(name.to_string()))?;
+        let links: Vec<Id> = {
+            let mut stmt = self.conn.prepare("SELECT id FROM links WHERE kind = ?1 ORDER BY id")?;
+            stmt.query_map([name], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+        };
+        let tx = self.conn.transaction()?;
+        tx.execute("UPDATE links SET kind = '' WHERE kind = ?1", [name])?;
+        tx.execute("DELETE FROM link_kinds WHERE name = ?1", [name])?;
+        tx.commit()?;
+        Ok(DeletedKind { name: name.to_string(), position, links })
+    }
+
+    /// Ripristina un tipo tolto con [`delete_kind`](Store::delete_kind), nella
+    /// stessa posizione dell'elenco, e lo rimette nei collegamenti che lo
+    /// avevano e che nel frattempo sono rimasti senza tipo.
+    pub fn restore_kind(&mut self, deleted: &DeletedKind) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        let exists: bool =
+            tx.query_row("SELECT EXISTS (SELECT 1 FROM link_kinds WHERE name = ?1)", [&deleted.name], |r| r.get(0))?;
+        if !exists {
+            tx.execute("UPDATE link_kinds SET ord = ord + 1 WHERE ord >= ?1", [deleted.position])?;
+            tx.execute("INSERT INTO link_kinds (name, ord) VALUES (?1, ?2)", params![deleted.name, deleted.position])?;
+        }
+        for id in &deleted.links {
+            tx.execute("UPDATE links SET kind = ?1 WHERE id = ?2 AND kind = ''", params![deleted.name, id])?;
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -1808,6 +1886,37 @@ mod tests {
         assert_eq!(s.link_by_id("transformer-reti-neurali").unwrap().kind, "libreria");
         let condition = s.block(&page).unwrap().condition.unwrap();
         assert_eq!(condition.rules, [rule("example"), rule("libreria")]);
+    }
+
+    #[test]
+    fn i_tipi_si_rinominano_e_si_tolgono_con_ripristino() {
+        let mut s = store();
+        let page = s.create_block("Esempi", None, true).unwrap();
+        let rule = |kind: &str| Rule { not: false, test: Test::Linked { topic: String::new(), kind: kind.into() } };
+        s.set_condition(&page, Some(&Condition { mode: Mode::All, rules: vec![rule("example")] })).unwrap();
+
+        // Rinomina: elenco, collegamenti e regole.
+        s.rename_kind(" example ", "instance").unwrap();
+        assert_eq!(s.kinds().unwrap(), ["implementation", "foundation", "instance", "part of"]);
+        assert_eq!(s.link_by_id("transformer-machine-learning").unwrap().kind, "instance");
+        assert_eq!(s.block(&page).unwrap().condition.unwrap().rules, [rule("instance")]);
+        // Con il nome di un tipo che c'è già, i due tipi diventano uno.
+        s.rename_kind("instance", "foundation").unwrap();
+        assert_eq!(s.kinds().unwrap(), ["implementation", "foundation", "part of"]);
+        assert_eq!(s.link_by_id("transformer-reti-neurali").unwrap().kind, "foundation");
+        assert!(matches!(s.rename_kind("nessuno", "x"), Err(Error::KindNotFound(_))));
+        assert!(matches!(s.rename_kind("foundation", "  "), Err(Error::EmptyKind)));
+
+        // Eliminazione: i collegamenti restano senza tipo; il ripristino rimette tutto.
+        let before = s.load().unwrap();
+        let deleted = s.delete_kind("foundation").unwrap();
+        assert_eq!(deleted.position, 1);
+        assert_eq!(deleted.links.len(), 3);
+        assert_eq!(s.kinds().unwrap(), ["implementation", "part of"]);
+        assert_eq!(s.link_by_id("transformer-matematica").unwrap().kind, "");
+        s.restore_kind(&deleted).unwrap();
+        assert_eq!(s.load().unwrap(), before);
+        assert!(matches!(s.delete_kind("nessuno"), Err(Error::KindNotFound(_))));
     }
 
     #[test]

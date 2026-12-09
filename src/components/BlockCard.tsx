@@ -11,8 +11,10 @@ import { startBlockDrag } from './blockDrag'
 import { TagEditor } from './TagEditor'
 import { TitleEditor } from './TitleEditor'
 
-/** Valore della voce «+ Nuovo tipo…»: non può coincidere con il nome di un tipo. */
+/** Valori delle voci «+ New type…», «Rename…» e «Delete…»: non possono coincidere con il nome di un tipo. */
 const NEW_KIND = '\u0000nuovo'
+const RENAME_KIND = '\u0000rinomina'
+const DELETE_KIND = '\u0000elimina'
 
 /** Vero se il documento non contiene niente: nessun elemento, o un solo paragrafo vuoto. */
 function isEmptyDoc(doc: JSONContent): boolean {
@@ -394,9 +396,21 @@ function PerspectiveDetails({
   selectionText: string
 }) {
   const blocks = useStore((s) => s.blocks)
+  const links = useStore((s) => s.links)
   const kinds = useStore((s) => s.kinds)
   const store = useStore.getState()
   const topicTitle = (id: Id) => blocks[id]?.title || (blocks[id] ? blockLabel(blocks[id]) : '')
+  const kind = selected.kind
+
+  const renameKind = () => {
+    const name = prompt(`New name of the link type “${kind}” (it changes in every link that has it):`, kind)?.trim()
+    if (name && name !== kind) store.renameKind(kind, name)
+  }
+  const deleteKind = async () => {
+    const used = Object.values(links).filter((l) => l.kind === kind).length
+    const message = `${used === 1 ? 'One link has' : `${used} links have`} this type and will be left without a type. You can undo with Ctrl+Z.`
+    if (await askConfirmation(`Delete the link type “${kind}”?`, message, 'Delete')) store.deleteKind(kind)
+  }
   return (
     <>
       <label className="perspective__kind">
@@ -404,12 +418,14 @@ function PerspectiveDetails({
         <select
           value={selected.kind}
           onChange={(e) => {
-            let kind = e.target.value
-            if (kind === NEW_KIND) {
-              kind = prompt('Name of the new link type:')?.trim() ?? ''
-              if (!kind) return
+            let choice = e.target.value
+            if (choice === RENAME_KIND) return renameKind()
+            if (choice === DELETE_KIND) return void deleteKind()
+            if (choice === NEW_KIND) {
+              choice = prompt('Name of the new link type:')?.trim() ?? ''
+              if (!choice) return
             }
-            store.setLinkKind(selected.id, kind)
+            store.setLinkKind(selected.id, choice)
           }}
         >
           <option value="">no type</option>
@@ -420,6 +436,8 @@ function PerspectiveDetails({
           ))}
           {selected.kind && !kinds.includes(selected.kind) && <option value={selected.kind}>{selected.kind}</option>}
           <option value={NEW_KIND}>+ New type…</option>
+          {kind && <option value={RENAME_KIND}>Rename “{kind}”…</option>}
+          {kind && kinds.includes(kind) && <option value={DELETE_KIND}>Delete “{kind}”…</option>}
         </select>
       </label>
       <div className={needsReview ? 'perspective__highlight perspective__highlight--review' : 'perspective__highlight'}>

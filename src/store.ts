@@ -125,6 +125,10 @@ interface State extends Data {
   unlink: (linkId: Id) => void
   setPerspective: (linkId: Id, text: string) => void
   setLinkKind: (linkId: Id, kind: string) => void
+  /** Rinomina un tipo di collegamento ovunque. */
+  renameKind: (old: string, name: string) => void
+  /** Toglie un tipo dall'elenco (si annulla con Ctrl+Z). */
+  deleteKind: (name: string) => void
   setHighlight: (linkId: Id, highlight: string) => void
   move: (linkId: Id, direction: -1 | 1) => void
   /** Sposta un blocco nella posizione indicata (contando da 0) della pagina. */
@@ -409,6 +413,16 @@ export const useStore = create<State>()((set, get) => {
     setPerspective: (linkId, text) =>
       textEdit((d) => ops.setPerspective(d, linkId, text), backend.setPerspective(linkId, text)),
     setLinkKind: (linkId, kind) => structural(backend.setLinkKind(linkId, kind)),
+    renameKind: (old, name) => structural(backend.renameKind(old, name)),
+    deleteKind: (name) => {
+      backend
+        .deleteKind(name)
+        .then(({ data: d, deleted }) => {
+          set({ blocks: d.blocks, links: d.links, kinds: d.kinds })
+          remember({ label: `Deleted the link type “${name}”`, restore: () => backend.restoreKind(deleted) })
+        })
+        .catch(fail)
+    },
     setHighlight: (linkId, highlight) => {
       const link = get().links[linkId]
       structural(backend.setHighlight(linkId, highlight))

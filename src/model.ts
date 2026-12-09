@@ -142,6 +142,13 @@ export interface DeletedBlock {
   links: Link[]
 }
 
+/** Tipo di collegamento tolto dall'elenco, con quello che serve per ripristinarlo. */
+export interface DeletedKind {
+  name: string
+  position: number
+  links: Id[]
+}
+
 /** Vero se il passaggio evidenziato del collegamento non è più nel testo principale del blocco. */
 export function highlightNeedsReview(link: Link, block: Block | undefined): boolean {
   return !!link.highlight && !!block && !docToText(block.content).includes(link.highlight)

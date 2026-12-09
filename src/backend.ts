@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { ask, open } from '@tauri-apps/plugin-dialog'
 import type { JSONContent } from '@tiptap/react'
-import type { Condition, Data, DeletedBlock, Id, Link, SearchHit } from './model'
+import type { Condition, Data, DeletedBlock, DeletedKind, Id, Link, SearchHit } from './model'
 
 /**
  * Comandi dell'app desktop. I dati sono nel database SQLite e tutte le
@@ -48,6 +48,12 @@ export interface Backend {
   restoreLink(link: Link): Promise<Data>
   setPerspective(linkId: Id, perspective: string): Promise<void>
   setLinkKind(linkId: Id, kind: string): Promise<Data>
+  /** Rinomina un tipo di collegamento ovunque; se il nome nuovo c'è già, i due tipi diventano uno. */
+  renameKind(old: string, name: string): Promise<Data>
+  /** Toglie un tipo dall'elenco: i collegamenti che lo avevano restano senza tipo. */
+  deleteKind(name: string): Promise<{ data: Data; deleted: DeletedKind }>
+  /** Ripristina un tipo tolto, nella stessa posizione e negli stessi collegamenti. */
+  restoreKind(deleted: DeletedKind): Promise<Data>
   setHighlight(linkId: Id, highlight: string): Promise<Data>
   addTag(blockId: Id, tag: string): Promise<Data>
   removeTag(blockId: Id, tag: string): Promise<Data>
@@ -112,6 +118,9 @@ export const backend: Backend = {
   restoreLink: (link) => invoke('restore_link', { link }),
   setPerspective: (linkId, perspective) => invoke('set_perspective', { linkId, perspective }),
   setLinkKind: (linkId, kind) => invoke('set_link_kind', { linkId, kind }),
+  renameKind: (old, name) => invoke('rename_kind', { old, new: name }),
+  deleteKind: (name) => invoke('delete_kind', { name }),
+  restoreKind: (deleted) => invoke('restore_kind', { deleted }),
   setHighlight: (linkId, highlight) => invoke('set_highlight', { linkId, highlight }),
   addTag: (blockId, tag) => invoke('add_tag', { blockId, tag }),
   removeTag: (blockId, tag) => invoke('remove_tag', { blockId, tag }),

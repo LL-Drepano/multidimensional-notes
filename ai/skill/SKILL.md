@@ -49,6 +49,8 @@ Every BLOCK or TOPIC argument is a block id or a block title (case is ignored). 
 | `mdnotes link BLOCK TOPIC [--perspective P] [--kind K]` | Link a block to another topic. |
 | `mdnotes perspective BLOCK TOPIC TEXT` | Replace the perspective of BLOCK for TOPIC. |
 | `mdnotes highlight BLOCK TOPIC TEXT` | Highlight TEXT (a passage of the main text, within one paragraph) in the perspective of TOPIC (`""` removes it). |
+| `mdnotes rename-kind OLD NEW` | Rename a link type everywhere (list, links, rules of dynamic pages); if NEW exists, the two types merge. Only when the user asks. |
+| `mdnotes delete-kind NAME --yes` | Remove a link type from the list; its links are left without a type. Only when the user asks. |
 | `mdnotes set-kind BLOCK TOPIC KIND` | Set the type of the link between BLOCK and TOPIC (`""` removes it). |
 | `mdnotes unlink BLOCK TOPIC` | Remove a block from TOPIC's page (the block stays on its other pages). |
 | `mdnotes move BLOCK TOPIC up\|down` | Move a block one place in TOPIC's page. |

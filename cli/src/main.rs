@@ -73,6 +73,17 @@ enum Command {
     /// Sets the type of the link between a block and a topic ("" removes it).
     /// A new type is added to the list.
     SetKind { block: String, topic: String, kind: String },
+    /// Renames a link type, in the list, in the links and in the rules of
+    /// dynamic pages. If NEW is already a type, the two types become one.
+    RenameKind { old: String, new: String },
+    /// Removes a link type from the list; the links that had it are left
+    /// without a type.
+    DeleteKind {
+        name: String,
+        /// Confirms the deletion.
+        #[arg(long)]
+        yes: bool,
+    },
     /// Makes PAGE a dynamic page, which shows the blocks that match all the
     /// given rules (with --any, at least one). Replaces the previous
     /// condition. Each option can be repeated.
@@ -534,6 +545,20 @@ fn run(cli: Cli) -> AnyResult<()> {
                 format!("The link between “{}” and “{}” has the type “{}”.", label(&b), label(&t), kind.trim())
             };
             out.done(&message, Value::Null);
+        }
+        Command::RenameKind { old, new } => {
+            store.rename_kind(&old, &new)?;
+            out.done(&format!("Link type “{}” renamed to “{}”.", old.trim(), new.trim()), Value::Null);
+        }
+        Command::DeleteKind { name, yes } => {
+            if !yes {
+                return Err(format!("to delete the link type “{}”, add --yes", name.trim()).into());
+            }
+            let deleted = store.delete_kind(&name)?;
+            out.done(
+                &format!("Link type “{}” deleted; {} links are now without a type.", deleted.name, deleted.links.len()),
+                serde_json::to_value(&deleted)?,
+            );
         }
         Command::Condition { page, any, linked, kind, tag, text, not_linked, not_kind, not_tag, not_text, clear } => {
             let p = store.resolve(&page)?;

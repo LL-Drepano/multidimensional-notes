@@ -11,7 +11,7 @@ use std::time::Duration;
 use mdnotes_core::export::{default_export_dir, export};
 use mdnotes_core::files;
 use mdnotes_core::import::ImportReport;
-use mdnotes_core::{Condition, Data, DeletedBlock, Link, SearchHit, Store, default_db_path};
+use mdnotes_core::{Condition, Data, DeletedBlock, DeletedKind, Link, SearchHit, Store, default_db_path};
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -272,6 +272,30 @@ fn move_link_to(state: State<AppState>, link_id: String, position: usize) -> Cmd
     change(&state, |s| s.move_link_to(&link_id, position))
 }
 
+#[derive(Serialize)]
+struct DeletedKindResult {
+    data: Data,
+    deleted: DeletedKind,
+}
+
+#[tauri::command]
+fn rename_kind(state: State<AppState>, old: String, new: String) -> CmdResult<Data> {
+    change(&state, |s| s.rename_kind(&old, &new))
+}
+
+#[tauri::command]
+fn delete_kind(state: State<AppState>, name: String) -> CmdResult<DeletedKindResult> {
+    modify(&state, |s| {
+        let deleted = s.delete_kind(&name)?;
+        Ok(DeletedKindResult { data: s.load()?, deleted })
+    })
+}
+
+#[tauri::command]
+fn restore_kind(state: State<AppState>, deleted: DeletedKind) -> CmdResult<Data> {
+    change(&state, |s| s.restore_kind(&deleted))
+}
+
 #[tauri::command]
 fn move_link_into(state: State<AppState>, link_id: String, topic_id: String, position: usize) -> CmdResult<Data> {
     change(&state, |s| s.move_link_into(&link_id, &topic_id, position))
@@ -396,6 +420,9 @@ pub fn run() {
             delete_block,
             move_link_to,
             move_link_into,
+            rename_kind,
+            delete_kind,
+            restore_kind,
             restore_block,
             restore_link,
             reset_demo,
