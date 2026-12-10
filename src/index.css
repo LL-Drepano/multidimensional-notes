@@ -2118,8 +2118,8 @@ body.dragging-block * {
   font-size: 4.2rem;
   line-height: 1;
   padding: 0.2rem;
-  /* Spazio sotto l'icona più largo dal 10 dicembre 2026, su richiesta dell'utente (prima 0.4rem). */
-  margin: 0 0 1.2rem -0.2rem;
+  /* Spazio sotto l'icona più largo dal 10 dicembre 2026, su richiesta dell'utente (prima 0.4rem, poi 1.2rem). */
+  margin: 0 0 2.4rem -0.2rem;
   border: none;
   background: none;
   border-radius: 6px;
