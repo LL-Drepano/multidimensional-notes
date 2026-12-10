@@ -6,7 +6,7 @@ license = "MIT"
 edition = "2024"
 
 [[bin]]
-name = "mdnotes"
+name = "mdnotes_for_AI"
 path = "src/main.rs"
 
 [dependencies]

@@ -325,7 +325,7 @@ fn reset_demo(state: State<AppState>) -> CmdResult<Data> {
 }
 
 /// Lavoro in sottofondo, una volta al secondo:
-/// - se un altro programma (per esempio lo strumento `mdnotes` usato da
+/// - se un altro programma (per esempio lo strumento `mdnotes_for_AI` usato da
 ///   un'AI) ha modificato il database, avvisa l'interfaccia con l'evento
 ///   `data-changed`;
 /// - se i dati sono cambiati, aggiorna la cartella di esportazione e

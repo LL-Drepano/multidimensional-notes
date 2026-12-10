@@ -1,4 +1,4 @@
-//! `mdnotes`: strumento a riga di comando di Multidimensional Notes.
+//! `mdnotes_for_AI`: strumento a riga di comando di Multidimensional Notes.
 //!
 //! Lavora sullo stesso database dell'app desktop e usa la stessa libreria,
 //! quindi applica gli stessi controlli. Se l'app è aperta, mostra subito le
@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 /// matter). Where a TEXT is required, "-" reads it from standard input; each
 /// line becomes a paragraph.
 #[derive(Parser)]
-#[command(name = "mdnotes", version)]
+#[command(name = "mdnotes_for_AI", version)]
 struct Cli {
     /// Database file (default: the one of the desktop app, or MDNOTES_DB).
     #[arg(long, global = true)]

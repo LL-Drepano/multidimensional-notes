@@ -244,7 +244,7 @@ export const useStore = create<State>()((set, get) => {
         backend.onExport((error) => {
           if (error) set({ error: `export failed: ${error}` })
         })
-        // Modifiche fatte da altri programmi, per esempio dallo strumento mdnotes.
+        // Modifiche fatte da altri programmi, per esempio dallo strumento mdnotes_for_AI.
         backend.onExternalChange(() => {
           backend
             .load()

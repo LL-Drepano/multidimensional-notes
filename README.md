@@ -7,7 +7,7 @@
 
 A note-taking app in which a block of text appears in several pages without being duplicated. Each topic page shows the block with its own perspective: an additional text specific to that topic.
 
-The desktop app (Tauri) stores the notes in a SQLite database; the `mdnotes` command line tool lets an AI read and change the notes too.
+The desktop app (Tauri) stores the notes in a SQLite database; the `mdnotes_for_AI` command line tool lets an AI read and change the notes too.
 
 ## Features
 
@@ -20,7 +20,7 @@ The desktop app (Tauri) stores the notes in a SQLite database; the `mdnotes` com
 
 ## Export
 
-After every change, the app and `mdnotes` update the folder `Documents\Multidimensional Notes`: one Markdown file per page, with the blocks, the perspectives and the links written as `[[Page]]` (readable in Obsidian), and `notes.json` with all the data. The folder is only a copy: changes made there do not go back into the app. The environment variable `MDNOTES_EXPORT` sets another folder.
+After every change, the app and `mdnotes_for_AI` update the folder `Documents\Multidimensional Notes`: one Markdown file per page, with the blocks, the perspectives and the links written as `[[Page]]` (readable in Obsidian), and `notes.json` with all the data. The folder is only a copy: changes made there do not go back into the app. The environment variable `MDNOTES_EXPORT` sets another folder.
 
 ## Installation
 
@@ -39,13 +39,13 @@ The first start compiles the Rust part and takes a few minutes. The data is stor
 
 ## Import
 
-The “Import from Markdown…” button of the sidebar, or the command `mdnotes import FOLDER`, imports the `.md` files of a folder and its subfolders, for example a Notion export or an Obsidian vault. Each file becomes a page and each section a block of the page; `[[Page]]` references and links to other `.md` files become links. If a page with the same title already exists, the new blocks go into that page; importing the same folder again creates no duplicates.
+The “Import from Markdown…” button of the sidebar, or the command `mdnotes_for_AI import FOLDER`, imports the `.md` files of a folder and its subfolders, for example a Notion export or an Obsidian vault. Each file becomes a page and each section a block of the page; `[[Page]]` references and links to other `.md` files become links. If a page with the same title already exists, the new blocks go into that page; importing the same folder again creates no duplicates.
 
 ## Command line tool and AI
 
-`mdnotes` reads and changes the notes in the same database as the app; if the app is open, it shows the changes within a second. `mdnotes --help` lists the commands.
+`mdnotes_for_AI` reads and changes the notes in the same database as the app; if the app is open, it shows the changes within a second. `mdnotes_for_AI --help` lists the commands.
 
-`npm run ai:install` builds `mdnotes` and installs it, together with the skill `ai/skill/SKILL.md`, in `~/.claude/skills/multidimensional-notes`, so that Claude Code knows how to use it.
+`npm run ai:install` builds `mdnotes_for_AI` and installs it, together with the skill `ai/skill/SKILL.md`, in `~/.claude/skills/multidimensional-notes`, so that Claude Code knows how to use it.
 
 ## Commands
 
@@ -58,10 +58,10 @@ The “Import from Markdown…” button of the sidebar, or the command `mdnotes
 
 ## Structure
 
-- `core/`: Rust library `mdnotes-core` with the data model, the SQLite database and all the operations. The desktop app and `mdnotes` both use it.
-- `cli/`: command line tool `mdnotes`.
-- `ai/skill/`: skill that explains to Claude how to use `mdnotes`.
-- `scripts/install-ai-tool.ps1`: installs `mdnotes` and the skill.
+- `core/`: Rust library `mdnotes-core` with the data model, the SQLite database and all the operations. The desktop app and `mdnotes_for_AI` both use it.
+- `cli/`: command line tool `mdnotes_for_AI`.
+- `ai/skill/`: skill that explains to Claude how to use `mdnotes_for_AI`.
+- `scripts/install-ai-tool.ps1`: installs `mdnotes_for_AI` and the skill.
 - `src-tauri/`: Tauri desktop app; exposes the operations of `mdnotes-core` to the interface.
 - `src/backend.ts`: desktop app commands used by the interface.
 - `src/store.ts`: state of the interface (Zustand).

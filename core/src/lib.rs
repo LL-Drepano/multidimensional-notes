@@ -1572,7 +1572,7 @@ mod tests {
         assert_eq!(block.title_doc, Some(doc));
         assert_eq!(found(&s, "prioritari"), [id.clone()]);
 
-        // Il titolo cambiato come testo semplice (per esempio da mdnotes) resta di livello 1, senza grassetto.
+        // Il titolo cambiato come testo semplice (per esempio da mdnotes_for_AI) resta di livello 1, senza grassetto.
         s.set_title(&id, "Priorità").unwrap();
         let block = s.block(&id).unwrap();
         assert_eq!(block.title, "Priorità");

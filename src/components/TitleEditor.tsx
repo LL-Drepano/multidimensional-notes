@@ -88,7 +88,7 @@ export function TitleEditor({ block, className, placeholder, levels, focusNow = 
     onUpdate: ({ editor }) => useStore.getState().setTitleDoc(id, editor.getJSON()),
   })
 
-  // Il titolo cambiato altrove (in un'altra scheda dello stesso blocco o da mdnotes) si riporta qui.
+  // Il titolo cambiato altrove (in un'altra scheda dello stesso blocco o da mdnotes_for_AI) si riporta qui.
   useEffect(() => {
     if (!editor || editor.isDestroyed) return
     if (JSON.stringify(editor.getJSON()) !== JSON.stringify(content)) {
