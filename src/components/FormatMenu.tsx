@@ -18,12 +18,12 @@ const LEVELS: { level: 0 | 1 | 2 | 3; label: string; icon: string }[] = [
 /** Riquadri che si aprono dai pulsanti del menu: uno alla volta. */
 type Panel = 'types' | 'colors' | 'pages' | null
 
-/** «Clear formatting»: una T con una piccola x in basso a destra, come in Notion. */
+/** «Clear formatting»: una T con una piccola x accanto, a metà altezza (richiesta dell'utente). */
 function ClearIcon() {
   return (
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
       <path d="M2.5 3h8M6.5 3v10" />
-      <path d="M10 9.5l4 4M14 9.5l-4 4" />
+      <path d="M10 6l4 4M14 6l-4 4" />
     </svg>
   )
 }
