@@ -8,6 +8,7 @@ import { CollapseAll } from './CollapseAll'
 import { ConditionEditor } from './ConditionEditor'
 import { DynamicResults } from './DynamicResults'
 import { EmojiPicker } from './EmojiPicker'
+import { ExistingBlockPicker } from './ExistingBlockPicker'
 import { GraphCanvas } from './GraphCanvas'
 import { randomGradient } from '../covers'
 import { PageCover } from './PageCover'
@@ -75,11 +76,9 @@ export function PageView({ id }: { id: Id }) {
   const parents = useMemo(() => linksOfBlock({ blocks, links, kinds }, id), [blocks, links, kinds, id])
   const graph = useMemo(() => localGraph({ blocks, links, kinds }, id), [blocks, links, kinds, id])
   const mentions = useMemo(() => mentionsOf({ blocks, links, kinds }, id), [blocks, links, kinds, id])
+  // Blocchi che «Add an existing block» può proporre: la ricerca li ordina per pertinenza.
   const addable = useMemo(
-    () =>
-      Object.values(blocks)
-        .filter((b) => b.id !== id && !children.some((l) => l.blockId === b.id))
-        .sort((a, b) => blockLabel(a).localeCompare(blockLabel(b))),
+    () => Object.values(blocks).filter((b) => b.id !== id && !children.some((l) => l.blockId === b.id)),
     [blocks, children, id],
   )
 
@@ -201,21 +200,7 @@ export function PageView({ id }: { id: Id }) {
               >
                 + New group
               </button>
-              {addable.length > 0 && (
-                <select
-                  className="page__existing"
-                  value=""
-                  aria-label="Add an existing block"
-                  onChange={(e) => e.target.value && store.link(e.target.value, id)}
-                >
-                  <option value="">+ Add an existing block…</option>
-                  {addable.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {blockLabel(b)}
-                    </option>
-                  ))}
-                </select>
-              )}
+              {addable.length > 0 && <ExistingBlockPicker topicId={id} candidates={addable} />}
             </div>
           </section>
         )}

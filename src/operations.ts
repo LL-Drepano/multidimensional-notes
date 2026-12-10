@@ -188,6 +188,29 @@ export function referenceTargets(data: Data, query: string): Block[] {
     .slice(0, MAX_TARGETS)
 }
 
+/**
+ * I blocchi di `candidates` il cui nome (`blockLabel`) contiene `query`, al
+ * massimo `limit`, dal più pertinente: prima quelli il cui nome comincia con
+ * la ricerca, poi quelli con una parola che comincia con la ricerca, poi gli
+ * altri; a parità, prima i nomi più corti. Maiuscole e accenti non contano;
+ * con la ricerca vuota non trova nulla. Serve a «Add an existing block».
+ */
+export function bestMatches(candidates: Block[], query: string, limit: number): Block[] {
+  const q = foldText(query.trim())
+  if (!q) return []
+  const found: { block: Block; label: string; rank: number }[] = []
+  for (const block of candidates) {
+    const label = foldText(blockLabel(block))
+    if (!label.includes(q)) continue
+    const rank = label.startsWith(q) ? 0 : label.split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(q)) ? 1 : 2
+    found.push({ block, label, rank })
+  }
+  return found
+    .sort((a, b) => a.rank - b.rank || a.label.length - b.label.length || a.label.localeCompare(b.label))
+    .slice(0, limit)
+    .map((f) => f.block)
+}
+
 /** Tutti i tag usati, con il numero di blocchi che li hanno, in ordine alfabetico. */
 export function allTags(data: Data): [string, number][] {
   const counts = new Map<string, number>()

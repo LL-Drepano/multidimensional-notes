@@ -4,6 +4,8 @@ import { GraphView } from './components/GraphView'
 import { PageView } from './components/PageView'
 import { Sidebar } from './components/Sidebar'
 import { TagView } from './components/TagView'
+import { ConfirmDialog } from './components/ConfirmDialog'
+import { useConfirm } from './confirm'
 import { UndoToast } from './components/UndoToast'
 import { useStore } from './store'
 import { ESCAPE_MENUS, escapeAction } from './escapeKey'
@@ -36,6 +38,8 @@ function NotesApp() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!isUndoDeletionKey(e) || useStore.getState().undoStack.length === 0) return
+      // Con la finestra di conferma aperta, Ctrl+Z non annulla nulla.
+      if (useConfirm.getState().request) return
       e.preventDefault()
       useStore.getState().undo()
     }
@@ -107,6 +111,7 @@ function NotesApp() {
         )}
       </div>
       <UndoToast />
+      <ConfirmDialog />
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { ask, open } from '@tauri-apps/plugin-dialog'
+import { open } from '@tauri-apps/plugin-dialog'
 import type { JSONContent } from '@tiptap/react'
 import type { Condition, Data, DeletedBlock, DeletedKind, Id, Link, SearchHit } from './model'
 
@@ -139,14 +139,4 @@ export const backend: Backend = {
   restoreBlock: (deleted) => invoke('restore_block', { deleted }),
   resetDemo: () => invoke('reset_demo'),
   onExternalChange: (callback) => void listen('data-changed', callback),
-}
-
-/**
- * Chiede una conferma con una finestra di Windows; vero se l'utente sceglie
- * `okLabel`. Nell'app `window.confirm` non va usata: il plugin dei dialoghi
- * di Tauri la sostituisce con una funzione asincrona, che restituisce una
- * promessa (sempre «vera» in un `if`) invece della risposta.
- */
-export function askConfirmation(title: string, message: string, okLabel: string): Promise<boolean> {
-  return ask(message, { title, kind: 'warning', okLabel, cancelLabel: 'Cancel' })
 }

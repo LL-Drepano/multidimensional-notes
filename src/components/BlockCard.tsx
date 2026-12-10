@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import type { JSONContent } from '@tiptap/react'
-import { askConfirmation } from '../backend'
+import { askConfirmation } from '../confirm'
 import { collapseKey } from '../collapsed'
 import type { HighlightSpec } from '../highlights'
 import { blockLabel, highlightNeedsReview, titleLevel, type Id, type Link } from '../model'

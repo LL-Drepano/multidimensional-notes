@@ -138,6 +138,23 @@ describe('dati mostrati dall\'interfaccia', () => {
     expect(ops.referenceTargets(data, '').length).toBe(6)
   })
 
+  it('«Add an existing block» propone al massimo i blocchi più pertinenti, solo dopo la prima lettera', () => {
+    const titles = ['Matematica discreta', 'MATEMATICA', 'Algebra', 'Analisi matematica', 'Grammatica', 'Macchine', 'Màcro']
+    let data = demoData()
+    titles.forEach((title, i) => (data = withBlock(data, { id: `b${i}`, title })))
+    const candidates = titles.map((_, i) => data.blocks[`b${i}`])
+    const names = (query: string, limit = 5) => ops.bestMatches(candidates, query, limit).map((b) => b.title)
+    expect(names('')).toEqual([])
+    expect(names('  ')).toEqual([])
+    // Prima i nomi che cominciano con la ricerca (i più corti prima), poi quelli con una parola che comincia
+    // con la ricerca, poi quelli che la contengono; maiuscole e accenti non contano.
+    expect(names('ma', 10)).toEqual(['Màcro', 'Macchine', 'MATEMATICA', 'Matematica discreta', 'Analisi matematica', 'Grammatica'])
+    expect(names('ma')).toHaveLength(5)
+    expect(names('MATE')).toEqual(['MATEMATICA', 'Matematica discreta', 'Analisi matematica'])
+    expect(names('matematica d')).toEqual(['Matematica discreta'])
+    expect(names('xyz')).toEqual([])
+  })
+
   it('i tag si contano', () => {
     let data = withBlock(demoData(), { id: 'transformer', title: 'Transformer', tags: ['da-studiare', 'esame'] })
     data = withBlock(data, { id: 'python', title: 'Python', tags: ['da-studiare'] })

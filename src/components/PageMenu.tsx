@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { askConfirmation } from '../backend'
+import { askConfirmation } from '../confirm'
 import { EMPTY_RULE, type Block } from '../model'
 import { useStore } from '../store'
 import { FONTS } from '../theme'

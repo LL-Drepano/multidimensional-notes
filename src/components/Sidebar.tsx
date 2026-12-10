@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { askConfirmation } from '../backend'
+import { askConfirmation } from '../confirm'
 import { blockLabel } from '../model'
 import { allTags } from '../operations'
 import { useStore } from '../store'
