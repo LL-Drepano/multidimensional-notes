@@ -768,14 +768,21 @@ select:focus {
 /*
  * Dal 10 dicembre 2026, su richiesta dell'utente, i blocchi non hanno più una
  * linea che li separa: li separa lo spazio vuoto, più largo di quello fra il
- * titolo e il testo di un blocco.
+ * titolo e il testo di un blocco. Lo spazio interno (`padding`) è lo stesso
+ * per i blocchi interi e compressi, così il titolo e il triangolo non si
+ * spostano quando il blocco si comprime; lo spazio fra i blocchi interi è un
+ * margine sotto il blocco, fuori dallo sfondo grigio.
  */
 .block {
   position: relative;
-  padding: 0.9rem 0.6rem 1.1rem;
+  padding: 0.45rem 0.6rem;
   margin: 0 -0.6rem;
   border-radius: 6px;
   transition: background-color 0.12s;
+}
+
+.block:not(.block--collapsed) {
+  margin-bottom: 1.1rem;
 }
 
 /*
@@ -811,9 +818,10 @@ body.dragging-block .block:hover {
  * Margine a sinistra del titolo: «+» (aggiunge un blocco sotto), «⠿» (si
  * trascina per spostare il blocco) e il triangolo che comprime il blocco.
  */
+/* Il margine sta fuori dallo sfondo grigio del blocco, che comincia 0.6rem prima del titolo. */
 .block__gutter {
   position: absolute;
-  right: 100%;
+  right: calc(100% + 0.6rem);
   top: 0;
   height: 1.6rem;
   display: flex;
@@ -837,6 +845,23 @@ body.dragging-block .block:hover {
 
 .block__gutter .block__add {
   font-size: 1.05rem;
+}
+
+/* Triangolo per comprimere il blocco: un po' più grande degli altri pulsanti, ruota senza spostarsi. */
+.block__gutter .block__toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.95rem;
+}
+
+.block__toggle-icon {
+  display: inline-block;
+  transition: transform 0.12s;
+}
+
+.block__toggle-icon--open {
+  transform: rotate(90deg);
 }
 
 .block__drag {
@@ -942,9 +967,6 @@ body.dragging-block * {
   text-underline-offset: 3px;
 }
 
-.block--collapsed {
-  padding: 0.3rem 0;
-}
 
 /* Inizio del testo di un blocco senza titolo, compresso. */
 .block__label {
@@ -1178,49 +1200,80 @@ body.dragging-block * {
 
 /* Menu sul testo selezionato (passo 4.2) */
 
-/* Due righe di pulsanti, come chiesto dall'utente il 10 dicembre 2026 (vedi FormatMenu.tsx). */
+/*
+ * Menu sul testo selezionato, come quello di Notion (vedi FormatMenu.tsx):
+ * la riga del tipo dell'elemento, una linea sottile, due righe di cinque icone.
+ */
 .format-menu {
   display: flex;
   flex-direction: column;
-  gap: 0.1rem;
-  padding: 0.25rem;
+  padding: 0.3rem;
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 10px;
   box-shadow: var(--shadow);
   font-family: var(--font-default);
-  font-size: 0.85rem;
+  font-size: 0.9rem;
+  color: var(--text);
   z-index: 30;
-}
-
-.format-menu__row {
-  display: flex;
-  align-items: center;
-  gap: 0.1rem;
 }
 
 .format-menu__button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.25rem;
+  width: 2.1rem;
+  height: 2rem;
+  padding: 0;
   border: none;
-  min-width: 1.9rem;
-  height: 1.8rem;
-  padding: 0 0.45rem;
-  border-radius: 4px;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.format-menu__type {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.4rem 0.45rem;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  text-align: left;
   white-space: nowrap;
 }
 
-/* Tipo dell'elemento («Text ▾»): il primo pulsante della prima riga. */
-.format-menu__type {
-  margin-right: 0.2rem;
+.format-menu__type--open {
+  background: var(--hover);
+}
+
+.format-menu__type-icon {
+  min-width: 1.2rem;
+  font-family: var(--font-serif);
+  font-size: 1rem;
+  text-align: center;
   color: var(--muted);
 }
 
-.format-menu__chevron {
-  font-size: 0.65rem;
-  color: var(--faint);
+.format-menu__type-label {
+  flex: 1;
+}
+
+.format-menu__type svg {
+  color: var(--muted);
+}
+
+.format-menu__grid {
+  display: grid;
+  grid-template-columns: repeat(5, 2.1rem);
+  gap: 0.15rem 0.45rem;
+  margin-top: 0.3rem;
+  padding: 0.35rem 0.2rem 0.1rem;
+  border-top: 1px solid var(--border);
 }
 
 .format-menu__button--active {
@@ -1312,12 +1365,13 @@ body.dragging-block * {
 }
 
 .format-menu__bold {
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .format-menu__italic {
   font-style: italic;
   font-family: var(--font-serif);
+  font-size: 1.05rem;
 }
 
 .format-menu__underline {
@@ -1328,13 +1382,23 @@ body.dragging-block * {
   text-decoration: line-through;
 }
 
-.format-menu__code {
-  font-family: var(--font-mono);
+/* «A» dei colori, in un quadrato con gli angoli arrotondati. */
+.format-menu__a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.3rem;
+  height: 1.3rem;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-size: 0.78rem;
+  font-weight: 600;
 }
 
-.format-menu__a {
-  text-decoration: underline;
-  text-decoration-thickness: 2px;
+/* Elenco dei tipi: si apre a destra del menu, come in Notion. */
+.format-menu__palette.format-menu__palette--side {
+  top: 0;
+  left: calc(100% + 0.4rem);
 }
 
 .format-menu__colors {

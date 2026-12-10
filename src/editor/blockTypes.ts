@@ -33,7 +33,7 @@ const heading = (level: 1 | 2 | 3 | 4): BlockType => ({
 })
 
 export const BLOCK_TYPES: BlockType[] = [
-  { id: 'text', label: 'Text', icon: 'T', keywords: ['text', 'paragraph', 'testo', 'paragrafo'], apply: (c) => c.clearNodes().run(), turnInto: true },
+  { id: 'text', label: 'Normal text', icon: 'T', keywords: ['text', 'paragraph', 'testo', 'paragrafo'], apply: (c) => c.clearNodes().run(), turnInto: true },
   heading(1),
   heading(2),
   heading(3),
@@ -171,7 +171,7 @@ function turnIntoTable(c: ChainedCommands): boolean {
     .run()
 }
 
-/** Il tipo dell'elemento con il cursore fra quelli di «Turn into»; «Text» se non è nessuno degli altri. */
+/** Il tipo dell'elemento con il cursore fra quelli di «Turn into»; «Normal text» se non è nessuno degli altri. */
 export function activeBlockType(editor: Editor): BlockType {
   return BLOCK_TYPES.find((t) => t.turnInto && t.active?.(editor)) ?? BLOCK_TYPES[0]
 }

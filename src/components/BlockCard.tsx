@@ -271,7 +271,8 @@ export function BlockCard({
             }
             onClick={toggle}
           >
-            {collapsed ? '▸' : '▾'}
+            {/* Sempre lo stesso triangolo, ruotato quando il blocco è intero: così non cambia posizione. */}
+            <span className={collapsed ? 'block__toggle-icon' : 'block__toggle-icon block__toggle-icon--open'}>▸</span>
           </button>
         </div>
         {collapsed && !block.title.trim() ? (

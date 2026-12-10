@@ -9,7 +9,7 @@ import { useStore } from '../store'
 
 /** Tipi di riga di un titolo: testo normale (0) o titolo di livello da 1 a 3. */
 const LEVELS: { level: 0 | 1 | 2 | 3; label: string; icon: string }[] = [
-  { level: 0, label: 'Text', icon: 'T' },
+  { level: 0, label: 'Normal text', icon: 'T' },
   { level: 1, label: 'Heading 1', icon: 'H1' },
   { level: 2, label: 'Heading 2', icon: 'H2' },
   { level: 3, label: 'Heading 3', icon: 'H3' },
@@ -18,12 +18,25 @@ const LEVELS: { level: 0 | 1 | 2 | 3; label: string; icon: string }[] = [
 /** Riquadri che si aprono dai pulsanti del menu: uno alla volta. */
 type Panel = 'types' | 'colors' | 'pages' | null
 
-/** «Clear formatting»: una T con una piccola x accanto, a metà altezza (richiesta dell'utente). */
+/** Attributi comuni delle icone: tratto sottile con le estremità arrotondate, come in Notion. */
+const ICON = {
+  width: 16,
+  height: 16,
+  viewBox: '0 0 16 16',
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 1.3,
+  strokeLinecap: 'round',
+  strokeLinejoin: 'round',
+  'aria-hidden': true,
+} as const
+
+/** «Clear formatting»: una T con una piccola x accanto, nella metà bassa (come in Notion). */
 function ClearIcon() {
   return (
-    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
-      <path d="M2.5 3h8M6.5 3v10" />
-      <path d="M10 6l4 4M14 6l-4 4" />
+    <svg {...ICON}>
+      <path d="M2.5 3.5h8M6.5 3.5v9" />
+      <path d="M10.5 9.5l3 3M13.5 9.5l-3 3" />
     </svg>
   )
 }
@@ -31,24 +44,63 @@ function ClearIcon() {
 /** Link a un indirizzo web: due anelli di una catena. */
 function LinkIcon() {
   return (
-    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+    <svg {...ICON}>
       <path d="M6.8 9.2a2.8 2.8 0 0 0 4 0l2-2a2.8 2.8 0 0 0-4-4l-.8.8" />
       <path d="M9.2 6.8a2.8 2.8 0 0 0-4 0l-2 2a2.8 2.8 0 0 0 4 4l.8-.8" />
     </svg>
   )
 }
 
+/** Codice: «</>». */
+function CodeIcon() {
+  return (
+    <svg {...ICON}>
+      <path d="M5 4.5L1.8 8 5 11.5M11 4.5L14.2 8 11 11.5M9.2 3.5l-2.4 9" />
+    </svg>
+  )
+}
+
+/** Formula: una radice quadrata con una x. */
+function MathIcon() {
+  return (
+    <svg {...ICON}>
+      <path d="M1.5 9l1.6-.8 2.2 4.8L8.2 2.5h6" />
+      <path d="M9.5 7.5l3.5 4M13 7.5l-3.5 4" />
+    </svg>
+  )
+}
+
+/** Riferimento a una pagina o a un blocco: una freccia verso l'alto a destra. */
+function PageIcon() {
+  return (
+    <svg {...ICON}>
+      <path d="M5 11l6-6M6 5h5v5" />
+      <path d="M8.5 2.5h-5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-5" opacity="0.55" />
+    </svg>
+  )
+}
+
+/** Freccia «›» della riga del tipo, che apre l'elenco dei tipi. */
+function ChevronIcon() {
+  return (
+    <svg {...ICON} width={14} height={14}>
+      <path d="M6 3.5L10.5 8 6 12.5" />
+    </svg>
+  )
+}
+
 /**
- * Menu che compare sopra il testo selezionato, come in Notion, su due righe
- * (richiesta dell'utente del 10 dicembre 2026). Prima riga: il tipo
- * dell'elemento («Text», un titolo, un elenco, una citazione, un callout, una
- * tabella…), che si cambia con un clic, poi grassetto, corsivo, sottolineato e
- * barrato. Seconda riga: colori del testo e dello sfondo, codice, formula,
- * link, riferimento a una pagina e «Clear formatting». Con `levels` (titoli
- * dei blocchi) i tipi sono solo il testo normale e i titoli di livello da 1 a
- * 3; con `math` falso non offre le formule; con `references` offre «Page»,
- * che trasforma il testo selezionato in un riferimento a una pagina (vedi
- * editor/Reference.ts).
+ * Menu che compare sopra il testo selezionato, uguale a quello di Notion
+ * (richieste dell'utente del 10 dicembre 2026, con un'immagine di Notion come
+ * riferimento). In alto, su una riga larga quanto il menu, il tipo
+ * dell'elemento con la sua icona («Normal text», un titolo, un elenco, una
+ * citazione, un callout, una tabella…): un clic apre l'elenco dei tipi a
+ * destra. Sotto una linea sottile, due righe di cinque icone: colori del
+ * testo e dello sfondo, grassetto, corsivo, sottolineato, «Clear formatting»;
+ * link, barrato, codice, formula e riferimento a una pagina. Con `levels`
+ * (titoli dei blocchi) i tipi sono solo il testo normale e i titoli di livello
+ * da 1 a 3; con `math` falso non offre le formule; con `references` offre il
+ * riferimento a una pagina (vedi editor/Reference.ts).
  */
 export function FormatMenu({
   editor,
@@ -121,57 +173,49 @@ export function FormatMenu({
         run: () => (t.turn ?? t.apply)(chain()),
       }))
   const current = levels ? (state.level === 0 ? 'text' : `h${state.level}`) : state.type
-  const currentLabel = types.find((t) => t.id === current)?.label ?? 'Text'
+  const currentType = types.find((t) => t.id === current) ?? types[0]
+  const currentLabel = currentType.label
+  const currentIcon = currentType.icon
 
   return (
     <BubbleMenu editor={editor} className="format-menu" options={{ placement: 'top', offset: 8 }}>
-      <div className="format-menu__row">
-        <span className="format-menu__colors">
-          {button(
-            <>
-              {currentLabel} <span className="format-menu__chevron">▾</span>
-            </>,
-            'Turn into another type of element',
-            panel === 'types',
-            () => toggle('types'),
-            'format-menu__type',
-          )}
-          {panel === 'types' && (
-            <div className="format-menu__palette" role="menu" onMouseDown={(e) => e.preventDefault()}>
-              <p className="format-menu__label">Turn into</p>
-              {types.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  role="menuitem"
-                  className={t.id === current ? 'format-menu__swatch format-menu__swatch--active' : 'format-menu__swatch'}
-                  onClick={() => {
-                    t.run()
-                    setPanel(null)
-                  }}
-                >
-                  <span className="format-menu__sample">{t.icon}</span> {t.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </span>
-        {button('B', 'Bold (Ctrl+B)', state.bold, () => chain().toggleBold().run(), 'format-menu__bold')}
-        {button('i', 'Italic (Ctrl+I)', state.italic, () => chain().toggleItalic().run(), 'format-menu__italic')}
-        {button('U', 'Underline (Ctrl+U)', state.underline, () => chain().toggleUnderline().run(), 'format-menu__underline')}
-        {button('S', 'Strikethrough (Ctrl+Shift+S)', state.strike, () => chain().toggleStrike().run(), 'format-menu__strike')}
+      <div className="format-menu__colors format-menu__type-box">
+        <button
+          type="button"
+          title="Turn into another type of element"
+          aria-label="Turn into another type of element"
+          aria-expanded={panel === 'types'}
+          className={`format-menu__type${panel === 'types' ? ' format-menu__type--open' : ''}`}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => toggle('types')}
+        >
+          <span className="format-menu__type-icon">{currentIcon}</span>
+          <span className="format-menu__type-label">{currentLabel}</span>
+          <ChevronIcon />
+        </button>
+        {panel === 'types' && (
+          <div className="format-menu__palette format-menu__palette--side" role="menu" onMouseDown={(e) => e.preventDefault()}>
+            <p className="format-menu__label">Turn into</p>
+            {types.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="menuitem"
+                className={t.id === current ? 'format-menu__swatch format-menu__swatch--active' : 'format-menu__swatch'}
+                onClick={() => {
+                  t.run()
+                  setPanel(null)
+                }}
+              >
+                <span className="format-menu__sample">{t.icon}</span> {t.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
-      <div className="format-menu__row">
+      <div className="format-menu__grid">
         <span className="format-menu__colors">
-          {button(
-            <>
-              <span className="format-menu__a">A</span> <span className="format-menu__chevron">▾</span>
-            </>,
-            'Text and background color',
-            panel === 'colors',
-            () => toggle('colors'),
-            'format-menu__color',
-          )}
+          {button(<span className="format-menu__a">A</span>, 'Text and background color', panel === 'colors', () => toggle('colors'))}
           {panel === 'colors' && (
             <div className="format-menu__palette" onMouseDown={(e) => e.preventDefault()}>
               <p className="format-menu__label">Text color</p>
@@ -221,12 +265,17 @@ export function FormatMenu({
             </div>
           )}
         </span>
-        {button('<>', 'Mark as code (Ctrl+E)', state.code, () => chain().toggleCode().run(), 'format-menu__code')}
-        {math && button('√x', 'Mark as equation (Ctrl+Shift+E)', false, () => chain().selectionToMath().run(), 'format-menu__math')}
+        {button('B', 'Bold (Ctrl+B)', state.bold, () => chain().toggleBold().run(), 'format-menu__bold')}
+        {button('I', 'Italic (Ctrl+I)', state.italic, () => chain().toggleItalic().run(), 'format-menu__italic')}
+        {button('U', 'Underline (Ctrl+U)', state.underline, () => chain().toggleUnderline().run(), 'format-menu__underline')}
+        {button(<ClearIcon />, 'Clear formatting', false, () => chain().unsetAllMarks().run())}
         {button(<LinkIcon />, 'Add a link to a web address', state.link, editLink)}
+        {button('S', 'Strikethrough (Ctrl+Shift+S)', state.strike, () => chain().toggleStrike().run(), 'format-menu__strike')}
+        {button(<CodeIcon />, 'Mark as code (Ctrl+E)', state.code, () => chain().toggleCode().run())}
+        {math && button(<MathIcon />, 'Mark as equation (Ctrl+Shift+E)', false, () => chain().selectionToMath().run())}
         {references && (
           <span className="format-menu__colors">
-            {button('↗', 'Refer to a page or a block of the notes', state.reference || panel === 'pages', () => {
+            {button(<PageIcon />, 'Refer to a page or a block of the notes', state.reference || panel === 'pages', () => {
               toggle('pages')
               setQuery('')
             })}
@@ -247,7 +296,6 @@ export function FormatMenu({
             )}
           </span>
         )}
-        {button(<ClearIcon />, 'Clear formatting', false, () => chain().unsetAllMarks().run())}
       </div>
     </BubbleMenu>
   )
