@@ -462,6 +462,10 @@ select:focus {
   max-width: none;
 }
 
+.page--cover {
+  padding-top: 1.5rem;
+}
+
 .page__header {
   margin-bottom: 0.5rem;
 }
@@ -2233,10 +2237,11 @@ body.dragging-block * {
   font-size: 0.85rem;
 }
 
+/* La copertina sta fuori dalla pagina (vedi PageView) e occupa tutta la larghezza a destra della barra laterale. */
 .cover {
   position: relative;
-  height: 12rem;
-  margin: -3rem -4rem 1.5rem;
+  height: 30vh;
+  min-height: 15rem;
   background-size: cover;
   background-position: center;
 }

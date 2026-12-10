@@ -89,150 +89,153 @@ export function PageView({ id }: { id: Id }) {
   const handLinkedCards = <BlockList topicId={id} outer={[id]} />
 
   return (
-    <main className={`page font-${page.font || 'default'}`}>
+    <>
+      {/* La copertina sta fuori da main, così occupa tutta la larghezza a destra della barra laterale. */}
       {page.cover && <PageCover page={page} />}
-      <header className={page.cover ? 'page__header page__header--cover reveal' : 'page__header reveal'}>
-        {page.icon && (
-          <button type="button" className="page__icon" title="Change icon" onClick={() => setPickerFor(id)}>
-            {page.icon}
-          </button>
-        )}
-        {(!page.icon || !page.cover) && (
-          <div className="page__decor">
-            {!page.icon && (
-              <button type="button" className="page__add-button" onClick={() => setPickerFor(id)}>
-                ☺ Add icon
-              </button>
-            )}
-            {!page.cover && (
-              <button type="button" className="page__add-button" onClick={() => store.setCover(id, randomGradient())}>
-                ▭ Add cover
-              </button>
-            )}
-          </div>
-        )}
-        {picker && (
-          <EmojiPicker
-            onPick={(emoji) => {
-              store.setIcon(id, emoji)
-              setPickerFor(null)
-            }}
-            onRemove={
-              page.icon
-                ? () => {
-                    store.setIcon(id, '')
-                    setPickerFor(null)
-                  }
-                : undefined
-            }
-            onClose={() => setPickerFor(null)}
-          />
-        )}
-        <div className="page__title-row">
-          <TitleEditor block={page} className="page__title" placeholder="Untitled" levels={false} />
-          <PageMenu page={page} />
-        </div>
-        <TagEditor block={page} />
-        {parents.length > 0 && (
-          <p className="page__parents">
-            Linked to{' '}
-            {parents.map((l) => (
-              <button key={l.id} type="button" className="link-chip" onClick={() => store.reveal(id, l.topicId)}>
-                {blockLabel(blocks[l.topicId])}
-              </button>
-            ))}
-          </p>
-        )}
-      </header>
-
-      <RichEditor
-        key={id}
-        content={page.content}
-        onChange={(c) => store.setContent(id, c)}
-        placeholder="Page text (optional); press “/” to insert an element"
-      />
-
-      {condition && <ConditionEditor page={page} condition={condition} />}
-
-      {graph.edges.length > 0 && (
-        <details className="page__graph">
-          <summary>Page graph</summary>
-          <GraphCanvas graph={graph} focusId={id} onOpen={(target) => store.show(target)} />
-        </details>
-      )}
-
-      {condition ? (
-        <>
-          <DynamicResults page={page} condition={condition} handLinked={childIds} />
-          {children.length > 0 && (
-            <section className="page__blocks">
-              <div className="page__blocks-head">
-                <h2>Blocks linked by hand</h2>
-                <CollapseAll cards={cards} />
-              </div>
-              <p className="graph-view__help">
-                These blocks are linked to the page by hand: they appear here even if they do not match the condition.
-              </p>
-              {handLinkedCards}
-            </section>
-          )}
-        </>
-      ) : (
-        <section className="page__blocks">
-          <div className="page__blocks-head">
-            <h2>Blocks on this page</h2>
-            <CollapseAll cards={cards} />
-          </div>
-          {children.length === 0 && (
-            <p className="empty">No blocks on this page: add one with “+ New block”.</p>
-          )}
-          {handLinkedCards}
-          <div className="page__new">
-            <button type="button" className="page__new-block" onClick={() => store.createBlockIn(id)}>
-              + New block
+      <main className={`page font-${page.font || 'default'}${page.cover ? ' page--cover' : ''}`}>
+        <header className={page.cover ? 'page__header page__header--cover reveal' : 'page__header reveal'}>
+          {page.icon && (
+            <button type="button" className="page__icon" title="Change icon" onClick={() => setPickerFor(id)}>
+              {page.icon}
             </button>
-            <button
-              type="button"
-              className="page__new-block"
-              title="A group gathers blocks under a title and collapses to its title"
-              onClick={() => store.createBlockIn(id, undefined, true)}
-            >
-              + New group
-            </button>
-            {addable.length > 0 && (
-              <select
-                className="page__existing"
-                value=""
-                aria-label="Add an existing block"
-                onChange={(e) => e.target.value && store.link(e.target.value, id)}
-              >
-                <option value="">+ Add an existing block…</option>
-                {addable.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {blockLabel(b)}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-        </section>
-      )}
-
-      {mentions.length > 0 && (
-        <section className="page__mentions">
-          <h2>Mentioned in</h2>
-          <p className="graph-view__help">Blocks whose text refers to this page. They are not part of the page.</p>
-          <ul className="page__mentions-list">
-            {mentions.map((b) => (
-              <li key={b.id}>
-                <button type="button" className="link-chip" onClick={() => store.show(b.id)}>
-                  {blockLabel(b)}
+          )}
+          {(!page.icon || !page.cover) && (
+            <div className="page__decor">
+              {!page.icon && (
+                <button type="button" className="page__add-button" onClick={() => setPickerFor(id)}>
+                  ☺ Add icon
                 </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-    </main>
+              )}
+              {!page.cover && (
+                <button type="button" className="page__add-button" onClick={() => store.setCover(id, randomGradient())}>
+                  ▭ Add cover
+                </button>
+              )}
+            </div>
+          )}
+          {picker && (
+            <EmojiPicker
+              onPick={(emoji) => {
+                store.setIcon(id, emoji)
+                setPickerFor(null)
+              }}
+              onRemove={
+                page.icon
+                  ? () => {
+                      store.setIcon(id, '')
+                      setPickerFor(null)
+                    }
+                  : undefined
+              }
+              onClose={() => setPickerFor(null)}
+            />
+          )}
+          <div className="page__title-row">
+            <TitleEditor block={page} className="page__title" placeholder="Untitled" levels={false} />
+            <PageMenu page={page} />
+          </div>
+          <TagEditor block={page} />
+          {parents.length > 0 && (
+            <p className="page__parents">
+              Linked to{' '}
+              {parents.map((l) => (
+                <button key={l.id} type="button" className="link-chip" onClick={() => store.reveal(id, l.topicId)}>
+                  {blockLabel(blocks[l.topicId])}
+                </button>
+              ))}
+            </p>
+          )}
+        </header>
+
+        <RichEditor
+          key={id}
+          content={page.content}
+          onChange={(c) => store.setContent(id, c)}
+          placeholder="Page text (optional); press “/” to insert an element"
+        />
+
+        {condition && <ConditionEditor page={page} condition={condition} />}
+
+        {graph.edges.length > 0 && (
+          <details className="page__graph">
+            <summary>Page graph</summary>
+            <GraphCanvas graph={graph} focusId={id} onOpen={(target) => store.show(target)} />
+          </details>
+        )}
+
+        {condition ? (
+          <>
+            <DynamicResults page={page} condition={condition} handLinked={childIds} />
+            {children.length > 0 && (
+              <section className="page__blocks">
+                <div className="page__blocks-head">
+                  <h2>Blocks linked by hand</h2>
+                  <CollapseAll cards={cards} />
+                </div>
+                <p className="graph-view__help">
+                  These blocks are linked to the page by hand: they appear here even if they do not match the condition.
+                </p>
+                {handLinkedCards}
+              </section>
+            )}
+          </>
+        ) : (
+          <section className="page__blocks">
+            <div className="page__blocks-head">
+              <h2>Blocks on this page</h2>
+              <CollapseAll cards={cards} />
+            </div>
+            {children.length === 0 && (
+              <p className="empty">No blocks on this page: add one with “+ New block”.</p>
+            )}
+            {handLinkedCards}
+            <div className="page__new">
+              <button type="button" className="page__new-block" onClick={() => store.createBlockIn(id)}>
+                + New block
+              </button>
+              <button
+                type="button"
+                className="page__new-block"
+                title="A group gathers blocks under a title and collapses to its title"
+                onClick={() => store.createBlockIn(id, undefined, true)}
+              >
+                + New group
+              </button>
+              {addable.length > 0 && (
+                <select
+                  className="page__existing"
+                  value=""
+                  aria-label="Add an existing block"
+                  onChange={(e) => e.target.value && store.link(e.target.value, id)}
+                >
+                  <option value="">+ Add an existing block…</option>
+                  {addable.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {blockLabel(b)}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          </section>
+        )}
+
+        {mentions.length > 0 && (
+          <section className="page__mentions">
+            <h2>Mentioned in</h2>
+            <p className="graph-view__help">Blocks whose text refers to this page. They are not part of the page.</p>
+            <ul className="page__mentions-list">
+              {mentions.map((b) => (
+                <li key={b.id}>
+                  <button type="button" className="link-chip" onClick={() => store.show(b.id)}>
+                    {blockLabel(b)}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </main>
+    </>
   )
 }
