@@ -146,20 +146,27 @@ export function PageView({ id }: { id: Id }) {
           )}
         </header>
 
-        <RichEditor
-          key={id}
-          content={page.content}
-          onChange={(c) => store.setContent(id, c)}
-          placeholder="Page text (optional); press “/” to insert an element"
-        />
+        {/* Il testo della pagina si nasconde con «Has page text» nel menu «⋯»; nascosto, resta salvato. */}
+        {page.showText && (
+          <RichEditor
+            key={id}
+            content={page.content}
+            onChange={(c) => store.setContent(id, c)}
+            placeholder="Page text; press “/” to insert an element"
+          />
+        )}
 
         {condition && <ConditionEditor page={page} condition={condition} />}
 
-        {graph.edges.length > 0 && (
-          <details className="page__graph">
-            <summary>Page graph</summary>
-            <GraphCanvas graph={graph} focusId={id} onOpen={(target) => store.show(target)} />
-          </details>
+        {/* Il grafo della pagina si mostra con «Show page graph» nel menu «⋯». */}
+        {page.showGraph && (
+          <section className="page__graph">
+            {graph.edges.length > 0 ? (
+              <GraphCanvas graph={graph} focusId={id} onOpen={(target) => store.show(target)} />
+            ) : (
+              <p className="graph-view__help">The graph is empty: the blocks of this page are not linked to other pages.</p>
+            )}
+          </section>
         )}
 
         {condition ? (

@@ -37,6 +37,10 @@ export interface Block {
   titleDoc: JSONContent | null
   /** Un gruppo mostra dentro di sé i blocchi collegati a lui; compresso, mostra solo il titolo. */
   isGroup: boolean
+  /** Falso se la pagina non mostra il suo testo principale («Has page text» nel menu «⋯»). */
+  showText: boolean
+  /** Vero se la pagina mostra il suo grafo («Show page graph» nel menu «⋯»). */
+  showGraph: boolean
 }
 
 /** Livello dei titoli mai formattati: è quello con cui si mostravano prima che i titoli si potessero formattare. */

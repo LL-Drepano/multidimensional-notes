@@ -188,6 +188,16 @@ fn set_pinned(state: State<AppState>, id: String, pinned: bool) -> CmdResult<Dat
 }
 
 #[tauri::command]
+fn set_show_text(state: State<AppState>, id: String, show: bool) -> CmdResult<Data> {
+    change(&state, |s| s.set_show_text(&id, show))
+}
+
+#[tauri::command]
+fn set_show_graph(state: State<AppState>, id: String, show: bool) -> CmdResult<Data> {
+    change(&state, |s| s.set_show_graph(&id, show))
+}
+
+#[tauri::command]
 fn link(state: State<AppState>, block_id: String, topic_id: String) -> CmdResult<Data> {
     change(&state, |s| s.link(&block_id, &topic_id, "").map(|_| ()))
 }
@@ -400,6 +410,8 @@ pub fn run() {
             set_title_doc,
             set_group,
             set_pinned,
+            set_show_text,
+            set_show_graph,
             set_font,
             set_icon,
             set_cover,

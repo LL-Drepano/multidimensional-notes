@@ -4,7 +4,20 @@ import { EMPTY_RULE, type Block } from '../model'
 import { useStore } from '../store'
 import { FONTS } from '../theme'
 
-/** Menu «⋯» di una pagina: barra laterale, carattere della pagina e pagina dinamica. */
+/** Riga del menu con un interruttore, come le impostazioni di Notion. */
+function Switch({ label, title, on, onChange }: { label: string; title: string; on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} title={title} className="menu__item menu__switch" onClick={() => onChange(!on)}>
+      <span className="menu__switch-label">{label}</span>
+      <span className={on ? 'switch switch--on' : 'switch'} aria-hidden="true" />
+    </button>
+  )
+}
+
+/**
+ * Menu «⋯» di una pagina: carattere, testo e grafo della pagina (richiesta
+ * dell'utente del 10 dicembre 2026), barra laterale e pagina dinamica.
+ */
 export function PageMenu({ page }: { page: Block }) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
@@ -41,10 +54,24 @@ export function PageMenu({ page }: { page: Block }) {
               </button>
             ))}
           </div>
-          <label className="menu__item">
-            <input type="checkbox" checked={page.pinned} onChange={(e) => store.setPinned(page.id, e.target.checked)} />
-            Pinned in the sidebar
-          </label>
+          <Switch
+            label="Has page text"
+            title="Show the text of the page under its title; when hidden, the text stays saved"
+            on={page.showText}
+            onChange={(on) => store.setShowText(page.id, on)}
+          />
+          <Switch
+            label="Show page graph"
+            title="Show a small graph with the page, its blocks and the pages they are linked to"
+            on={page.showGraph}
+            onChange={(on) => store.setShowGraph(page.id, on)}
+          />
+          <Switch
+            label="Pinned in the sidebar"
+            title="Show the page in the sidebar"
+            on={page.pinned}
+            onChange={(on) => store.setPinned(page.id, on)}
+          />
           {page.condition ? (
             <button
               type="button"

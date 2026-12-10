@@ -52,7 +52,7 @@ export function BlockHandle({ editor }: { editor: Editor }) {
     >
       <div ref={box} className="drag-handle__box">
         <button ref={grip} type="button" className="drag-handle__grip" title="Drag to move; click to turn into another element" onClick={() => setOpen(!open)}>
-          ⋮⋮
+          ⠿
         </button>
         {open && (
           <div ref={menu} className="turn-into" role="menu">

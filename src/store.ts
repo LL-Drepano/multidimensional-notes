@@ -112,6 +112,9 @@ interface State extends Data {
   /** Rende il blocco un gruppo o lo fa tornare un blocco normale. */
   setGroup: (id: Id, group: boolean) => void
   setPinned: (id: Id, pinned: boolean) => void
+  /** Impostazioni «Has page text» e «Show page graph» del menu «⋯» della pagina. */
+  setShowText: (id: Id, show: boolean) => void
+  setShowGraph: (id: Id, show: boolean) => void
   /** Carattere della pagina: vuoto (predefinito), «serif» o «mono». */
   setFont: (id: Id, font: string) => void
   setIcon: (id: Id, icon: string) => void
@@ -370,6 +373,8 @@ export const useStore = create<State>()((set, get) => {
       structural(backend.setGroup(id, group))
     },
     setPinned: (id, pinned) => structural(backend.setPinned(id, pinned)),
+    setShowText: (id, show) => structural(backend.setShowText(id, show)),
+    setShowGraph: (id, show) => structural(backend.setShowGraph(id, show)),
     setFont: (id, font) => structural(backend.setFont(id, font)),
     setIcon: (id, icon) => {
       const old = get().blocks[id]?.icon ?? ''

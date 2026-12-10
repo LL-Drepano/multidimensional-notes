@@ -60,6 +60,18 @@ pub struct Block {
     /// collegati a lui; compresso, mostra solo il titolo.
     #[serde(default)]
     pub is_group: bool,
+    /// Falso se la pagina non mostra il suo testo principale (impostazione
+    /// «Has page text» del menu «⋯» della pagina, 10 dicembre 2026).
+    #[serde(default = "default_true")]
+    pub show_text: bool,
+    /// Vero se la pagina mostra il suo grafo (impostazione «Show page graph»
+    /// del menu «⋯» della pagina, 10 dicembre 2026).
+    #[serde(default)]
+    pub show_graph: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 /// Livello dei titoli mai formattati: è quello con cui si mostravano prima che
@@ -542,8 +554,8 @@ CREATE VIRTUAL TABLE search_index USING fts5(
 ";
 
 const LINK_COLUMNS: &str = "id, block_id, topic_id, perspective, ord, kind, highlight";
-const BLOCK_COLUMNS: &str =
-    "id, title, content, pinned, created_at, updated_at, condition, font, icon, cover, title_doc, is_group";
+const BLOCK_COLUMNS: &str = "id, title, content, pinned, created_at, updated_at, condition, font, icon, cover, \
+                             title_doc, is_group, show_text, show_graph";
 
 /// Accesso ai dati salvati in un database SQLite.
 pub struct Store {
@@ -646,6 +658,14 @@ impl Store {
             rename_kinds(&tx, &RENAMED_KINDS)?;
             tx.execute_batch("PRAGMA user_version = 9;")?;
             tx.commit()?;
+        }
+        if version < 10 {
+            // Impostazioni della pagina «Has page text» e «Show page graph» (10 dicembre 2026).
+            self.conn.execute_batch(
+                "ALTER TABLE blocks ADD COLUMN show_text INTEGER NOT NULL DEFAULT 1;
+                 ALTER TABLE blocks ADD COLUMN show_graph INTEGER NOT NULL DEFAULT 0;
+                 PRAGMA user_version = 10;",
+            )?;
         }
         // L'indice si costruisce quando lo schema è completo. Dalla versione 6 il
         // testo indicizzato separa gli elementi con un a capo: l'indice va rifatto.
@@ -878,12 +898,28 @@ impl Store {
                 r.get::<_, String>(9)?,
                 r.get::<_, String>(10)?,
                 r.get::<_, bool>(11)?,
+                r.get::<_, bool>(12)?,
+                r.get::<_, bool>(13)?,
             ))
         })?;
         let mut blocks = Vec::new();
         for row in rows {
-            let (id, title, content, pinned, created_at, updated_at, condition, font, icon, cover, title_doc, is_group) =
-                row?;
+            let (
+                id,
+                title,
+                content,
+                pinned,
+                created_at,
+                updated_at,
+                condition,
+                font,
+                icon,
+                cover,
+                title_doc,
+                is_group,
+                show_text,
+                show_graph,
+            ) = row?;
             blocks.push(Block {
                 id,
                 title,
@@ -898,6 +934,8 @@ impl Store {
                 cover,
                 title_doc: if title_doc.is_empty() { None } else { Some(serde_json::from_str(&title_doc)?) },
                 is_group,
+                show_text,
+                show_graph,
             });
         }
         let mut stmt = self.conn.prepare("SELECT tag FROM block_tags WHERE block_id = ?1 ORDER BY tag")?;
@@ -994,6 +1032,16 @@ impl Store {
 
     pub fn set_pinned(&self, id: &str, pinned: bool) -> Result<()> {
         self.update_block(id, "pinned", &pinned)
+    }
+
+    /// Mostra o nasconde il testo principale della pagina; il testo resta salvato.
+    pub fn set_show_text(&self, id: &str, show: bool) -> Result<()> {
+        self.update_block(id, "show_text", &show)
+    }
+
+    /// Mostra o nasconde il grafo della pagina.
+    pub fn set_show_graph(&self, id: &str, show: bool) -> Result<()> {
+        self.update_block(id, "show_graph", &show)
     }
 
     /// Sceglie il carattere della pagina: uno di [`FONTS`], oppure vuoto per quello predefinito.
@@ -1098,7 +1146,9 @@ impl Store {
             None => String::new(),
         };
         self.conn.execute(
-            &format!("INSERT INTO blocks ({BLOCK_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)"),
+            &format!(
+                "INSERT INTO blocks ({BLOCK_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"
+            ),
             params![
                 b.id,
                 b.title,
@@ -1111,7 +1161,9 @@ impl Store {
                 b.icon,
                 b.cover,
                 title_doc,
-                b.is_group
+                b.is_group,
+                b.show_text,
+                b.show_graph
             ],
         )?;
         for tag in &b.tags {
@@ -1851,7 +1903,10 @@ mod tests {
         assert_eq!(found(&s, "prospettiva"), ["b"]);
         assert_eq!(s.kinds().unwrap(), DEFAULT_KINDS);
         let version: i64 = s.conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 9);
+        assert_eq!(version, 10);
+        // Le pagine dei database vecchi mostrano il testo e non il grafo, come prima.
+        assert!(s.block("a").unwrap().show_text);
+        assert!(!s.block("a").unwrap().show_graph);
         assert_eq!(s.block("a").unwrap().title_doc, None);
         assert!(!s.block("a").unwrap().is_group);
         assert_eq!(s.block("a").unwrap().font, "");
@@ -1872,6 +1927,8 @@ mod tests {
                  UPDATE links SET kind = 'parte di' WHERE id = 'transformer-python';
                  UPDATE links SET kind = 'fondamento matematico' WHERE id = 'transformer-matematica';
                  UPDATE links SET kind = 'libreria' WHERE id = 'transformer-reti-neurali';
+                 ALTER TABLE blocks DROP COLUMN show_text;
+                 ALTER TABLE blocks DROP COLUMN show_graph;
                  PRAGMA user_version = 8;",
             )
             .unwrap();
@@ -2122,6 +2179,28 @@ mod tests {
         assert!(matches!(s.set_font("python", "comic"), Err(Error::UnknownFont(_))));
         s.set_font("python", "").unwrap();
         assert_eq!(s.block("python").unwrap().font, "");
+    }
+
+    #[test]
+    fn la_pagina_puo_nascondere_il_testo_e_mostrare_il_grafo() {
+        let mut s = store();
+        let page = s.block("python").unwrap();
+        assert!(page.show_text);
+        assert!(!page.show_graph);
+        s.set_show_text("python", false).unwrap();
+        s.set_show_graph("python", true).unwrap();
+        let page = &s.load().unwrap().blocks["python"];
+        assert!(!page.show_text);
+        assert!(page.show_graph);
+        // Il testo nascosto resta salvato.
+        assert_eq!(page.content, s.block("python").unwrap().content);
+        assert!(matches!(s.set_show_text("nessuno", true), Err(Error::BlockNotFound(_))));
+        // Le impostazioni tornano con il blocco eliminato e ripristinato.
+        let deleted = s.delete_block("python").unwrap();
+        s.restore_block(&deleted).unwrap();
+        let page = s.block("python").unwrap();
+        assert!(!page.show_text);
+        assert!(page.show_graph);
     }
 
     #[test]

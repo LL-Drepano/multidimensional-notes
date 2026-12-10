@@ -32,6 +32,8 @@ export interface Backend {
   /** Rende il blocco un gruppo o lo fa tornare un blocco normale. */
   setGroup(id: Id, group: boolean): Promise<Data>
   setPinned(id: Id, pinned: boolean): Promise<Data>
+  setShowText(id: Id, show: boolean): Promise<Data>
+  setShowGraph(id: Id, show: boolean): Promise<Data>
   /** Carattere della pagina: vuoto (predefinito), «serif» o «mono». */
   setFont(id: Id, font: string): Promise<Data>
   /** Icona della pagina: un'emoji, oppure vuoto. */
@@ -94,6 +96,8 @@ export const backend: Backend = {
   setTitleDoc: (id, doc) => invoke('set_title_doc', { id, doc }),
   setGroup: (id, group) => invoke('set_group', { id, group }),
   setPinned: (id, pinned) => invoke('set_pinned', { id, pinned }),
+  setShowText: (id, show) => invoke('set_show_text', { id, show }),
+  setShowGraph: (id, show) => invoke('set_show_graph', { id, show }),
   setFont: (id, font) => invoke('set_font', { id, font }),
   setIcon: (id, icon) => invoke('set_icon', { id, icon }),
   setCover: (id, cover) => invoke('set_cover', { id, cover }),
