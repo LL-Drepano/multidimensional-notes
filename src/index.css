@@ -239,7 +239,6 @@ select:focus {
  * anche quelli del gruppo che la contiene.
  */
 .reveal .tags__input,
-.reveal .block__actions,
 .block__title .is-editor-empty::before {
   opacity: 0;
   transition: opacity 0.12s;
@@ -249,8 +248,6 @@ select:focus {
 .page__header.reveal:focus-within .tags__input,
 .block:hover:not(:has(.block:hover)) > .block__head .tags__input,
 .block:focus-within:not(:has(.block:focus-within)) > .block__head .tags__input,
-.block:hover:not(:has(.block:hover)) > .block__head .block__actions,
-.block:focus-within:not(:has(.block:focus-within)) > .block__head .block__actions,
 .block:hover:not(:has(.block:hover)) > .block__head .block__title .is-editor-empty::before,
 .block__title:focus-within .is-editor-empty::before {
   opacity: 1;
@@ -775,7 +772,25 @@ select:focus {
  */
 .block {
   position: relative;
-  padding: 0.9rem 0 1.1rem;
+  padding: 0.9rem 0.6rem 1.1rem;
+  margin: 0 -0.6rem;
+  border-radius: 6px;
+  transition: background-color 0.12s;
+}
+
+/*
+ * Il blocco sotto il mouse (in un gruppo, il più interno) o con il menu aperto
+ * ha lo sfondo leggermente grigio, come in Notion (richiesta dell'utente del
+ * 10 dicembre 2026).
+ */
+.block:hover:not(:has(.block:hover)),
+.block--menu {
+  background-color: var(--hover);
+}
+
+/* Durante un trascinamento non si evidenzia il blocco sotto il puntatore. */
+body.dragging-block .block:hover {
+  background-color: transparent;
 }
 
 /* Spazio fra il titolo di un blocco e il suo testo. */
@@ -829,6 +844,7 @@ select:focus {
 }
 
 .block:hover:not(:has(.block:hover)) > .block__head .block__gutter button,
+.block--menu > .block__head .block__gutter button,
 .block__gutter button:focus-visible,
 .block--collapsed .block__toggle {
   opacity: 1;
@@ -1058,19 +1074,8 @@ body.dragging-block * {
   }
 }
 
-.block__actions {
-  display: flex;
-  gap: 0.15rem;
-  font-size: 0.8rem;
-}
-
-.block__actions button {
-  border: none;
-  color: var(--muted);
-  padding: 0.1rem 0.4rem;
-}
-
-.block__actions .danger {
+/* Menu del blocco (BlockMenu), aperto con un clic su «⠿»; ha lo stile del menu «Turn into». */
+.block-menu__danger {
   color: var(--danger);
 }
 
@@ -1173,11 +1178,12 @@ body.dragging-block * {
 
 /* Menu sul testo selezionato (passo 4.2) */
 
+/* Due righe di pulsanti, come chiesto dall'utente il 10 dicembre 2026 (vedi FormatMenu.tsx). */
 .format-menu {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 0.1rem;
-  padding: 0.2rem;
+  padding: 0.25rem;
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -1187,11 +1193,34 @@ body.dragging-block * {
   z-index: 30;
 }
 
+.format-menu__row {
+  display: flex;
+  align-items: center;
+  gap: 0.1rem;
+}
+
 .format-menu__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
   border: none;
-  min-width: 1.8rem;
-  padding: 0.2rem 0.45rem;
+  min-width: 1.9rem;
+  height: 1.8rem;
+  padding: 0 0.45rem;
   border-radius: 4px;
+  white-space: nowrap;
+}
+
+/* Tipo dell'elemento («Text ▾»): il primo pulsante della prima riga. */
+.format-menu__type {
+  margin-right: 0.2rem;
+  color: var(--muted);
+}
+
+.format-menu__chevron {
+  font-size: 0.65rem;
+  color: var(--faint);
 }
 
 .format-menu__button--active {
@@ -1282,14 +1311,6 @@ body.dragging-block * {
   gap: 0.2rem;
 }
 
-.format-menu__level {
-  font-size: 0.8rem;
-}
-
-.format-menu__level--last {
-  margin-right: 0.3rem;
-}
-
 .format-menu__bold {
   font-weight: 700;
 }
@@ -1311,7 +1332,7 @@ body.dragging-block * {
   font-family: var(--font-mono);
 }
 
-.format-menu__color {
+.format-menu__a {
   text-decoration: underline;
   text-decoration-thickness: 2px;
 }

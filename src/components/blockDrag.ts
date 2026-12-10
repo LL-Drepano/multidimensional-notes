@@ -5,6 +5,39 @@ const EDGE = 60
 /** Pixel di scorrimento a ogni fotogramma vicino al bordo. */
 const SPEED = 14
 
+/** Pixel di cui deve muoversi il puntatore, con il tasto premuto sulla maniglia, perché cominci il trascinamento. */
+const DRAG_THRESHOLD = 4
+
+/**
+ * Pressione sulla maniglia «⠿» di un blocco: se il puntatore si muove di
+ * almeno DRAG_THRESHOLD pixel comincia il trascinamento (`startBlockDrag`),
+ * se il tasto si rilascia prima è un clic e si chiama `onClick` (che apre il
+ * menu del blocco).
+ */
+export function pressBlockHandle(
+  handle: HTMLElement,
+  start: { x: number; y: number },
+  canDropInto: (topicId: Id) => boolean,
+  onDrop: (drop: Drop) => void,
+  onClick: () => void,
+) {
+  const stop = () => {
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', up)
+  }
+  const move = (e: PointerEvent) => {
+    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) < DRAG_THRESHOLD) return
+    stop()
+    startBlockDrag(handle, e.clientY, canDropInto, onDrop)
+  }
+  const up = () => {
+    stop()
+    onClick()
+  }
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', up)
+}
+
 /** Dove lasciare il blocco: l'argomento dell'elenco (pagina o gruppo) e la posizione, contando da 0. */
 export interface Drop {
   topicId: Id

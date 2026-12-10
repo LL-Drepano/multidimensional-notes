@@ -2,10 +2,10 @@ import { isEditable, type KeyInfo } from './undoKey'
 
 /**
  * Menu e riquadri che Esc chiude da soli: il menu «/», quello delle emoji,
- * il riquadro di una formula, la scelta dell'icona della pagina e la
- * finestra di conferma.
+ * il riquadro di una formula, la scelta dell'icona della pagina, il menu di
+ * un blocco e la finestra di conferma.
  */
-export const ESCAPE_MENUS = '.slash-menu, .math-popover, .emoji-picker, .confirm'
+export const ESCAPE_MENUS = '.slash-menu, .math-popover, .emoji-picker, .confirm, .block-menu'
 
 /**
  * Che cosa fa Esc premuto da solo:

@@ -26,5 +26,8 @@ describe('menu «/»', () => {
     expect(turnInto).not.toContain('divider')
     expect(turnInto).not.toContain('math')
     expect(turnInto).toContain('toggle')
+    // La tabella si sceglie anche dal menu sul testo: il contenuto dell'elemento va nella prima cella.
+    expect(turnInto).toContain('table')
+    expect(BLOCK_TYPES.find((t) => t.id === 'table')?.turn).toBeDefined()
   })
 })

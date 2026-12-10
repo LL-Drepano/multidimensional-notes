@@ -63,7 +63,7 @@ export function BlockHandle({ editor }: { editor: Editor }) {
                 type="button"
                 className="slash-menu__item"
                 onClick={() => {
-                  if (position.current !== null) t.apply(editor.chain().focus().setTextSelection(position.current + 1))
+                  if (position.current !== null) (t.turn ?? t.apply)(editor.chain().focus().setTextSelection(position.current + 1))
                   setOpen(false)
                 }}
               >

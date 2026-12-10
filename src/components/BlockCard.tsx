@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { JSONContent } from '@tiptap/react'
 import { askConfirmation } from '../confirm'
 import { collapseKey } from '../collapsed'
@@ -7,7 +7,8 @@ import { blockLabel, highlightNeedsReview, titleLevel, type Id, type Link } from
 import { linksOfBlock, linksOfTopic, showsInside } from '../operations'
 import { useStore } from '../store'
 import { RichEditor, type SelectionInfo } from './RichEditor'
-import { startBlockDrag } from './blockDrag'
+import { pressBlockHandle } from './blockDrag'
+import { BlockMenu } from './BlockMenu'
 import { TagEditor } from './TagEditor'
 import { TitleEditor } from './TitleEditor'
 
@@ -35,8 +36,6 @@ interface Props {
    * spostano e non si tolgono dalla pagina.
    */
   pageLink?: Link
-  isFirst?: boolean
-  isLast?: boolean
   /** Posizione del blocco nell'elenco (contando da 0), per aggiungere un blocco subito sotto. */
   index?: number
   /** Argomenti di cui mostrare per prima la prospettiva, se il blocco è collegato a uno di loro. */
@@ -61,8 +60,6 @@ export function BlockCard({
   blockId,
   pageId,
   pageLink,
-  isFirst = true,
-  isLast = true,
   index = 0,
   preferredTopics = [],
   outer = [],
@@ -86,6 +83,10 @@ export function BlockCard({
   // I dettagli della prospettiva scelta sono chiusi finché non si clicca la sua etichetta.
   const [expanded, setExpanded] = useState(false)
   const [selection, setSelection] = useState<SelectionInfo>({ text: '', insideHighlights: [] })
+  // Menu del blocco, aperto con un clic sulla maniglia «⠿».
+  const [menuOpen, setMenuOpen] = useState(false)
+  const handle = useRef<HTMLButtonElement>(null)
+  const closeMenu = useCallback(() => setMenuOpen(false), [])
 
   // Tutti i passaggi evidenziati servono per l'avviso durante la scrittura; si
   // vede solo quello della prospettiva aperta.
@@ -210,40 +211,51 @@ export function BlockCard({
   const classes = ['block', 'reveal', `block--t${level}`]
   if (collapsed) classes.push('block--collapsed')
   if (group) classes.push('block--group')
+  if (menuOpen) classes.push('block--menu')
 
   return (
     <article className={classes.join(' ')} data-block={block.id} data-link={pageLink?.id}>
       <header className="block__head">
         <div className="block__gutter">
           {pageLink && (
-            <>
-              <button
-                type="button"
-                className="block__add"
-                title="Add a block below"
-                onClick={() => store.createBlockIn(pageLink.topicId, index + 1)}
-              >
-                +
-              </button>
-              <button
-                type="button"
-                className="block__drag"
-                title="Drag to move the block, also into or out of a group"
-                aria-label="Move the block"
-                onPointerDown={(e) => {
-                  if (e.button !== 0) return
-                  e.preventDefault()
-                  startBlockDrag(e.currentTarget, e.clientY, canDropInto, ({ topicId, position }) =>
-                    topicId === pageLink.topicId
-                      ? store.moveTo(pageLink.id, position)
-                      : store.moveInto(pageLink.id, topicId, position),
-                  )
-                }}
-              >
-                ⠿
-              </button>
-            </>
+            <button
+              type="button"
+              className="block__add"
+              title="Add a block below"
+              onClick={() => store.createBlockIn(pageLink.topicId, index + 1)}
+            >
+              +
+            </button>
           )}
+          <button
+            ref={handle}
+            type="button"
+            className="block__drag"
+            title={pageLink ? 'Click for the block options; drag to move the block, also into or out of a group' : 'Block options'}
+            aria-label="Block options"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onPointerDown={(e) => {
+              if (e.button !== 0 || !pageLink) return
+              e.preventDefault()
+              // Un clic apre il menu; se il puntatore si muove, il blocco si trascina.
+              pressBlockHandle(
+                e.currentTarget,
+                { x: e.clientX, y: e.clientY },
+                canDropInto,
+                ({ topicId, position }) =>
+                  topicId === pageLink.topicId ? store.moveTo(pageLink.id, position) : store.moveInto(pageLink.id, topicId, position),
+                () => setMenuOpen((open) => !open),
+              )
+            }}
+            onClick={(e) => {
+              // Con il mouse, per i blocchi che si trascinano, il clic lo riconosce pressBlockHandle;
+              // qui arrivano i clic dei blocchi che non si trascinano e quelli della tastiera (detail 0).
+              if (!pageLink || e.detail === 0) setMenuOpen((open) => !open)
+            }}
+          >
+            ⠿
+          </button>
           <button
             type="button"
             className="block__toggle"
@@ -278,50 +290,7 @@ export function BlockCard({
           />
         )}
         <TagEditor block={block} />
-        <div className="block__actions">
-          {pageLink && (
-            <>
-              <button type="button" title="Move up" disabled={isFirst} onClick={() => store.move(pageLink.id, -1)}>
-                ↑
-              </button>
-              <button type="button" title="Move down" disabled={isLast} onClick={() => store.move(pageLink.id, 1)}>
-                ↓
-              </button>
-            </>
-          )}
-          <button type="button" title="Open the block as a page" onClick={() => store.open(block.id)}>
-            Open
-          </button>
-          <button
-            type="button"
-            title={
-              group
-                ? 'The blocks of the group stay linked to it, but are no longer shown here: open it as a page to see them'
-                : 'The block becomes a group: it shows its blocks inside it and collapses to its title'
-            }
-            onClick={() => store.setGroup(block.id, !group)}
-          >
-            {group ? 'Turn into normal block' : 'Turn into group'}
-          </button>
-          {pageLink && (
-            <button type="button" title="Remove the block from this page" onClick={() => store.unlink(pageLink.id)}>
-              Remove
-            </button>
-          )}
-          <button
-            type="button"
-            className="danger"
-            title="Delete the block from every page"
-            onClick={async () => {
-              const inside = group ? ' The blocks of the group are not deleted.' : ''
-              const message = `Delete “${blockLabel(block)}” from every page?${inside} You can undo with Ctrl+Z.`
-              if (await askConfirmation(group ? 'Delete the group?' : 'Delete the block?', message, 'Delete'))
-                store.deleteBlock(block.id)
-            }}
-          >
-            Delete
-          </button>
-        </div>
+        {menuOpen && <BlockMenu anchor={handle} block={block} pageLink={pageLink} group={group} onClose={closeMenu} />}
       </header>
 
       {!collapsed &&
@@ -374,8 +343,6 @@ export function BlockList({ topicId, outer, empty }: { topicId: Id; outer: Id[];
           blockId={l.blockId}
           pageId={topicId}
           pageLink={l}
-          isFirst={i === 0}
-          isLast={i === children.length - 1}
           index={i}
           outer={outer}
         />

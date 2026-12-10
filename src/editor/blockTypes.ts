@@ -1,4 +1,4 @@
-import type { ChainedCommands } from '@tiptap/core'
+import type { ChainedCommands, Editor } from '@tiptap/core'
 import { insertImageFromDisk } from './Image'
 
 /**
@@ -16,6 +16,10 @@ export interface BlockType {
   apply: (chain: ChainedCommands) => boolean
   /** Falso per gli elementi che non trasformano un paragrafo (per esempio la linea di separazione). */
   turnInto?: boolean
+  /** Comando per trasformare l'elemento con il cursore, se è diverso da `apply` (per esempio la tabella). */
+  turn?: (chain: ChainedCommands) => boolean
+  /** Vero se l'elemento con il cursore è di questo tipo: serve a mostrare il tipo nel menu sul testo. */
+  active?: (editor: Editor) => boolean
 }
 
 const heading = (level: 1 | 2 | 3 | 4): BlockType => ({
@@ -25,6 +29,7 @@ const heading = (level: 1 | 2 | 3 | 4): BlockType => ({
   keywords: ['titolo', 'heading', `h${level}`],
   apply: (c) => c.clearNodes().setHeading({ level }).run(),
   turnInto: true,
+  active: (e) => e.isActive('heading', { level }),
 })
 
 export const BLOCK_TYPES: BlockType[] = [
@@ -40,6 +45,7 @@ export const BLOCK_TYPES: BlockType[] = [
     keywords: ['elenco', 'puntato', 'bullet', 'list'],
     apply: (c) => c.clearNodes().toggleBulletList().run(),
     turnInto: true,
+    active: (e) => e.isActive('bulletList'),
   },
   {
     id: 'ordered',
@@ -48,6 +54,7 @@ export const BLOCK_TYPES: BlockType[] = [
     keywords: ['elenco', 'numerato', 'numbered', 'list'],
     apply: (c) => c.clearNodes().toggleOrderedList().run(),
     turnInto: true,
+    active: (e) => e.isActive('orderedList'),
   },
   {
     id: 'task',
@@ -56,6 +63,7 @@ export const BLOCK_TYPES: BlockType[] = [
     keywords: ['cose da fare', 'caselle', 'todo', 'to-do', 'task'],
     apply: (c) => c.clearNodes().toggleTaskList().run(),
     turnInto: true,
+    active: (e) => e.isActive('taskList'),
   },
   {
     id: 'quote',
@@ -64,6 +72,7 @@ export const BLOCK_TYPES: BlockType[] = [
     keywords: ['citazione', 'quote'],
     apply: (c) => c.clearNodes().toggleBlockquote().run(),
     turnInto: true,
+    active: (e) => e.isActive('blockquote'),
   },
   {
     id: 'callout',
@@ -72,6 +81,7 @@ export const BLOCK_TYPES: BlockType[] = [
     keywords: ['callout', 'riquadro', 'avviso'],
     apply: (c) => c.clearNodes().setCallout().run(),
     turnInto: true,
+    active: (e) => e.isActive('callout'),
   },
   {
     id: 'toggle',
@@ -81,6 +91,7 @@ export const BLOCK_TYPES: BlockType[] = [
     // Come in Notion il toggle nuovo è aperto: con Invio dal titolo si scrive nel contenuto.
     apply: (c) => c.clearNodes().setDetails().updateAttributes('details', { open: true }).run(),
     turnInto: true,
+    active: (e) => e.isActive('details'),
   },
   {
     id: 'code',
@@ -89,6 +100,7 @@ export const BLOCK_TYPES: BlockType[] = [
     keywords: ['codice', 'code', 'programma', 'script'],
     apply: (c) => c.clearNodes().setCodeBlock().run(),
     turnInto: true,
+    active: (e) => e.isActive('codeBlock'),
   },
   {
     id: 'math',
@@ -110,6 +122,9 @@ export const BLOCK_TYPES: BlockType[] = [
     icon: '▦',
     keywords: ['tabella', 'table', 'griglia'],
     apply: (c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
+    turnInto: true,
+    turn: turnIntoTable,
+    active: (e) => e.isActive('table'),
   },
   {
     id: 'image',
@@ -132,6 +147,34 @@ export const BLOCK_TYPES: BlockType[] = [
     apply: (c) => c.setHorizontalRule().run(),
   },
 ]
+
+/**
+ * Trasforma l'elemento con il cursore (il figlio diretto del documento) in una
+ * tabella di 3 righe e 3 colonne, con la prima riga come intestazione: il
+ * contenuto dell'elemento va nella prima cella.
+ */
+function turnIntoTable(c: ChainedCommands): boolean {
+  return c
+    .command(({ state, tr, dispatch }) => {
+      const { $from } = state.selection
+      const { table, tableRow, tableHeader, tableCell, paragraph } = state.schema.nodes
+      if ($from.depth < 1 || !table || !tableRow || !tableHeader || !tableCell || !paragraph) return false
+      const node = $from.node(1)
+      if (node.type === table) return false
+      const first = node.isTextblock ? node.content : node.textContent ? state.schema.text(node.textContent) : undefined
+      const cell = (type: typeof tableCell, content?: typeof first) => type.create(null, paragraph.create(null, content))
+      const header = tableRow.create(null, [cell(tableHeader, first), cell(tableHeader), cell(tableHeader)])
+      const row = () => tableRow.create(null, [cell(tableCell), cell(tableCell), cell(tableCell)])
+      if (dispatch) tr.replaceWith($from.before(1), $from.after(1), table.create(null, [header, row(), row()]))
+      return true
+    })
+    .run()
+}
+
+/** Il tipo dell'elemento con il cursore fra quelli di «Turn into»; «Text» se non è nessuno degli altri. */
+export function activeBlockType(editor: Editor): BlockType {
+  return BLOCK_TYPES.find((t) => t.turnInto && t.active?.(editor)) ?? BLOCK_TYPES[0]
+}
 
 /** Tipi che corrispondono a quello che si è scritto dopo «/», senza distinguere le maiuscole. */
 export function filterBlockTypes(query: string): BlockType[] {
