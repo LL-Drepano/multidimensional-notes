@@ -84,6 +84,33 @@ describe('dati mostrati dall\'interfaccia', () => {
     expect(order(outside, 'gruppo')).toEqual([])
   })
 
+  it('un blocco dentro un gruppo è collegato anche alla pagina, dove si vede solo dentro il gruppo', () => {
+    // Hardware contiene il gruppo Drive con HDD e SSD, collegati anche a Hardware come fa la libreria Rust.
+    let data = withBlock(demoData(), { id: 'hardware', title: 'Hardware' })
+    data = withLink(withBlock(data, { id: 'drive', isGroup: true }), 'drive', 'hardware')
+    for (const id of ['hdd', 'ssd']) data = withLink(withLink(withBlock(data, { id }), id, 'drive'), id, 'hardware')
+    data = withLink(withBlock(data, { id: 'cpu' }), 'cpu', 'hardware')
+    const visible = (topic: string) => ops.visibleLinksOfTopic(data, topic).map((l) => l.blockId)
+    expect(visible('hardware')).toEqual(['drive', 'cpu'])
+    expect(visible('drive')).toEqual(['hdd', 'ssd'])
+    // Aperto dalla ricerca o dal grafo, l'HDD si mostra dentro il gruppo; anche dal collegamento a Hardware.
+    expect(ops.blockPath(data, 'hdd')).toEqual(['hardware', 'drive'])
+    expect(ops.groupsAround(data, 'hardware', 'hdd')).toEqual(['drive'])
+    expect(ops.groupsAround(data, 'hardware', 'cpu')).toEqual([])
+    // La posizione di un trascinamento conta anche i collegamenti che non si vedono: prima della CPU è la 3.
+    const cpu = ops.linksOfTopic(data, 'hardware').find((l) => l.blockId === 'cpu')!
+    expect(ops.positionBefore(data, 'hardware', 'hdd', cpu.id)).toBe(2)
+    expect(ops.positionBefore(data, 'hardware', 'nuovo', cpu.id)).toBe(3)
+    expect(ops.positionBefore(data, 'hardware', 'hdd', null)).toBe(3)
+    // L'HDD esce dal gruppo verso Hardware: resta un solo collegamento, con la prospettiva di quello al gruppo.
+    const inGroup = ops.linksOfTopic(data, 'drive')[0]
+    data = ops.setPerspective(data, inGroup.id, 'Dischi meccanici.')
+    const moved = ops.moveLinkInto(data, inGroup.id, 'hardware', 2)
+    expect(moved.links[inGroup.id]).toBeUndefined()
+    expect(ops.visibleLinksOfTopic(moved, 'hardware').map((l) => l.blockId)).toEqual(['drive', 'hdd', 'cpu'])
+    expect(ops.linksOfTopic(moved, 'hardware').find((l) => l.blockId === 'hdd')?.perspective).toBe('Dischi meccanici.')
+  })
+
   it('il titolo si formatta e il testo semplice lo segue', () => {
     const data = demoData()
     // Un titolo mai formattato è un titolo di livello 3; un titolo vuoto è testo normale.

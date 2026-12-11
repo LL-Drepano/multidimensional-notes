@@ -18,6 +18,71 @@ export function linksOfTopic(data: Data, topicId: Id): Link[] {
     .sort((a, b) => a.order - b.order)
 }
 
+/**
+ * Collegamenti dei blocchi che si vedono nella pagina di un argomento, in
+ * ordine: tutti tranne quelli dei blocchi che si vedono già dentro un gruppo
+ * della stessa pagina. Un blocco entrato in un gruppo resta infatti
+ * collegato anche alla pagina del gruppo, ma lì si vede solo dentro il
+ * gruppo (come `visible_links` in Rust).
+ */
+export function visibleLinksOfTopic(data: Data, topicId: Id): Link[] {
+  const links = linksOfTopic(data, topicId)
+  const isGroup = (id: Id) => !!data.blocks[id]?.isGroup
+  const inside = new Set<Id>()
+  for (const link of links) {
+    const root = link.blockId
+    if (inside.has(root) || !isGroup(root)) continue
+    const seen = new Set<Id>([root])
+    const queue = [root]
+    while (queue.length > 0) {
+      const group = queue.pop() as Id
+      for (const child of linksOfTopic(data, group)) {
+        const id = child.blockId
+        // Un gruppo che si contiene (con collegamenti fatti a mano) non nasconde sé stesso.
+        if (id === root || id === topicId) continue
+        inside.add(id)
+        if (isGroup(id) && !seen.has(id)) {
+          seen.add(id)
+          queue.push(id)
+        }
+      }
+    }
+  }
+  return links.filter((l) => !inside.has(l.blockId))
+}
+
+/**
+ * Gruppi, uno dentro l'altro, dentro cui la pagina di `topicId` mostra il
+ * blocco `blockId`: vuoto se il blocco si vede direttamente nella pagina o
+ * se non si vede.
+ */
+export function groupsAround(data: Data, topicId: Id, blockId: Id): Id[] {
+  const visit = (topic: Id, outer: Id[]): Id[] | null => {
+    const links = visibleLinksOfTopic(data, topic)
+    if (links.some((l) => l.blockId === blockId)) return []
+    for (const l of links) {
+      if (!data.blocks[l.blockId]?.isGroup || outer.includes(l.blockId)) continue
+      const inner = visit(l.blockId, [...outer, l.blockId])
+      if (inner) return [l.blockId, ...inner]
+    }
+    return null
+  }
+  return visit(topicId, [topicId]) ?? []
+}
+
+/**
+ * Posizione (contando da 0) da dare a un blocco nella pagina di un argomento
+ * perché stia subito prima del collegamento `before` (null: in fondo). Non
+ * conta il collegamento del blocco stesso, come `Store::move_link_to`.
+ * Serve perché la pagina può avere collegamenti che non si vedono (quelli
+ * dei blocchi che si vedono dentro un suo gruppo).
+ */
+export function positionBefore(data: Data, topicId: Id, blockId: Id, before: Id | null): number {
+  const others = linksOfTopic(data, topicId).filter((l) => l.blockId !== blockId)
+  const i = before ? others.findIndex((l) => l.id === before) : -1
+  return i < 0 ? others.length : i
+}
+
 export function linksOfBlock(data: Data, blockId: Id): Link[] {
   return Object.values(data.links)
     .filter((l) => l.blockId === blockId && data.blocks[l.topicId])
@@ -65,9 +130,12 @@ export function blockPath(data: Data, blockId: Id, preferred?: Id | null): Id[] 
   const block = data.blocks[blockId]
   if (!block || block.pinned || block.condition) return null
   if (!block.isGroup && linksOfTopic(data, blockId).length > 0) return null
-  const paths = linksOfBlock(data, blockId)
+  const all = linksOfBlock(data, blockId)
     .map((l) => pathOf(data, l.topicId, preferred, [blockId]))
     .filter((p): p is Id[] => p !== null)
+  // Un blocco dentro un gruppo è collegato anche alla pagina del gruppo, dove però si vede solo dentro il gruppo.
+  const shown = all.filter((p) => visibleLinksOfTopic(data, p[p.length - 1]).some((l) => l.blockId === blockId))
+  const paths = shown.length > 0 ? shown : all
   if (paths.length === 0) return null
   return paths.find((p) => p[0] === preferred) ?? paths[0]
 }
@@ -82,7 +150,7 @@ export function cardsOf(data: Data, topicId: Id, blockIds: Id[], outer: Id[]): C
   return blockIds.flatMap((id): CardKey[] => {
     const card: CardKey = [topicId, id]
     if (!data.blocks[id]?.isGroup || outer.includes(id)) return [card]
-    const inner = linksOfTopic(data, id).map((l) => l.blockId)
+    const inner = visibleLinksOfTopic(data, id).map((l) => l.blockId)
     return [card, ...cardsOf(data, id, inner, [...outer, id])]
   })
 }
@@ -126,24 +194,44 @@ export function moveLinkTo(data: Data, linkId: Id, position: number): Data {
 /**
  * Sposta un blocco nella pagina di un altro argomento (per esempio in un
  * gruppo), nella posizione indicata (contando da 0), e rinumera le due
- * pagine, come `Store::move_link_into`.
+ * pagine, come `Store::move_link_into`. Se il blocco è già collegato
+ * all'argomento (succede quando esce da un gruppo verso la pagina del
+ * gruppo), il collegamento di partenza si toglie e quello all'argomento si
+ * sposta, prendendo la prospettiva, il tipo e il passaggio evidenziato che non
+ * ha. I collegamenti alla pagina dei blocchi che entrano in un gruppo li
+ * aggiunge la libreria Rust: qui non servono, perché non si vedono.
  */
 export function moveLinkInto(data: Data, linkId: Id, topicId: Id, position: number): Data {
   const link = data.links[linkId]
   if (!link) return data
   if (link.topicId === topicId) return moveLinkTo(data, linkId, position)
-  const moved = { ...link, topicId }
-  const old = linksOfTopic(data, link.topicId).filter((l) => l.id !== linkId)
-  const siblings = linksOfTopic(data, topicId)
-  siblings.splice(Math.min(position, siblings.length), 0, moved)
+  const existing = Object.values(data.links).find((l) => l.blockId === link.blockId && l.topicId === topicId)
   const links = { ...data.links }
+  let moved: Link
+  if (existing) {
+    const pick = (own: string, other: string) => (own.trim() ? own : other)
+    moved = {
+      ...existing,
+      perspective: pick(existing.perspective, link.perspective),
+      kind: pick(existing.kind, link.kind),
+      highlight: pick(existing.highlight, link.highlight),
+    }
+    delete links[linkId]
+  } else {
+    moved = { ...link, topicId }
+    links[linkId] = moved
+  }
+  const next = { ...data, links }
+  const old = linksOfTopic(next, link.topicId).filter((l) => l.id !== linkId)
+  const siblings = linksOfTopic(next, topicId).filter((l) => l.id !== moved.id)
+  siblings.splice(Math.min(position, siblings.length), 0, moved)
   old.forEach((l, order) => {
     links[l.id] = { ...l, order }
   })
   siblings.forEach((l, order) => {
     links[l.id] = { ...l, order }
   })
-  return { ...data, links }
+  return next
 }
 
 function topicTitle(data: Data, link: Link): string {

@@ -4,11 +4,12 @@ import { askConfirmation } from '../confirm'
 import { collapseKey } from '../collapsed'
 import type { HighlightSpec } from '../highlights'
 import { blockLabel, highlightNeedsReview, titleLevel, type Id, type Link } from '../model'
-import { linksOfBlock, linksOfTopic, showsInside } from '../operations'
+import { linksOfBlock, linksOfTopic, positionBefore, showsInside, visibleLinksOfTopic } from '../operations'
 import { useStore } from '../store'
 import { RichEditor, type SelectionInfo } from './RichEditor'
 import { pressBlockHandle } from './blockDrag'
 import { BlockMenu } from './BlockMenu'
+import { ContextMenu } from './ContextMenu'
 import { TagEditor } from './TagEditor'
 import { TitleEditor } from './TitleEditor'
 
@@ -36,7 +37,10 @@ interface Props {
    * spostano e non si tolgono dalla pagina.
    */
   pageLink?: Link
-  /** Posizione del blocco nell'elenco (contando da 0), per aggiungere un blocco subito sotto. */
+  /**
+   * Posizione del collegamento fra tutti quelli dell'argomento (contando da
+   * 0, anche quelli che non si vedono), per aggiungere un blocco subito sotto.
+   */
   index?: number
   /** Argomenti di cui mostrare per prima la prospettiva, se il blocco è collegato a uno di loro. */
   preferredTopics?: Id[]
@@ -54,7 +58,12 @@ interface Props {
  * (tipo del collegamento, passaggio evidenziato, testo aggiuntivo).
  * Un gruppo mostra, prima delle prospettive, i blocchi che contiene; il suo
  * testo principale si vede solo se non è vuoto.
- * Un blocco compresso mostra solo la riga del titolo.
+ * Un blocco compresso mostra solo la riga del titolo. Un blocco che non è un
+ * gruppo e ha spento «Has page text» non si comprime: non ha il triangolo e
+ * sotto il titolo mostra solo le prospettive (richiesta dell'utente dell'11
+ * dicembre 2026).
+ * Un clic destro su un'etichetta di prospettiva apre un menu che porta alla
+ * pagina dell'argomento.
  */
 export function BlockCard({
   blockId,
@@ -67,7 +76,7 @@ export function BlockCard({
   const blocks = useStore((s) => s.blocks)
   const links = useStore((s) => s.links)
   const kinds = useStore((s) => s.kinds)
-  const collapsed = useStore((s) => s.collapsed.includes(collapseKey(pageId, blockId)))
+  const collapsedState = useStore((s) => s.collapsed.includes(collapseKey(pageId, blockId)))
   const fresh = useStore((s) => s.freshId === blockId)
   const store = useStore.getState()
   const block = blocks[blockId]
@@ -87,6 +96,9 @@ export function BlockCard({
   const [menuOpen, setMenuOpen] = useState(false)
   const handle = useRef<HTMLButtonElement>(null)
   const closeMenu = useCallback(() => setMenuOpen(false), [])
+  // Menu del clic destro su un'etichetta di prospettiva: il punto del clic e l'argomento.
+  const [chipMenu, setChipMenu] = useState<{ x: number; y: number; topicId: Id } | null>(null)
+  const closeChipMenu = useCallback(() => setChipMenu(null), [])
 
   // Tutti i passaggi evidenziati servono per l'avviso durante la scrittura; si
   // vede solo quello della prospettiva aperta.
@@ -100,21 +112,15 @@ export function BlockCard({
   const needsReview = !!selected && highlightNeedsReview(selected, block)
   const selectionText = selection.text.trim()
 
-  const linkable = useMemo(
-    () =>
-      Object.values(blocks)
-        .filter((b) => b.title.trim() && b.id !== blockId)
-        .filter((b) => !blockLinks.some((l) => l.topicId === b.id))
-        .sort((a, b) => a.title.localeCompare(b.title)),
-    [blocks, blockLinks, blockId],
-  )
-
   // Un blocco appena creato riceve il cursore nel titolo.
   const focused = useCallback(() => useStore.setState({ freshId: null }), [])
 
   if (!block) return null
   const group = block.isGroup
   const level = titleLevel(block)
+  // Un blocco senza testo da mostrare (e che non è un gruppo) non si comprime.
+  const collapsible = group || block.showText
+  const collapsed = collapsedState && collapsible
 
   const choose = (topicId: Id) => {
     if (topicId === selected?.topicId) setExpanded(!expanded)
@@ -126,11 +132,16 @@ export function BlockCard({
 
   const toggle = () => store.setCollapsed([[pageId, block.id]], !collapsed)
 
-  /** Argomenti in cui il blocco può andare trascinandolo: non sé stesso, non un gruppo che contiene, non dove c'è già. */
+  /**
+   * Argomenti in cui il blocco può andare trascinandolo: non sé stesso, non un
+   * gruppo che contiene, non dove c'è già. Può però uscire dal gruppo verso la
+   * pagina (o il gruppo) che lo contiene, a cui è già collegato senza vedersi.
+   */
   const canDropInto = (topicId: Id) => {
     if (!pageLink || topicId === pageLink.topicId) return true
     const data = { blocks, links, kinds }
-    return topicId !== block.id && !blockLinks.some((l) => l.topicId === topicId) && !showsInside(data, block.id, topicId)
+    const linked = blockLinks.some((l) => l.topicId === topicId) && !outer.includes(topicId)
+    return topicId !== block.id && !linked && !showsInside(data, block.id, topicId)
   }
 
   const tabs = (
@@ -147,6 +158,10 @@ export function BlockCard({
             title={current && expanded ? 'Close the perspective details' : 'Open the perspective details'}
             className={current ? (expanded ? 'chip chip--active chip--open' : 'chip chip--active') : 'chip'}
             onClick={() => choose(l.topicId)}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              setChipMenu({ x: e.clientX, y: e.clientY, topicId: l.topicId })
+            }}
           >
             {blocks[l.topicId]?.title || blockLabel(blocks[l.topicId])}
             {l.kind && <span className="chip__kind"> · {l.kind}</span>}
@@ -154,25 +169,19 @@ export function BlockCard({
           </button>
         )
       })}
-      {linkable.length > 0 && (
-        <select
-          className="chip chip--select"
-          value=""
-          aria-label="Link to another page"
-          onChange={(e) => {
-            if (!e.target.value) return
-            store.link(block.id, e.target.value)
-            setSelectedTopic(e.target.value)
-            setExpanded(true)
-          }}
-        >
-          <option value="">+ Link to…</option>
-          {linkable.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.title}
-            </option>
-          ))}
-        </select>
+      {chipMenu && (
+        <ContextMenu
+          x={chipMenu.x}
+          y={chipMenu.y}
+          onClose={closeChipMenu}
+          items={[
+            {
+              label: `Go to “${blocks[chipMenu.topicId]?.title || blockLabel(blocks[chipMenu.topicId])}”`,
+              title: 'Open the page of this link, where this block is',
+              run: () => store.reveal(block.id, chipMenu.topicId),
+            },
+          ]}
+        />
       )}
     </div>
   )
@@ -243,8 +252,13 @@ export function BlockCard({
                 e.currentTarget,
                 { x: e.clientX, y: e.clientY },
                 canDropInto,
-                ({ topicId, position }) =>
-                  topicId === pageLink.topicId ? store.moveTo(pageLink.id, position) : store.moveInto(pageLink.id, topicId, position),
+                ({ topicId, before }) => {
+                  // La posizione conta anche i collegamenti che non si vedono (quelli dei blocchi dentro i gruppi).
+                  const s = useStore.getState()
+                  const position = positionBefore({ blocks: s.blocks, links: s.links, kinds: s.kinds }, topicId, block.id, before)
+                  if (topicId === pageLink.topicId) store.moveTo(pageLink.id, position)
+                  else store.moveInto(pageLink.id, topicId, position)
+                },
                 () => setMenuOpen((open) => !open),
               )
             }}
@@ -256,6 +270,7 @@ export function BlockCard({
           >
             ⠿
           </button>
+          {collapsible ? (
           <button
             type="button"
             className="block__toggle"
@@ -274,6 +289,10 @@ export function BlockCard({
             {/* Sempre lo stesso triangolo, ruotato quando il blocco è intero: così non cambia posizione. */}
             <span className={collapsed ? 'block__toggle-icon' : 'block__toggle-icon block__toggle-icon--open'}>▸</span>
           </button>
+          ) : (
+            // Senza triangolo il posto resta vuoto, così il titolo non si sposta.
+            <span className="block__toggle block__toggle--none" aria-hidden="true" />
+          )}
         </div>
         {collapsed && !block.title.trim() ? (
           // Un blocco senza titolo, compresso, mostra l'inizio del testo; un clic lo espande.
@@ -291,13 +310,15 @@ export function BlockCard({
           />
         )}
         <TagEditor block={block} />
-        {menuOpen && <BlockMenu anchor={handle} block={block} pageLink={pageLink} group={group} onClose={closeMenu} />}
+        {menuOpen && (
+          <BlockMenu anchor={handle} block={block} pageLink={pageLink} outer={outer} group={group} onClose={closeMenu} />
+        )}
       </header>
 
       {!collapsed &&
         (group ? (
           <>
-            {!isEmptyDoc(block.content) && editor}
+            {block.showText && !isEmptyDoc(block.content) && editor}
             {!outer.includes(block.id) && (
               <div className="block__children">
                 <BlockList
@@ -318,7 +339,7 @@ export function BlockCard({
           </>
         ) : (
           <>
-            {editor}
+            {block.showText && editor}
             {perspectives}
           </>
         ))}
@@ -335,18 +356,13 @@ export function BlockList({ topicId, outer, empty }: { topicId: Id; outer: Id[];
   const blocks = useStore((s) => s.blocks)
   const links = useStore((s) => s.links)
   const kinds = useStore((s) => s.kinds)
-  const children = useMemo(() => linksOfTopic({ blocks, links, kinds }, topicId), [blocks, links, kinds, topicId])
+  // I blocchi che si vedono dentro un gruppo dell'elenco non si ripetono fuori dal gruppo.
+  const all = useMemo(() => linksOfTopic({ blocks, links, kinds }, topicId), [blocks, links, kinds, topicId])
+  const children = useMemo(() => visibleLinksOfTopic({ blocks, links, kinds }, topicId), [blocks, links, kinds, topicId])
   return (
     <div className="block-list" data-topic={topicId}>
-      {children.map((l, i) => (
-        <BlockCard
-          key={l.id}
-          blockId={l.blockId}
-          pageId={topicId}
-          pageLink={l}
-          index={i}
-          outer={outer}
-        />
+      {children.map((l) => (
+        <BlockCard key={l.id} blockId={l.blockId} pageId={topicId} pageLink={l} index={all.indexOf(l)} outer={outer} />
       ))}
       {children.length === 0 && empty}
     </div>

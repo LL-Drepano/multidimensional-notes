@@ -13,7 +13,7 @@ The desktop app (Tauri) stores the notes in a SQLite database; the `mdnotes_for_
 
 - **Blocks and pages**: a block is the only unit of content; a page is a block with a title. The same block can be linked to several pages, and each link holds the block's perspective for that page: an additional text, a link type (for example “implementation”) and a highlighted passage of the main text.
 - **Editor**: text formatting and colors, headings, lists, to-do lists, quotes, callouts, toggles, code with syntax highlighting, LaTeX formulas, tables, images and emoji, with a “/” menu. Block titles can be formatted like the text.
-- **Groups**: a group gathers some blocks of a page under a title and collapses to its title; blocks are moved into and out of groups by dragging them.
+- **Groups**: a group gathers some blocks of a page under a title and collapses to its title; blocks are moved into and out of groups by dragging them. The blocks of a group are linked both to the group and to the page that contains it, where they are shown only inside the group.
 - **References**: a word of the text can refer to a page or a block (“↗ Page” in the selection menu, or `[[`); the referenced page lists the blocks that mention it.
 - **Dynamic pages**: a page with a condition shows the blocks that match it (linked to a page, with a link type, with a tag, containing some words, or the opposite).
 - **Graph** of all blocks and of each page, **tags**, full-text **search**, collapsible blocks, undo of deletions with Ctrl+Z, Esc to go back to the previous screen, four themes.

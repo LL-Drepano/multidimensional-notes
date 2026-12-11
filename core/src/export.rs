@@ -379,8 +379,8 @@ pub fn export(data: &Data, dir: &Path, files_dir: Option<&Path>) -> Result<usize
         if !own.trim().is_empty() {
             md += &format!("\n{own}\n");
         }
-        let mut contained: Vec<_> = data.links.values().filter(|l| l.topic_id == page.id).collect();
-        contained.sort_by(|a, b| a.order.cmp(&b.order).then(a.id.cmp(&b.id)));
+        // I blocchi che si vedono dentro un gruppo della pagina non si ripetono fuori dal gruppo.
+        let contained = crate::visible_links(data, &page.id);
         // Una pagina dinamica mostra prima i blocchi trovati dalla condizione,
         // tranne quelli collegati a mano, che seguono come nelle altre pagine.
         if let Some(condition) = &page.condition {
@@ -492,8 +492,7 @@ fn block_section(
         md += &format!("\n{}: {}\n", if page_id.is_some() { "Also in" } else { "In" }, others.join(", "));
     }
     if block.is_group && !outer.contains(&block.id.as_str()) {
-        let mut inner: Vec<&crate::Link> = data.links.values().filter(|l| l.topic_id == block.id).collect();
-        inner.sort_by(|a, b| a.order.cmp(&b.order).then(a.id.cmp(&b.id)));
+        let inner = crate::visible_links(data, &block.id);
         let outer: Vec<&str> = outer.iter().copied().chain([block.id.as_str()]).collect();
         for l in inner {
             if let Some(child) = data.blocks.get(&l.block_id) {
@@ -575,6 +574,8 @@ mod tests {
         assert!(python.contains("### Interno"));
         assert!(python.contains("#### Argomenti prioritari"));
         assert!(!python.contains("##### Transformer"));
+        // Il Transformer è collegato anche alla pagina, ma si vede solo dentro il gruppo.
+        assert!(!python.contains("\n## Transformer"));
     }
 
     #[test]

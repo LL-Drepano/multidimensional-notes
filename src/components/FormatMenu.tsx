@@ -1,6 +1,7 @@
+import { PluginKey } from '@tiptap/pm/state'
 import { useEditorState, type Editor } from '@tiptap/react'
 import { BubbleMenu } from '@tiptap/react/menus'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { backgroundColor, COLORS, textColor } from '../colors'
 import { activeBlockType, BLOCK_TYPES } from '../editor/blockTypes'
 import { blockLabel } from '../model'
@@ -95,12 +96,19 @@ function ChevronIcon() {
  * riferimento). In alto, su una riga larga quanto il menu, il tipo
  * dell'elemento con la sua icona («Normal text», un titolo, un elenco, una
  * citazione, un callout, una tabella…): un clic apre l'elenco dei tipi a
- * destra. Sotto una linea sottile, due righe di cinque icone: colori del
- * testo e dello sfondo, grassetto, corsivo, sottolineato, «Clear formatting»;
- * link, barrato, codice, formula e riferimento a una pagina. Con `levels`
- * (titoli dei blocchi) i tipi sono solo il testo normale e i titoli di livello
- * da 1 a 3; con `math` falso non offre le formule; con `references` offre il
- * riferimento a una pagina (vedi editor/Reference.ts).
+ * destra. Sotto una linea sottile, due righe di icone: colori del testo e
+ * dello sfondo, grassetto, corsivo, sottolineato, «Clear formatting»; link,
+ * barrato, codice, formula e riferimento a una pagina. Le icone si dividono
+ * in due righe uguali (richiesta dell'utente dell'11 dicembre 2026): 5 e 5
+ * nel testo, 4 e 4 nei titoli. Con `levels` (titoli dei blocchi) i tipi sono
+ * solo il testo normale e i titoli di livello da 1 a 3; con `math` falso non
+ * offre le formule; con `references` offre il riferimento a una pagina (vedi
+ * editor/Reference.ts).
+ *
+ * Il menu si chiude quando si clicca fuori dal menu e dall'editor, o quando il
+ * cursore esce dall'editor senza entrare nel menu. Il menu di Tiptap da solo
+ * non basta: dopo un clic su un pulsante del menu ignora l'uscita successiva
+ * dall'editor, e i menu restavano aperti uno sopra l'altro.
  */
 export function FormatMenu({
   editor,
@@ -115,6 +123,31 @@ export function FormatMenu({
 }) {
   const [panel, setPanel] = useState<Panel>(null)
   const [query, setQuery] = useState('')
+  const menu = useRef<HTMLDivElement>(null)
+  const pluginKey = useMemo(() => new PluginKey('formatMenu'), [])
+
+  // Chiusura del menu con un clic fuori o quando il cursore esce dall'editor (vedi sopra).
+  useEffect(() => {
+    const hide = () => {
+      setPanel(null)
+      if (!editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(pluginKey, 'hide'))
+    }
+    const visible = () => !!menu.current?.isConnected && !editor.isDestroyed
+    const outside = (e: MouseEvent) => {
+      const target = e.target as Node
+      if (visible() && !menu.current?.contains(target) && !editor.view.dom.contains(target)) hide()
+    }
+    const blur = () =>
+      setTimeout(() => {
+        if (visible() && !editor.view.hasFocus() && !menu.current?.contains(document.activeElement)) hide()
+      })
+    document.addEventListener('mousedown', outside, true)
+    editor.on('blur', blur)
+    return () => {
+      document.removeEventListener('mousedown', outside, true)
+      editor.off('blur', blur)
+    }
+  }, [editor, pluginKey])
   // Lo stato dei pulsanti si aggiorna quando cambia la selezione.
   const state = useEditorState({
     editor,
@@ -176,9 +209,17 @@ export function FormatMenu({
   const currentType = types.find((t) => t.id === current) ?? types[0]
   const currentLabel = currentType.label
   const currentIcon = currentType.icon
+  // Icone della griglia: le otto fisse, più formula e riferimento se ci sono.
+  const columns = Math.ceil((8 + (math ? 1 : 0) + (references ? 1 : 0)) / 2)
 
   return (
-    <BubbleMenu editor={editor} className="format-menu" options={{ placement: 'top', offset: 8 }}>
+    <BubbleMenu
+      ref={menu}
+      editor={editor}
+      pluginKey={pluginKey}
+      className="format-menu"
+      options={{ placement: 'top', offset: 8, onHide: () => setPanel(null) }}
+    >
       <div className="format-menu__colors format-menu__type-box">
         <button
           type="button"
@@ -213,7 +254,7 @@ export function FormatMenu({
           </div>
         )}
       </div>
-      <div className="format-menu__grid">
+      <div className="format-menu__grid" style={{ gridTemplateColumns: `repeat(${columns}, 2.1rem)` }}>
         <span className="format-menu__colors">
           {button(<span className="format-menu__a">A</span>, 'Text and background color', panel === 'colors', () => toggle('colors'))}
           {panel === 'colors' && (

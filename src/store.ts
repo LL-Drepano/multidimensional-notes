@@ -126,6 +126,11 @@ interface State extends Data {
   setCondition: (id: Id, condition: Condition | null) => void
   link: (blockId: Id, topicId: Id) => void
   unlink: (linkId: Id) => void
+  /**
+   * Toglie il blocco dagli argomenti indicati (la pagina e i suoi gruppi che lo
+   * contengono); si annulla con Ctrl+Z.
+   */
+  removeFromPage: (blockId: Id, topicIds: Id[]) => void
   setPerspective: (linkId: Id, text: string) => void
   setLinkKind: (linkId: Id, kind: string) => void
   /** Rinomina un tipo di collegamento ovunque. */
@@ -307,7 +312,11 @@ export const useStore = create<State>()((set, get) => {
     },
     reveal: (blockId, topicId) => {
       const s = get()
-      const path = ops.topicPath(data(s), topicId, s.view === 'page' ? s.currentId : null)
+      // Se l'argomento mostra il blocco dentro un suo gruppo, si aprono anche i gruppi.
+      const path = [
+        ...ops.topicPath(data(s), topicId, s.view === 'page' ? s.currentId : null),
+        ...ops.groupsAround(data(s), topicId, blockId),
+      ]
       s.setCollapsed(cardsAlong(path), false)
       s.open(path[0], blockId)
     },
@@ -412,6 +421,24 @@ export const useStore = create<State>()((set, get) => {
         .then((d) => {
           set({ blocks: d.blocks, links: d.links, kinds: d.kinds })
           if (link) remember({ label, restore: () => backend.restoreLink(link) })
+        })
+        .catch(fail)
+    },
+    removeFromPage: (blockId, topicIds) => {
+      const removed = Object.values(get().links).filter((l) => l.blockId === blockId && topicIds.includes(l.topicId))
+      if (removed.length === 0) return
+      const label = `Removed “${named(blockId)}” from the page “${named(topicIds[0])}”`
+      removed
+        .reduce<Promise<Data | null>>((done, l) => done.then(() => backend.unlink(l.id)), Promise.resolve(null))
+        .then((d) => {
+          if (d) set({ blocks: d.blocks, links: d.links, kinds: d.kinds })
+          remember({
+            label,
+            restore: () =>
+              removed
+                .reduce<Promise<unknown>>((done, l) => done.then(() => backend.restoreLink(l)), Promise.resolve())
+                .then(() => backend.load()),
+          })
         })
         .catch(fail)
     },

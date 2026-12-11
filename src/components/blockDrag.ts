@@ -38,10 +38,15 @@ export function pressBlockHandle(
   window.addEventListener('pointerup', up)
 }
 
-/** Dove lasciare il blocco: l'argomento dell'elenco (pagina o gruppo) e la posizione, contando da 0. */
+/**
+ * Dove lasciare il blocco: l'argomento dell'elenco (pagina o gruppo), la
+ * posizione fra le schede che si vedono, contando da 0, e il collegamento
+ * della scheda che starà subito dopo (null: in fondo all'elenco).
+ */
 export interface Drop {
   topicId: Id
   position: number
+  before: Id | null
 }
 
 /**
@@ -68,7 +73,8 @@ export function startBlockDrag(
   if (!article || !home || !homeTopic) return
   const cardsOf = (list: HTMLElement) =>
     [...list.querySelectorAll<HTMLElement>(':scope > article.block[data-link]')].filter((a) => a !== article)
-  const start = [...home.querySelectorAll(':scope > article.block[data-link]')].indexOf(article)
+  const homeCards = [...home.querySelectorAll<HTMLElement>(':scope > article.block[data-link]')]
+  const start = homeCards.indexOf(article)
   // Elenchi in cui si può lasciare il blocco: non quelli dentro il blocco stesso.
   const lists = [...document.querySelectorAll<HTMLElement>('.block-list[data-topic]')].filter(
     (l) => !article.contains(l) && (l === home || canDropInto(l.dataset.topic as Id)),
@@ -87,7 +93,7 @@ export function startBlockDrag(
   document.body.classList.add('dragging-block')
 
   let y = startY
-  let drop: Drop = { topicId: homeTopic, position: start }
+  let drop: Drop = { topicId: homeTopic, position: start, before: homeCards[start + 1]?.dataset.link ?? null }
   const place = () => {
     // L'elenco più interno che contiene il puntatore; fuori da tutti, il più esterno.
     const inside = lists.filter((l) => {
@@ -102,9 +108,9 @@ export function startBlockDrag(
       const r = a.getBoundingClientRect()
       return r.top + r.height / 2 < y
     }).length
-    drop = { topicId: list.dataset.topic as Id, position }
-    const r = list.getBoundingClientRect()
     const next = cards[position]
+    drop = { topicId: list.dataset.topic as Id, position, before: next?.dataset.link ?? null }
+    const r = list.getBoundingClientRect()
     const top = next
       ? next.getBoundingClientRect().top
       : cards.length > 0

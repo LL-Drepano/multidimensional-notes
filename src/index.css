@@ -888,6 +888,13 @@ body.dragging-block .block:hover {
   font-size: 0.95rem;
 }
 
+/* Posto del triangolo per i blocchi che non si comprimono: resta vuoto, così il titolo non si sposta. */
+.block__gutter .block__toggle--none {
+  display: inline-block;
+  width: 1.3rem;
+  height: 1.3rem;
+}
+
 .block__toggle-icon {
   display: inline-block;
   transition: transform 0.12s;
@@ -1235,7 +1242,8 @@ body.dragging-block * {
 
 /*
  * Menu sul testo selezionato, come quello di Notion (vedi FormatMenu.tsx):
- * la riga del tipo dell'elemento, una linea sottile, due righe di cinque icone.
+ * la riga del tipo dell'elemento, una linea sottile, due righe uguali di
+ * icone (il numero di colonne lo decide FormatMenu.tsx).
  */
 .format-menu {
   display: flex;
@@ -1302,7 +1310,6 @@ body.dragging-block * {
 
 .format-menu__grid {
   display: grid;
-  grid-template-columns: repeat(5, 2.1rem);
   gap: 0.15rem 0.45rem;
   margin-top: 0.3rem;
   padding: 0.35rem 0.2rem 0.1rem;
@@ -1554,6 +1561,16 @@ body.dragging-block * {
 }
 
 /*
+ * Nel testo di un blocco la maniglia sta fuori dallo sfondo grigio del blocco,
+ * sotto il triangolo del titolo (richiesta dell'utente dell'11 dicembre 2026).
+ * Lo spazio vuoto a destra della maniglia fa parte della maniglia: così il
+ * puntatore ci arriva dal testo senza che la maniglia sparisca.
+ */
+.block .drag-handle__box {
+  padding-right: 0.9rem;
+}
+
+/*
  * Maniglia degli elementi del testo (anche del testo della pagina): dal 10
  * dicembre 2026, su richiesta dell'utente, ha lo stesso carattere «⠿» e la
  * stessa grandezza della maniglia dei blocchi (`.block__gutter button`).
@@ -1732,13 +1749,6 @@ body.dragging-block * {
 
 .chip__review {
   color: var(--warning);
-}
-
-.chip--select {
-  color: var(--faint);
-  appearance: none;
-  /* Un menu a tendina è largo quanto la sua voce più lunga: qui basta il testo «+ Collega a…». */
-  width: 6.5rem;
 }
 
 .perspective__preview {

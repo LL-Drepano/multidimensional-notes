@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useState } from 'react'
 import { blockLabel, type Id } from '../model'
-import { cardsOf, linksOfBlock, linksOfTopic, mentionsOf } from '../operations'
+import { cardsOf, linksOfBlock, linksOfTopic, mentionsOf, visibleLinksOfTopic } from '../operations'
 import { useStore } from '../store'
 import { localGraph } from '../graph'
 import { BlockList } from './BlockCard'
@@ -70,7 +70,10 @@ export function PageView({ id }: { id: Id }) {
   }, [openCount])
 
   const children = useMemo(() => linksOfTopic({ blocks, links, kinds }, id), [blocks, links, kinds, id])
-  const childIds = useMemo(() => children.map((l) => l.blockId), [children])
+  const childIds = useMemo(
+    () => visibleLinksOfTopic({ blocks, links, kinds }, id).map((l) => l.blockId),
+    [blocks, links, kinds, id],
+  )
   // Schede della pagina, comprese quelle dentro i gruppi: «Mostra solo i titoli» le comprime tutte.
   const cards = useMemo(() => cardsOf({ blocks, links, kinds }, id, childIds, [id]), [blocks, links, kinds, id, childIds])
   const parents = useMemo(() => linksOfBlock({ blocks, links, kinds }, id), [blocks, links, kinds, id])

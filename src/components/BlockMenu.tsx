@@ -1,7 +1,7 @@
 import { computePosition, flip, offset, shift } from '@floating-ui/dom'
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 import { askConfirmation } from '../confirm'
-import { blockLabel, type Block, type Link } from '../model'
+import { blockLabel, type Block, type Id, type Link } from '../model'
 import { useStore } from '../store'
 
 /**
@@ -9,18 +9,23 @@ import { useStore } from '../store'
  * titolo, come in Notion (richiesta dell'utente del 10 dicembre 2026): apre
  * il blocco come pagina, lo trasforma in gruppo o in blocco normale, lo toglie
  * dalla pagina, lo elimina. Si chiude con un clic fuori, con Esc o dopo una
- * scelta.
+ * scelta. «Remove from this page» toglie il blocco dalla pagina e dai gruppi
+ * della pagina che lo contengono (`outer`), perché un blocco dentro un
+ * gruppo è collegato anche alla pagina del gruppo.
  */
 export function BlockMenu({
   anchor,
   block,
   pageLink,
+  outer,
   group,
   onClose,
 }: {
   anchor: RefObject<HTMLElement | null>
   block: Block
   pageLink?: Link
+  /** Pagina e gruppi che contengono la scheda, dalla pagina al gruppo più interno. */
+  outer: Id[]
   group: boolean
   onClose: () => void
 }) {
@@ -75,16 +80,19 @@ export function BlockMenu({
       {item(
         group ? 'Turn into normal block' : 'Turn into group',
         group
-          ? 'The blocks of the group stay linked to it, but are no longer shown here: open it as a page to see them'
+          ? 'The blocks of the group stay linked to it and to this page, where they then appear one by one'
           : 'The block becomes a group: it shows its blocks inside it and collapses to its title',
         () => store.setGroup(block.id, !group),
       )}
-      {pageLink && item('Remove from this page', 'The block stays on its other pages', () => store.unlink(pageLink.id))}
+      {pageLink &&
+        item('Remove from this page', 'The block stays on its other pages', () =>
+          store.removeFromPage(block.id, [...new Set([...outer, pageLink.topicId])]),
+        )}
       {item(
         'Delete',
         'Delete the block from every page',
         async () => {
-          const inside = group ? ' The blocks of the group are not deleted.' : ''
+          const inside = group ? ' The blocks of the group are not deleted: they stay on the pages of the group.' : ''
           const message = `Delete “${blockLabel(block)}” from every page?${inside} You can undo with Ctrl+Z.`
           if (await askConfirmation(group ? 'Delete the group?' : 'Delete the block?', message, 'Delete'))
             store.deleteBlock(block.id)

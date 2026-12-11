@@ -4,6 +4,7 @@
 //! quindi applica gli stessi controlli. Se l'app è aperta, mostra subito le
 //! modifiche fatte con questo strumento.
 
+use std::collections::HashSet;
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -12,7 +13,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use mdnotes_core::export::{default_export_dir, export};
 use mdnotes_core::{
     Block, Condition, Error, MARK_END, MARK_START, Mode, Rule, Store, Test, default_db_path, doc_to_plain_text,
-    doc_to_text, text_to_doc,
+    doc_to_text, text_to_doc, visible_links,
 };
 use serde_json::{Value, json};
 
@@ -170,13 +171,15 @@ enum Command {
     /// Moves a block by one place in the page of a topic.
     Move { block: String, topic: String, direction: Direction },
     /// Turns a block into a group: in pages it shows inside itself the blocks
-    /// linked to it and, when collapsed, only its title.
+    /// linked to it and, when collapsed, only its title. The blocks of a group
+    /// are also linked to the pages where the group appears.
     Group { block: String },
     /// Turns a group back into a normal block; its blocks stay linked to it.
     Ungroup { block: String },
     /// Moves a block from the page of FROM to the page of TO (for example from
     /// a page into one of its groups), keeping its perspective, link type and
-    /// highlighted passage.
+    /// highlighted passage. A block moved into a group stays linked to the
+    /// page of the group too.
     MoveInto {
         block: String,
         from: String,
@@ -377,10 +380,18 @@ fn run(cli: Cli) -> AnyResult<()> {
                     })
                 })
                 .collect();
+            // I blocchi che la pagina mostra dentro un suo gruppo sono collegati anche alla pagina.
+            let data = store.load()?;
+            let visible: HashSet<&str> = visible_links(&data, &b.id).iter().map(|l| l.block_id.as_str()).collect();
             let children: Vec<Value> = store
                 .links_of_topic(&b.id)?
                 .iter()
-                .map(|l| json!({ "blockId": l.block_id, "block": title_of(&l.block_id), "perspective": l.perspective }))
+                .map(|l| {
+                    json!({
+                        "blockId": l.block_id, "block": title_of(&l.block_id), "perspective": l.perspective,
+                        "insideGroup": !visible.contains(l.block_id.as_str()),
+                    })
+                })
                 .collect();
             let text = doc_to_plain_text(&b.content);
             let found: Vec<Value> = store
@@ -454,7 +465,13 @@ fn run(cli: Cli) -> AnyResult<()> {
                     s += "  none\n";
                 }
                 for (i, c) in children.iter().enumerate() {
-                    s += &format!("  {}. {} [{}]\n", i + 1, c["block"].as_str().unwrap_or(""), c["blockId"].as_str().unwrap_or(""));
+                    let inside = if c["insideGroup"].as_bool() == Some(true) { "  (shown inside one of its groups)" } else { "" };
+                    s += &format!(
+                        "  {}. {} [{}]{inside}\n",
+                        i + 1,
+                        c["block"].as_str().unwrap_or(""),
+                        c["blockId"].as_str().unwrap_or("")
+                    );
                 }
                 if !mentions.is_empty() {
                     s += "\nMentioned in (blocks whose text refers to this one):\n";
