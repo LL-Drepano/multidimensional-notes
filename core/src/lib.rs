@@ -32,9 +32,6 @@ pub struct Block {
     pub pinned: bool,
     pub created_at: i64,
     pub updated_at: i64,
-    /// Etichette libere del blocco, in ordine alfabetico (vedi [`normalize_tag`]).
-    #[serde(default)]
-    pub tags: Vec<String>,
     /// Condizione di una pagina dinamica: la pagina mostra i blocchi che la
     /// soddisfano. `None` per le pagine normali e per gli altri blocchi.
     #[serde(default)]
@@ -146,7 +143,7 @@ pub enum Mode {
 /// Una regola della condizione, eventualmente negata.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Rule {
-    /// Vero per le regole negate, per esempio «non ha il tag».
+    /// Vero per le regole negate, per esempio «non è collegato a Python».
     #[serde(default)]
     pub not: bool,
     #[serde(flatten)]
@@ -165,11 +162,6 @@ pub enum Test {
         #[serde(default)]
         kind: String,
     },
-    /// Il blocco ha il tag indicato (confrontato nella forma di [`normalize_tag`]).
-    Tag {
-        #[serde(default)]
-        tag: String,
-    },
     /// Il titolo, il testo principale o le prospettive del blocco contengono
     /// tutte le parole indicate, come nella ricerca ([`Store::search`]).
     Text {
@@ -179,20 +171,19 @@ pub enum Test {
 }
 
 impl Test {
-    /// Falso per le regole ancora da completare (tag o parole vuoti): queste
-    /// regole non contano nella condizione.
+    /// Falso per le regole ancora da completare (parole vuote): queste regole
+    /// non contano nella condizione.
     pub fn is_complete(&self) -> bool {
         match self {
             Test::Linked { .. } => true,
-            Test::Tag { tag } => normalize_tag(tag).is_some(),
             Test::Text { words } => fts_query(words).is_some(),
         }
     }
 }
 
 impl Condition {
-    /// Descrizione in italiano, per esempio «tutte queste regole: è collegato
-    /// a Python; ha il tag «esame»». `topic_name` dà il nome con cui mostrare
+    /// Descrizione, per esempio «all of these rules: is linked to Python;
+    /// contains the words “vettori”». `topic_name` dà il nome con cui mostrare
     /// un argomento a partire dal suo identificativo.
     pub fn describe(&self, topic_name: impl Fn(&str) -> String) -> String {
         let rules: Vec<String> = self
@@ -205,10 +196,6 @@ impl Condition {
                         let topic = if topic.is_empty() { "any page".to_string() } else { topic_name(topic) };
                         let kind = if kind.trim().is_empty() { String::new() } else { format!(" with type “{}”", kind.trim()) };
                         (format!("is linked to {topic}{kind}"), format!("is not linked to {topic}{kind}"))
-                    }
-                    Test::Tag { tag } => {
-                        let tag = normalize_tag(tag).unwrap_or_default();
-                        (format!("has the tag “{tag}”"), format!("does not have the tag “{tag}”"))
                     }
                     Test::Text { words } => {
                         let words = words.trim();
@@ -238,10 +225,11 @@ fn fts_query(text: &str) -> Option<String> {
     if terms.is_empty() { None } else { Some(terms.join(" ")) }
 }
 
-/// Forma unica di un tag: senza «#» iniziale e spazi ai lati, in minuscolo,
-/// con i trattini al posto degli spazi interni. Restituisce `None` se non
-/// resta niente.
-pub fn normalize_tag(tag: &str) -> Option<String> {
+/// Forma in cui erano salvati i tag fino alla versione 11 dello schema: senza
+/// «#» iniziale e spazi ai lati, in minuscolo, con i trattini al posto degli
+/// spazi interni. Restituisce `None` se non resta niente. Serve solo alla
+/// migrazione che trasforma i tag in collegamenti.
+fn normalize_tag(tag: &str) -> Option<String> {
     let tag = tag.trim().trim_start_matches('#').trim().to_lowercase();
     let tag = tag.split_whitespace().collect::<Vec<_>>().join("-");
     if tag.is_empty() { None } else { Some(tag) }
@@ -320,7 +308,7 @@ fn rename_kinds(conn: &Connection, pairs: &[(&str, &str)]) -> Result<()> {
 }
 
 /// Blocco eliminato con [`delete_block`](Store::delete_block), con quello che
-/// serve per ripristinarlo: il blocco (con i tag) e i collegamenti in cui
+/// serve per ripristinarlo: il blocco e i collegamenti in cui
 /// compariva, sia come blocco sia come argomento.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -433,8 +421,6 @@ pub enum Error {
     GroupCycle,
     #[error("the main text of the block does not contain “{0}”")]
     HighlightNotInText(String),
-    #[error("the tag is empty")]
-    EmptyTag,
     #[error("the link type is empty")]
     EmptyKind,
     #[error("link type not found: “{0}”")]
@@ -722,6 +708,14 @@ impl Store {
                 Ok(())
             })?;
         }
+        if version < 12 {
+            // I tag diventano collegamenti a pagine con lo stesso nome (11 dicembre 2026).
+            self.atomically(|s| {
+                s.tags_to_links()?;
+                s.conn.execute_batch("DROP TABLE IF EXISTS block_tags; PRAGMA user_version = 12;")?;
+                Ok(())
+            })?;
+        }
         // L'indice si costruisce quando lo schema è completo. Dalla versione 6 il
         // testo indicizzato separa gli elementi con un a capo: l'indice va rifatto.
         if version < 6 {
@@ -837,13 +831,6 @@ impl Store {
         Ok(kinds)
     }
 
-    /// Tutti i tag usati, con il numero di blocchi che li hanno, in ordine alfabetico.
-    pub fn tags(&self) -> Result<Vec<(String, i64)>> {
-        let mut stmt = self.conn.prepare("SELECT tag, COUNT(*) FROM block_tags GROUP BY tag ORDER BY tag")?;
-        let tags = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
-        Ok(tags)
-    }
-
     /// Blocchi che citano il blocco indicato con un riferimento nel testo
     /// principale (vedi [`references_in`]), in ordine di titolo.
     pub fn mentions_of(&self, id: &str) -> Result<Vec<Block>> {
@@ -854,18 +841,6 @@ impl Store {
             .collect();
         found.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()).then(a.id.cmp(&b.id)));
         Ok(found)
-    }
-
-    /// Blocchi che hanno il tag indicato, in ordine di titolo.
-    pub fn blocks_with_tag(&self, tag: &str) -> Result<Vec<Block>> {
-        let Some(tag) = normalize_tag(tag) else { return Ok(Vec::new()) };
-        self.query_blocks(
-            &format!(
-                "SELECT {BLOCK_COLUMNS} FROM blocks
-                 WHERE id IN (SELECT block_id FROM block_tags WHERE tag = ?1) ORDER BY title, id"
-            ),
-            [tag],
-        )
     }
 
     /// Blocchi che soddisfano la condizione, tranne il blocco `exclude` (di
@@ -915,9 +890,6 @@ impl Store {
                 "SELECT block_id FROM links WHERE (?1 = '' OR topic_id = ?1) AND (?2 = '' OR kind = ?2)",
                 params![topic, kind.trim()],
             ),
-            Test::Tag { tag } => {
-                self.ids("SELECT block_id FROM block_tags WHERE tag = ?1", [normalize_tag(tag).unwrap_or_default()])
-            }
             Test::Text { words } => {
                 self.ids("SELECT block_id FROM search_index WHERE search_index MATCH ?1", [fts_query(words).unwrap_or_default()])
             }
@@ -982,7 +954,6 @@ impl Store {
                 pinned,
                 created_at,
                 updated_at,
-                tags: Vec::new(),
                 condition: if condition.is_empty() { None } else { Some(serde_json::from_str(&condition)?) },
                 font,
                 icon,
@@ -992,10 +963,6 @@ impl Store {
                 show_text,
                 show_graph,
             });
-        }
-        let mut stmt = self.conn.prepare("SELECT tag FROM block_tags WHERE block_id = ?1 ORDER BY tag")?;
-        for block in &mut blocks {
-            block.tags = stmt.query_map([&block.id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         }
         Ok(blocks)
     }
@@ -1024,7 +991,7 @@ impl Store {
 
     // ---- Blocchi -------------------------------------------------------
 
-    pub fn create_block(&mut self, title: &str, content: Option<Value>, pinned: bool) -> Result<Id> {
+    pub fn create_block(&self, title: &str, content: Option<Value>, pinned: bool) -> Result<Id> {
         let id = new_id();
         let content = content.unwrap_or_else(|| text_to_doc(""));
         let t = now();
@@ -1145,23 +1112,6 @@ impl Store {
         self.update_block(id, "condition", &text)
     }
 
-    /// Aggiunge un tag al blocco (nella forma di [`normalize_tag`]) e restituisce il tag salvato.
-    pub fn add_tag(&self, block_id: &str, tag: &str) -> Result<String> {
-        self.require_block(block_id)?;
-        let tag = normalize_tag(tag).ok_or(Error::EmptyTag)?;
-        self.conn.execute("INSERT OR IGNORE INTO block_tags (block_id, tag) VALUES (?1, ?2)", params![block_id, tag])?;
-        Ok(tag)
-    }
-
-    /// Toglie un tag dal blocco. Se il blocco non ha quel tag, non cambia nulla.
-    pub fn remove_tag(&self, block_id: &str, tag: &str) -> Result<()> {
-        self.require_block(block_id)?;
-        if let Some(tag) = normalize_tag(tag) {
-            self.conn.execute("DELETE FROM block_tags WHERE block_id = ?1 AND tag = ?2", params![block_id, tag])?;
-        }
-        Ok(())
-    }
-
     /// Elimina un blocco e tutti i collegamenti in cui compare. Restituisce
     /// quello che serve per ripristinarlo con [`restore_block`](Store::restore_block).
     pub fn delete_block(&self, id: &str) -> Result<DeletedBlock> {
@@ -1178,7 +1128,7 @@ impl Store {
     }
 
     /// Ripristina un blocco eliminato con [`delete_block`](Store::delete_block):
-    /// il blocco con gli stessi dati e gli stessi tag, e i collegamenti di cui
+    /// il blocco con gli stessi dati e i collegamenti di cui
     /// esistono ancora entrambi i blocchi, nella stessa posizione.
     pub fn restore_block(&mut self, deleted: &DeletedBlock) -> Result<()> {
         // Un punto di salvataggio: se qualcosa non riesce, non resta un ripristino a metà.
@@ -1226,9 +1176,6 @@ impl Store {
                 b.show_graph
             ],
         )?;
-        for tag in &b.tags {
-            self.conn.execute("INSERT OR IGNORE INTO block_tags (block_id, tag) VALUES (?1, ?2)", params![b.id, tag])?;
-        }
         for link in &deleted.links {
             self.restore_link(link)?;
         }
@@ -1564,6 +1511,94 @@ impl Store {
         Ok(())
     }
 
+    /// Pagina con il titolo indicato, senza distinguere maiuscole e minuscole
+    /// (la più vecchia, se sono più di una); se non c'è, la crea. `None` se il
+    /// titolo è vuoto.
+    pub fn page_named(&self, title: &str) -> Result<Option<Id>> {
+        let title = title.trim();
+        if title.is_empty() {
+            return Ok(None);
+        }
+        match self.find_page_named(title)? {
+            Some(id) => Ok(Some(id)),
+            None => Ok(Some(self.create_block(title, None, false)?)),
+        }
+    }
+
+    /// Pagina con il titolo indicato, senza distinguere maiuscole e minuscole
+    /// (la più vecchia, se sono più di una), se c'è.
+    pub fn find_page_named(&self, title: &str) -> Result<Option<Id>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id FROM blocks WHERE title <> '' AND lower(title) = lower(?1) ORDER BY created_at, id LIMIT 1",
+                [title.trim()],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Migrazione alla versione 12 (11 dicembre 2026, richiesta dell'utente:
+    /// i tag non servono, bastano i collegamenti). Ogni tag diventa una pagina
+    /// con lo stesso nome (quella che esiste già con quel titolo, oppure una
+    /// nuova), a cui si collegano i blocchi che avevano il tag; nelle pagine
+    /// dinamiche le regole sui tag diventano regole sui collegamenti a quella
+    /// pagina, e quelle con il tag vuoto si tolgono.
+    fn tags_to_links(&self) -> Result<()> {
+        let table: Option<String> = self
+            .conn
+            .query_row("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'block_tags'", [], |r| r.get(0))
+            .optional()?;
+        if table.is_none() {
+            return Ok(());
+        }
+        let pairs: Vec<(String, String)> = {
+            let mut stmt = self.conn.prepare("SELECT block_id, tag FROM block_tags ORDER BY tag, block_id")?;
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?
+        };
+        let mut pages: BTreeMap<String, Option<Id>> = BTreeMap::new();
+        let mut page_of = |tag: &str| -> Result<Option<Id>> {
+            if let Some(page) = pages.get(tag) {
+                return Ok(page.clone());
+            }
+            let page = self.page_named(tag)?;
+            pages.insert(tag.to_string(), page.clone());
+            Ok(page)
+        };
+        for (block, tag) in &pairs {
+            if let Some(page) = page_of(tag)?
+                && page != *block
+            {
+                self.insert_link(block, &page, "")?;
+            }
+        }
+        let conditions: Vec<(String, String)> = {
+            let mut stmt = self.conn.prepare("SELECT id, condition FROM blocks WHERE condition <> ''")?;
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?
+        };
+        for (id, text) in conditions {
+            let mut condition: Value = serde_json::from_str(&text)?;
+            let Some(rules) = condition.get_mut("rules").and_then(Value::as_array_mut) else { continue };
+            if !rules.iter().any(|r| r["type"] == "tag") {
+                continue;
+            }
+            let mut converted = Vec::new();
+            for rule in rules.drain(..) {
+                if rule["type"] != "tag" {
+                    converted.push(rule);
+                    continue;
+                }
+                let Some(tag) = normalize_tag(rule["tag"].as_str().unwrap_or("")) else { continue };
+                let topic = page_of(&tag)?.unwrap_or_default();
+                let not = rule["not"].as_bool().unwrap_or(false);
+                converted.push(json!({ "not": not, "type": "linked", "topic": topic, "kind": "" }));
+            }
+            *rules = converted;
+            self.conn.execute("UPDATE blocks SET condition = ?1 WHERE id = ?2", params![condition.to_string(), id])?;
+        }
+        Ok(())
+    }
+
     /// Esegue `f` in un punto di salvataggio: se non riesce, il database torna com'era.
     fn atomically<T>(&self, f: impl FnOnce(&Self) -> Result<T>) -> Result<T> {
         self.conn.execute_batch("SAVEPOINT atomically")?;
@@ -1784,7 +1819,7 @@ mod tests {
 
     #[test]
     fn il_titolo_si_formatta_e_il_testo_semplice_lo_segue() {
-        let mut s = store();
+        let s = store();
         // Un titolo mai formattato si mostra come titolo di livello 3; un titolo vuoto come paragrafo.
         let python = s.block("python").unwrap();
         assert_eq!(title_doc_of(&python)["content"][0]["attrs"]["level"], 3);
@@ -1941,7 +1976,7 @@ mod tests {
         };
         let s = Store::open(&path).unwrap();
         let version: i64 = s.conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 11);
+        assert_eq!(version, 12);
         assert!(s.link_between(&child, &group).is_ok());
         assert!(s.link_between(&child, "python").is_ok());
         assert!(!visible_in(&s, "python").contains(&child));
@@ -2005,16 +2040,14 @@ mod tests {
     }
 
     #[test]
-    fn un_blocco_eliminato_si_ripristina_con_tag_e_collegamenti() {
+    fn un_blocco_eliminato_si_ripristina_con_i_collegamenti() {
         let mut s = store();
-        s.add_tag("transformer", "esame").unwrap();
         let link = s.link_between("transformer", "python").unwrap();
         s.set_perspective(&link.id, "Implementazione con PyTorch.").unwrap();
         s.set_link_kind(&link.id, "implementazione").unwrap();
         let before = s.load().unwrap();
 
         let deleted = s.delete_block("transformer").unwrap();
-        assert_eq!(deleted.block.tags, ["esame"]);
         assert_eq!(deleted.links.len(), 4);
         assert!(s.search("pytorch").unwrap().is_empty());
         s.restore_block(&deleted).unwrap();
@@ -2059,7 +2092,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sotto").join("notes.db");
         {
-            let mut s = Store::open(&path).unwrap();
+            let s = Store::open(&path).unwrap();
             s.set_title("python", "Python 3").unwrap();
             s.create_block("Nuova", None, true).unwrap();
         }
@@ -2087,7 +2120,7 @@ mod tests {
 
     #[test]
     fn i_blocchi_si_trovano_per_titolo_o_identificativo() {
-        let mut s = store();
+        let s = store();
         assert_eq!(s.resolve("transformer").unwrap().id, "transformer");
         assert_eq!(s.resolve("neural NETWORKS").unwrap().id, "reti-neurali");
         assert!(matches!(s.resolve("Nessuno"), Err(Error::BlockNotFound(_))));
@@ -2170,7 +2203,7 @@ mod tests {
         assert_eq!(found(&s, "prospettiva"), ["b"]);
         assert_eq!(s.kinds().unwrap(), DEFAULT_KINDS);
         let version: i64 = s.conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 11);
+        assert_eq!(version, 12);
         // Le pagine dei database vecchi mostrano il testo e non il grafo, come prima.
         assert!(s.block("a").unwrap().show_text);
         assert!(!s.block("a").unwrap().show_graph);
@@ -2267,10 +2300,6 @@ mod tests {
         Rule { not: false, test: Test::Linked { topic: topic.into(), kind: kind.into() } }
     }
 
-    fn tag(tag: &str) -> Rule {
-        Rule { not: false, test: Test::Tag { tag: tag.into() } }
-    }
-
     fn text(words: &str) -> Rule {
         Rule { not: false, test: Test::Text { words: words.into() } }
     }
@@ -2279,20 +2308,23 @@ mod tests {
         Rule { not: true, ..rule }
     }
 
-    /// Dati di esempio più due blocchi: «Prodotto scalare» (Python e Matematica,
-    /// tag «esame») e «Liste» (solo Python, tag «da-studiare»).
-    fn store_for_conditions() -> (Store, Id, Id) {
+    /// Dati di esempio più due pagine, «Esame» e «Da studiare», e due blocchi:
+    /// «Prodotto scalare» (Python, Matematica ed Esame) e «Liste» (Python e Da studiare).
+    /// Restituisce l'archivio, i due blocchi e le due pagine.
+    fn store_for_conditions() -> (Store, Id, Id, Id, Id) {
         let mut s = store();
+        let exam = s.create_block("Esame", None, false).unwrap();
+        let study = s.create_block("Da studiare", None, false).unwrap();
         let scalar = s.create_block("Prodotto scalare", None, false).unwrap();
         let l = s.link(&scalar, "matematica", "").unwrap().unwrap();
         s.set_link_kind(&l, "foundation").unwrap();
         let l = s.link(&scalar, "python", "").unwrap().unwrap();
         s.set_link_kind(&l, "implementation").unwrap();
-        s.add_tag(&scalar, "esame").unwrap();
+        s.link(&scalar, &exam, "").unwrap();
         let lists = s.create_block("", Some(text_to_doc("Liste e dizionari")), false).unwrap();
         s.link(&lists, "python", "").unwrap();
-        s.add_tag(&lists, "da-studiare").unwrap();
-        (s, scalar, lists)
+        s.link(&lists, &study, "").unwrap();
+        (s, scalar, lists, exam, study)
     }
 
     fn matching(s: &Store, mode: Mode, rules: Vec<Rule>) -> Vec<Id> {
@@ -2300,34 +2332,34 @@ mod tests {
     }
 
     #[test]
-    fn le_condizioni_combinano_collegamenti_tipi_tag_e_parole() {
-        let (s, scalar, lists) = store_for_conditions();
+    fn le_condizioni_combinano_collegamenti_tipi_e_parole() {
+        let (s, scalar, lists, exam, study) = store_for_conditions();
         let t = "transformer".to_string();
         // «Sia a Python sia a Matematica»: in ordine di titolo.
         assert_eq!(matching(&s, Mode::All, vec![linked("python", ""), linked("matematica", "")]), [scalar.clone(), t.clone()]);
         // Almeno una regola.
-        assert_eq!(matching(&s, Mode::Any, vec![linked("matematica", ""), tag("#Da Studiare")]), [lists.clone(), scalar.clone(), t.clone()]);
+        assert_eq!(matching(&s, Mode::Any, vec![linked("matematica", ""), linked(&study, "")]), [lists.clone(), scalar.clone(), t.clone()]);
         // Un tipo di collegamento verso una pagina qualunque, o verso una pagina precisa.
         assert_eq!(matching(&s, Mode::All, vec![linked("", "implementation")]), [scalar.clone(), t.clone()]);
         assert_eq!(matching(&s, Mode::All, vec![linked("matematica", "implementation")]), Vec::<Id>::new());
         // Regole negate.
-        assert_eq!(matching(&s, Mode::All, vec![linked("python", ""), not(tag("esame"))]), [lists.clone(), t.clone()]);
+        assert_eq!(matching(&s, Mode::All, vec![linked("python", ""), not(linked(&exam, ""))]), [lists.clone(), t.clone()]);
         // Parole del testo, anche come inizio di parola e senza accenti.
         assert_eq!(matching(&s, Mode::All, vec![text("DIZIONAR")]), [lists.clone()]);
         assert_eq!(matching(&s, Mode::All, vec![text("attività"), linked("python", "")]), Vec::<Id>::new());
         // Le regole incomplete non contano; senza regole complete non si trova niente.
-        assert_eq!(matching(&s, Mode::All, vec![tag("esame"), tag(" # "), text("  ")]), [scalar]);
-        assert!(matching(&s, Mode::Any, vec![tag(""), text("")]).is_empty());
+        assert_eq!(matching(&s, Mode::All, vec![linked(&exam, ""), text("  ")]), [scalar]);
+        assert!(matching(&s, Mode::Any, vec![text("")]).is_empty());
         assert!(matching(&s, Mode::All, vec![]).is_empty());
     }
 
     #[test]
     fn una_pagina_dinamica_salva_la_condizione_e_non_trova_se_stessa() {
-        let (mut s, scalar, _) = store_for_conditions();
-        let page = s.create_block("Esame", None, true).unwrap();
-        s.add_tag(&page, "esame").unwrap();
+        let (mut s, scalar, _, exam, _) = store_for_conditions();
+        let page = s.create_block("Per l'esame", None, true).unwrap();
+        s.link(&page, &exam, "").unwrap();
         assert!(s.dynamic_blocks(&page).unwrap().is_empty());
-        let condition = Condition { mode: Mode::All, rules: vec![tag("esame")] };
+        let condition = Condition { mode: Mode::All, rules: vec![linked(&exam, "")] };
         s.set_condition(&page, Some(&condition)).unwrap();
         assert_eq!(s.block(&page).unwrap().condition, Some(condition.clone()));
         assert_eq!(s.dynamic_blocks(&page).unwrap(), [scalar.clone()]);
@@ -2335,7 +2367,7 @@ mod tests {
         assert_eq!(data.dynamic[&page], [scalar.clone()]);
         assert_eq!(data.dynamic.len(), 1);
         // I risultati seguono le modifiche dei dati.
-        s.add_tag("transformer", "esame").unwrap();
+        s.link("transformer", &exam, "").unwrap();
         assert_eq!(s.dynamic_blocks(&page).unwrap(), [scalar, "transformer".to_string()]);
         // Senza condizione la pagina torna normale.
         s.set_condition(&page, None).unwrap();
@@ -2347,45 +2379,60 @@ mod tests {
     fn la_condizione_ha_un_json_stabile_e_una_descrizione() {
         let condition = Condition {
             mode: Mode::Any,
-            rules: vec![linked("python", "implementation"), not(tag("#Da Studiare")), text(""), linked("", "")],
+            rules: vec![linked("python", "implementation"), not(text("esame")), text(""), linked("", "")],
         };
         let json = serde_json::to_value(&condition).unwrap();
         assert_eq!(json["mode"], "any");
         assert_eq!(json["rules"][0], json!({ "not": false, "type": "linked", "topic": "python", "kind": "implementation" }));
-        assert_eq!(json["rules"][1], json!({ "not": true, "type": "tag", "tag": "#Da Studiare" }));
+        assert_eq!(json["rules"][1], json!({ "not": true, "type": "text", "words": "esame" }));
         let back: Condition = serde_json::from_value(json!({ "mode": "all", "rules": [{ "type": "text", "words": "x" }] })).unwrap();
         assert_eq!(back.rules, [text("x")]);
         assert_eq!(
             condition.describe(|id| format!("«{id}»")),
             "at least one of these rules: is linked to «python» with type “implementation”; \
-             does not have the tag “da-studiare”; is linked to any page"
+             does not contain the words “esame”; is linked to any page"
         );
         assert_eq!(Condition { mode: Mode::All, rules: vec![text("  ")] }.describe(|id| id.to_string()), "no complete rule");
     }
 
     #[test]
-    fn i_tag_si_normalizzano_e_si_cercano() {
-        let mut s = store();
+    fn la_versione_12_trasforma_i_tag_in_collegamenti() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.db");
+        let dynamic = {
+            let s = Store::open(&path).unwrap();
+            let dynamic = s.create_block("Da ripassare", None, false).unwrap();
+            // Come in un database della versione 11: i tag in una tabella a parte e una regola sui tag.
+            s.conn
+                .execute_batch(
+                    "CREATE TABLE block_tags (block_id TEXT NOT NULL, tag TEXT NOT NULL, PRIMARY KEY (block_id, tag));
+                     INSERT INTO block_tags VALUES ('transformer', 'esame'), ('python', 'esame'), ('transformer', 'matematica');
+                     PRAGMA user_version = 11;",
+                )
+                .unwrap();
+            let condition = json!({ "mode": "any", "rules": [
+                { "not": true, "type": "tag", "tag": "#Esame" },
+                { "type": "tag", "tag": " # " },
+                { "not": false, "type": "text", "words": "vettori" },
+            ]});
+            s.conn.execute("UPDATE blocks SET condition = ?1 WHERE id = ?2", params![condition.to_string(), dynamic]).unwrap();
+            dynamic
+        };
+        let s = Store::open(&path).unwrap();
+        let version: i64 = s.conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(version, 12);
+        let table: Option<String> =
+            s.conn.query_row("SELECT name FROM sqlite_master WHERE name = 'block_tags'", [], |r| r.get(0)).optional().unwrap();
+        assert_eq!(table, None);
+        // Il tag «esame» diventa una pagina nuova; «matematica» è la pagina che esiste già.
+        let exam = s.resolve("esame").unwrap().id;
+        assert!(s.link_between("transformer", &exam).is_ok());
+        assert!(s.link_between("python", &exam).is_ok());
+        assert!(s.link_between("transformer", "matematica").is_ok());
+        // La regola sul tag diventa una regola sul collegamento; quella con il tag vuoto si toglie.
+        let condition = s.block(&dynamic).unwrap().condition.unwrap();
+        assert_eq!(condition.rules, [not(linked(&exam, "")), text("vettori")]);
         assert_eq!(normalize_tag("  #Da Studiare "), Some("da-studiare".to_string()));
-        assert_eq!(normalize_tag(" # "), None);
-        assert_eq!(s.add_tag("transformer", "#Da Studiare").unwrap(), "da-studiare");
-        s.add_tag("transformer", "esame").unwrap();
-        s.add_tag("transformer", "esame").unwrap(); // un tag ripetuto non si duplica
-        s.add_tag("python", "da-studiare").unwrap();
-        assert_eq!(s.block("transformer").unwrap().tags, ["da-studiare", "esame"]);
-        assert_eq!(s.load().unwrap().blocks["python"].tags, ["da-studiare"]);
-        assert_eq!(s.tags().unwrap(), [("da-studiare".to_string(), 2), ("esame".to_string(), 1)]);
-        let ids: Vec<Id> = s.blocks_with_tag("Da studiare").unwrap().into_iter().map(|b| b.id).collect();
-        assert_eq!(ids, ["python", "transformer"]);
-        s.remove_tag("transformer", "esame").unwrap();
-        assert_eq!(s.block("transformer").unwrap().tags, ["da-studiare"]);
-        assert!(matches!(s.add_tag("transformer", "  "), Err(Error::EmptyTag)));
-        assert!(matches!(s.add_tag("nessuno", "x"), Err(Error::BlockNotFound(_))));
-        // Eliminare il blocco elimina i suoi tag.
-        let id = s.create_block("", None, false).unwrap();
-        s.add_tag(&id, "temporaneo").unwrap();
-        s.delete_block(&id).unwrap();
-        assert!(s.tags().unwrap().iter().all(|(t, _)| t != "temporaneo"));
     }
 
     #[test]
@@ -2420,7 +2467,7 @@ mod tests {
 
     #[test]
     fn il_testo_per_la_ricerca_separa_le_voci_di_un_elenco() {
-        let mut s = store();
+        let s = store();
         let doc = json!({ "type": "doc", "content": [
             { "type": "bulletList", "content": [
                 { "type": "listItem", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Il codice è testo" }] }] },

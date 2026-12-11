@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { docToText, highlightNeedsReview, normalizeTag, ruleIsComplete, titleDocOf, titleLevel, titleText } from './model'
+import { docToText, highlightNeedsReview, ruleIsComplete, titleDocOf, titleLevel, titleText } from './model'
 import * as ops from './operations'
 import { demoData, textToDoc, withBlock, withLink } from './testData'
 
@@ -181,17 +181,6 @@ describe('dati mostrati dall\'interfaccia', () => {
     expect(names('matematica d')).toEqual(['Matematica discreta'])
     expect(names('xyz')).toEqual([])
   })
-
-  it('i tag si contano', () => {
-    let data = withBlock(demoData(), { id: 'transformer', title: 'Transformer', tags: ['da-studiare', 'esame'] })
-    data = withBlock(data, { id: 'python', title: 'Python', tags: ['da-studiare'] })
-    expect(ops.allTags(data)).toEqual([
-      ['da-studiare', 2],
-      ['esame', 1],
-    ])
-    expect(normalizeTag('  #Da Studiare ')).toBe('da-studiare')
-    expect(normalizeTag(' # ')).toBe('')
-  })
 })
 
 describe('modifiche applicate subito mentre si scrive', () => {
@@ -226,7 +215,7 @@ describe('modifiche applicate subito mentre si scrive', () => {
   })
 
   it('la condizione di una pagina dinamica si applica e si toglie', () => {
-    const rule = { type: 'tag' as const, tag: 'esame', not: false }
+    const rule = { type: 'text' as const, words: 'esame', not: false }
     let data = ops.setCondition(demoData(), 'python', { mode: 'all', rules: [rule] })
     expect(data.blocks.python.condition?.rules).toEqual([rule])
     data = ops.setCondition(data, 'python', null)

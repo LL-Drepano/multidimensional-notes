@@ -362,11 +362,10 @@ pub fn export(data: &Data, dir: &Path, files_dir: Option<&Path>) -> Result<usize
 
     let mut written = HashSet::new();
     for page in &pages {
-        let tags_line = if page.tags.is_empty() { String::new() } else { format!("tags: [{}]\n", page.tags.join(", ")) };
         let icon_line = if page.icon.is_empty() { String::new() } else { format!("icon: \"{}\"\n", page.icon) };
         let cover_line = if page.cover.is_empty() { String::new() } else { format!("cover: \"{}\"\n", page.cover) };
         let mut md = format!(
-            "---\n{ID_KEY}: {}\npinned: {}\n{tags_line}{icon_line}{cover_line}---\n\n# {}\n",
+            "---\n{ID_KEY}: {}\npinned: {}\n{icon_line}{cover_line}---\n\n# {}\n",
             page.id,
             page.pinned,
             page.title.trim()
@@ -466,10 +465,6 @@ fn block_section(
         && !link.kind.is_empty()
     {
         md += &format!("\n*Type: {}*\n", link.kind);
-    }
-    if !block.tags.is_empty() {
-        let tags: Vec<String> = block.tags.iter().map(|t| format!("#{t}")).collect();
-        md += &format!("\nTag: {}\n", tags.join(" "));
     }
     let text = doc_to_markdown(&block.content);
     if !text.trim().is_empty() {
@@ -581,7 +576,7 @@ mod tests {
     #[test]
     fn i_riferimenti_diventano_link_di_obsidian() {
         let dir = tempfile::tempdir().unwrap();
-        let mut s = Store::open_in_memory().unwrap();
+        let s = Store::open_in_memory().unwrap();
         let page = s.create_block("Formattazione", None, true).unwrap();
         let untitled = s.create_block("", None, false).unwrap();
         let mark = |id: &str| json!([{ "type": "reference", "attrs": { "id": id } }]);
@@ -601,32 +596,18 @@ mod tests {
     }
 
     #[test]
-    fn esporta_i_tag_come_in_obsidian() {
-        let dir = tempfile::tempdir().unwrap();
-        let s = Store::open_in_memory().unwrap();
-        s.add_tag("python", "linguaggio").unwrap();
-        s.add_tag("transformer", "da-studiare").unwrap();
-        export(&s.load().unwrap(), dir.path(), None).unwrap();
-        let python = std::fs::read_to_string(dir.path().join("Python.md")).unwrap();
-        assert!(python.contains("pinned: true\ntags: [linguaggio]\n---"));
-        assert!(python.contains("\nTag: #da-studiare\n"));
-    }
-
-    #[test]
     fn una_pagina_dinamica_esporta_la_condizione_e_i_blocchi_trovati() {
         use crate::{Condition, Mode, Rule, Test};
         let dir = tempfile::tempdir().unwrap();
         let mut s = Store::open_in_memory().unwrap();
-        s.add_tag("transformer", "da-studiare").unwrap();
         let page = s.create_block("Da studiare", None, true).unwrap();
-        let rule = Rule { not: false, test: Test::Tag { tag: "da-studiare".into() } };
-        s.set_condition(&page, Some(&Condition { mode: Mode::All, rules: vec![rule] })).unwrap();
+        let rule = Rule { not: false, test: Test::Text { words: "deep learning".into() } };
+        s.set_condition(&page, Some(&Condition { mode: Mode::Any, rules: vec![rule] })).unwrap();
         // Un blocco collegato a mano compare una volta sola, con la sua prospettiva.
         s.link("python", &page, "Linguaggio da ripassare").unwrap();
-        s.add_tag("python", "da-studiare").unwrap();
         export(&s.load().unwrap(), dir.path(), None).unwrap();
         let md = std::fs::read_to_string(dir.path().join("Da studiare.md")).unwrap();
-        assert!(md.contains("\n*Dynamic page. Condition: has the tag “da-studiare”.*\n"), "{md}");
+        assert!(md.contains("\n*Dynamic page. Condition: contains the words “deep learning”.*\n"), "{md}");
         assert!(md.contains("\n## Transformer\n"));
         assert!(md.contains("A Transformer is a deep learning architecture"));
         assert!(md.contains("In: [[Machine Learning|Machine Learning]], [[Mathematics|Mathematics]]"));
@@ -634,13 +615,13 @@ mod tests {
         assert!(md.contains("> **Da studiare perspective:**\n> Linguaggio da ripassare\n"));
         let json: Value = serde_json::from_str(&std::fs::read_to_string(dir.path().join(JSON_FILE)).unwrap()).unwrap();
         let exported = json["blocks"].as_array().unwrap().iter().find(|b| b["id"] == page.as_str()).unwrap();
-        assert_eq!(exported["condition"]["rules"][0]["tag"], "da-studiare");
+        assert_eq!(exported["condition"]["rules"][0]["words"], "deep learning");
     }
 
     #[test]
     fn cancella_solo_i_file_creati_dall_esportazione() {
         let dir = tempfile::tempdir().unwrap();
-        let mut s = Store::open_in_memory().unwrap();
+        let s = Store::open_in_memory().unwrap();
         let id = s.create_block("Da eliminare", None, true).unwrap();
         std::fs::write(dir.path().join("Mio file.md"), "appunti miei").unwrap();
         export(&s.load().unwrap(), dir.path(), None).unwrap();
@@ -654,7 +635,7 @@ mod tests {
     #[test]
     fn titoli_uguali_o_con_caratteri_vietati_hanno_nomi_validi() {
         let dir = tempfile::tempdir().unwrap();
-        let mut s = Store::open_in_memory().unwrap();
+        let s = Store::open_in_memory().unwrap();
         s.create_block("A/B: prova?", None, false).unwrap();
         s.create_block("python", None, false).unwrap();
         export(&s.load().unwrap(), dir.path(), None).unwrap();

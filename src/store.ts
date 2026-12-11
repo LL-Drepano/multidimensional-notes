@@ -18,9 +18,8 @@ interface Undo {
 
 /** Schermata visitata: Esc vi riporta, allo stesso punto della pagina. */
 interface Visit {
-  view: 'page' | 'graph' | 'tag'
+  view: 'page' | 'graph'
   id: Id | null
-  tag: string
   /** Scorrimento verticale della finestra quando si è lasciata la schermata. */
   scroll: number
 }
@@ -47,14 +46,9 @@ interface State extends Data {
   exportLocation: string
   /** Blocco aperto come pagina. */
   currentId: Id | null
-  /** Vista mostrata: una pagina, il grafo di tutti i blocchi o i blocchi con un tag. */
-  view: 'page' | 'graph' | 'tag'
-  /** Tag mostrato nella vista 'tag'. */
-  currentTag: string
+  /** Vista mostrata: una pagina o il grafo di tutti i blocchi. */
+  view: 'page' | 'graph'
   showGraph: () => void
-  showTag: (tag: string) => void
-  addTag: (blockId: Id, tag: string) => void
-  removeTag: (blockId: Id, tag: string) => void
   init: () => Promise<void>
   dismissError: () => void
   /**
@@ -202,7 +196,7 @@ export const useStore = create<State>()((set, get) => {
   /** Ricorda la schermata mostrata prima di cambiarla, per tornarci con Esc. */
   const leave = () => {
     const s = get()
-    const visit: Visit = { view: s.view, id: s.currentId, tag: s.currentTag, scroll: window.scrollY }
+    const visit: Visit = { view: s.view, id: s.currentId, scroll: window.scrollY }
     set({ history: [...s.history, visit].slice(-MAX_HISTORY), restoreScroll: null })
   }
 
@@ -229,7 +223,6 @@ export const useStore = create<State>()((set, get) => {
     exportLocation: '',
     currentId: null,
     view: 'page',
-    currentTag: '',
     focusId: null,
     openCount: 0,
     history: [],
@@ -297,7 +290,6 @@ export const useStore = create<State>()((set, get) => {
         history,
         view: visit.view,
         currentId: visit.view === 'page' ? visit.id : s.currentId,
-        currentTag: visit.tag,
         focusId: null,
         restoreScroll: visit.scroll,
         openCount: s.openCount + 1,
@@ -346,21 +338,6 @@ export const useStore = create<State>()((set, get) => {
     showGraph: () => {
       leave()
       set({ view: 'graph', openCount: get().openCount + 1 })
-    },
-    showTag: (tag) => {
-      leave()
-      set({ view: 'tag', currentTag: tag, openCount: get().openCount + 1 })
-    },
-    addTag: (blockId, tag) => structural(backend.addTag(blockId, tag)),
-    removeTag: (blockId, tag) => {
-      const label = `Removed the tag #${tag} from “${named(blockId)}”`
-      backend
-        .removeTag(blockId, tag)
-        .then((d) => {
-          set({ blocks: d.blocks, links: d.links, kinds: d.kinds })
-          remember({ label, restore: () => backend.addTag(blockId, tag) })
-        })
-        .catch(fail)
     },
     createPage: (title) =>
       backend

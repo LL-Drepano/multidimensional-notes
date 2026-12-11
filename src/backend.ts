@@ -57,8 +57,6 @@ export interface Backend {
   /** Ripristina un tipo tolto, nella stessa posizione e negli stessi collegamenti. */
   restoreKind(deleted: DeletedKind): Promise<Data>
   setHighlight(linkId: Id, highlight: string): Promise<Data>
-  addTag(blockId: Id, tag: string): Promise<Data>
-  removeTag(blockId: Id, tag: string): Promise<Data>
   /** Rende il blocco una pagina dinamica (null: pagina normale). Come le modifiche di testo, non restituisce i dati. */
   setCondition(id: Id, condition: Condition | null): Promise<void>
   /** Blocchi che soddisfano la condizione della pagina dinamica, in ordine. */
@@ -77,7 +75,7 @@ export interface Backend {
   moveInto(linkId: Id, topicId: Id, position: number): Promise<Data>
   /** Elimina un blocco; restituisce i dati aggiornati e quello che serve per ripristinarlo. */
   deleteBlock(id: Id): Promise<{ data: Data; deleted: DeletedBlock }>
-  /** Ripristina un blocco eliminato, con i tag e i collegamenti. */
+  /** Ripristina un blocco eliminato, con i suoi collegamenti. */
   restoreBlock(deleted: DeletedBlock): Promise<Data>
   resetDemo(): Promise<Data>
   /** Chiama `callback` quando un altro programma modifica i dati. */
@@ -126,8 +124,6 @@ export const backend: Backend = {
   deleteKind: (name) => invoke('delete_kind', { name }),
   restoreKind: (deleted) => invoke('restore_kind', { deleted }),
   setHighlight: (linkId, highlight) => invoke('set_highlight', { linkId, highlight }),
-  addTag: (blockId, tag) => invoke('add_tag', { blockId, tag }),
-  removeTag: (blockId, tag) => invoke('remove_tag', { blockId, tag }),
   setCondition: (id, condition) => invoke('set_condition', { id, condition }),
   dynamicBlocks: (pageId) => invoke('dynamic_blocks', { pageId }),
   importMarkdown: async () => {

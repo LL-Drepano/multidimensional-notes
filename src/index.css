@@ -238,16 +238,11 @@ select:focus {
  * gruppo compaiono solo quelli della scheda più interna sotto il mouse: non
  * anche quelli del gruppo che la contiene.
  */
-.reveal .tags__input,
 .block__title .is-editor-empty::before {
   opacity: 0;
   transition: opacity 0.12s;
 }
 
-.page__header.reveal:hover .tags__input,
-.page__header.reveal:focus-within .tags__input,
-.block:hover:not(:has(.block:hover)) > .block__head .tags__input,
-.block:focus-within:not(:has(.block:focus-within)) > .block__head .tags__input,
 .block:hover:not(:has(.block:hover)) > .block__head .block__title .is-editor-empty::before,
 .block__title:focus-within .is-editor-empty::before {
   opacity: 1;
@@ -754,46 +749,6 @@ select:focus {
 
 .menu__item:hover {
   background: var(--hover);
-}
-
-/* Tag */
-
-.tags {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem;
-}
-
-.page__header .tags {
-  margin-top: 0.4rem;
-}
-
-.tag {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 3px;
-  background: var(--hover);
-  font-size: 0.8rem;
-}
-
-.tag button {
-  border: none;
-  padding: 0.02rem 0.3rem;
-}
-
-.tag__remove {
-  color: var(--muted);
-}
-
-.tags__input {
-  width: 5.5rem;
-  font-size: 0.8rem;
-  border: none;
-  border-radius: 3px;
-  padding: 0.05rem 0.35rem;
-  background: none;
-  color: var(--muted);
 }
 
 /* Blocco */
@@ -1847,42 +1802,6 @@ body.dragging-block * {
 .graph-view__filter legend {
   color: var(--muted);
   padding: 0 0.3rem;
-}
-
-/* Elenco dei blocchi con un tag */
-
-.tag-view__list {
-  list-style: none;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.tag-view__item {
-  border-top: 1px solid var(--border);
-  padding: 0.7rem 0;
-}
-
-.tag-view__title {
-  border: none;
-  padding: 0;
-  font-weight: 600;
-  font-size: 1rem;
-}
-
-.tag-view__text {
-  margin: 0.3rem 0;
-  color: var(--muted);
-}
-
-.tag-view__pages {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.3rem;
-  margin: 0.3rem 0 0;
-  color: var(--muted);
-  font-size: 0.85rem;
 }
 
 /* Condizione delle pagine dinamiche */

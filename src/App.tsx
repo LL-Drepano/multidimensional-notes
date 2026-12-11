@@ -3,7 +3,6 @@ import { useEffect, useLayoutEffect } from 'react'
 import { GraphView } from './components/GraphView'
 import { PageView } from './components/PageView'
 import { Sidebar } from './components/Sidebar'
-import { TagView } from './components/TagView'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { useConfirm } from './confirm'
 import { UndoToast } from './components/UndoToast'
@@ -70,7 +69,7 @@ function NotesApp() {
     }
   }, [])
 
-  // Il grafo e la vista di un tag si mostrano dall'inizio, o dove li si era lasciati tornando indietro con Esc.
+  // Il grafo si mostra dall'inizio, o dove lo si era lasciato tornando indietro con Esc.
   const openCount = useStore((s) => s.openCount)
   useLayoutEffect(() => {
     if (useStore.getState().view !== 'page') window.scrollTo(0, useStore.getState().restoreScroll ?? 0)
@@ -100,8 +99,6 @@ function NotesApp() {
         )}
         {view === 'graph' ? (
           <GraphView />
-        ) : view === 'tag' ? (
-          <TagView />
         ) : currentId ? (
           <PageView key={currentId} id={currentId} />
         ) : (

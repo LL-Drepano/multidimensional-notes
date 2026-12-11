@@ -119,7 +119,7 @@ function pathOf(data: Data, topicId: Id, preferred: Id | null | undefined, seen:
 
 /**
  * Dove mostrare un blocco aperto dalla ricerca, dal grafo, dall'elenco di
- * tutti i blocchi o dalla vista di un tag: la catena di `topicPath` del suo
+ * tutti i blocchi: la catena di `topicPath` del suo
  * argomento, se il blocco è un gruppo oppure non contiene altri blocchi, e
  * non è una pagina fissata o dinamica. Fra gli argomenti del blocco si
  * sceglie quello che si vede in `preferred` (di solito la pagina aperta),
@@ -297,13 +297,6 @@ export function bestMatches(candidates: Block[], query: string, limit: number): 
     .sort((a, b) => a.rank - b.rank || a.label.length - b.label.length || a.label.localeCompare(b.label))
     .slice(0, limit)
     .map((f) => f.block)
-}
-
-/** Tutti i tag usati, con il numero di blocchi che li hanno, in ordine alfabetico. */
-export function allTags(data: Data): [string, number][] {
-  const counts = new Map<string, number>()
-  for (const b of Object.values(data.blocks)) for (const t of b.tags) counts.set(t, (counts.get(t) ?? 0) + 1)
-  return [...counts.entries()].sort(([a], [b]) => a.localeCompare(b))
 }
 
 function patchBlock(data: Data, id: Id, patch: Partial<Block>): Data {

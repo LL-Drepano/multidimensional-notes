@@ -21,9 +21,8 @@ When the environment variable `CLAUDE_CONFIG_DIR` is set, the skill folder is `$
 - **Page (topic)**: a block with a title. A page contains the blocks linked to it, in order. Pages can be linked to other pages.
 - **Link**: connects a block to a topic. It holds the block's **perspective** for that topic: an additional text that explains the block from that topic's point of view. The main text is never copied: change it once and every page shows the change.
 - **Highlight**: a link may highlight one passage of the block's main text, the part most relevant to that topic. It is stored as the exact text of the passage. If the main text no longer contains it (for example after `set-text`), `show` marks it “to review”: choose the new passage with `highlight`, or remove it with `highlight BLOCK TOPIC ""`. When you rewrite a main text with `set-text`, keep highlighted passages unchanged when you can.
-- **Tags**: free labels on a block, stored in a normal form (lowercase, no leading `#`, hyphens instead of spaces: “#To Study” becomes `to-study`). Reuse existing tags (`mdnotes_for_AI tags`) instead of creating near-duplicates.
 - **Link type** (kind): an optional label of a link, such as “implementation”, “foundation”, “example” or “part of”. `mdnotes_for_AI kinds` lists the available types; a new type is added to the list when you first use it. Prefer an existing type when one fits.
-- **Dynamic page**: a page with a **condition**. Instead of (or besides) the blocks linked to it by hand, it shows every block that satisfies the condition, computed again whenever the notes change. A condition is a list of rules, all required (default) or at least one (`--any`): linked to a topic (optionally with a link type), linked to any topic with a link type, has a tag, contains words (as in `search`); each rule can be negated. `show` prints the condition and the blocks found; `pages` marks dynamic pages.
+- **Dynamic page**: a page with a **condition**. Instead of (or besides) the blocks linked to it by hand, it shows every block that satisfies the condition, computed again whenever the notes change. A condition is a list of rules, all required (default) or at least one (`--any`): linked to a topic (optionally with a link type), linked to any topic with a link type, contains words (as in `search`); each rule can be negated. `show` prints the condition and the blocks found; `pages` marks dynamic pages.
 - **Group**: a block that, in every page where it appears, shows the blocks linked to it inside itself, in order; collapsed, it shows only its title. Use a group to gather some blocks of a page under one name (for example “Priority topics”): create the group in the page, make it a group with `group`, then move the blocks into it with `move-into BLOCK PAGE GROUP`, which keeps their perspectives. The blocks of a group are also linked to the pages (and outer groups) where the group appears: there they are shown only inside the group, and `show PAGE` marks them “(shown inside one of its groups)”. Moving a block out of the group to such a page removes its link to the group. A block with blocks of its own that is not a group is shown in other pages with its title and text only and opens as a page.
 - **Title formatting**: in the app a title can be formatted like text (normal text or a heading of level 1 to 3, bold, colours). `set-title` keeps the title's level but removes bold and colours.
 - **Pinned** blocks appear in the app's sidebar.
@@ -39,9 +38,6 @@ Every BLOCK or TOPIC argument is a block id or a block title (case is ignored). 
 | `mdnotes_for_AI show BLOCK` | Main text, perspectives (topics the block is linked to) and blocks in its page. |
 | `mdnotes_for_AI search WORDS` | Find blocks whose title, main text or perspectives contain all the words (a word may be the start of a longer word; case and accents are ignored). Best matches first, with an excerpt where found words are in `[brackets]`. |
 | `mdnotes_for_AI kinds` | List the link types. |
-| `mdnotes_for_AI tags` | List the tags with the number of blocks that have them. |
-| `mdnotes_for_AI tagged TAG` | List the blocks that have TAG. |
-| `mdnotes_for_AI tag BLOCK TAG...` / `mdnotes_for_AI untag BLOCK TAG...` | Add tags to or remove tags from a block. |
 | `mdnotes_for_AI new-page TITLE [--unpinned]` | Create a page (pinned unless `--unpinned`). |
 | `mdnotes_for_AI new-block --in TOPIC [--title T] [--text TEXT] [--perspective P] [--kind K]` | Create a block at the end of TOPIC's page. |
 | `mdnotes_for_AI set-text BLOCK TEXT` | Replace the main text. |
@@ -56,7 +52,7 @@ Every BLOCK or TOPIC argument is a block id or a block title (case is ignored). 
 | `mdnotes_for_AI move BLOCK TOPIC up\|down` | Move a block one place in TOPIC's page. |
 | `mdnotes_for_AI move-into BLOCK FROM TO [--position N]` | Move a block from FROM's page to TO's page (for example into a group of that page, or out of it), at the end or at position N (from 1), keeping perspective, link type and highlight. |
 | `mdnotes_for_AI group BLOCK` / `mdnotes_for_AI ungroup BLOCK` | Make a block a group, or a normal block again (its blocks stay linked to it). |
-| `mdnotes_for_AI condition PAGE [--any] [--linked TOPIC[=KIND]]... [--kind KIND]... [--tag TAG]... [--text WORDS]... [--not-linked …] [--not-kind …] [--not-tag …] [--not-text …]` | Make PAGE a dynamic page with these rules, replacing its previous condition. Example: `condition "Da ripassare" --linked Python --linked Matematica --not-tag fatto`. |
+| `mdnotes_for_AI condition PAGE [--any] [--linked TOPIC[=KIND]]... [--kind KIND]... [--text WORDS]... [--not-linked …] [--not-kind …] [--not-text …]` | Make PAGE a dynamic page with these rules, replacing its previous condition. Example: `condition "Da ripassare" --linked Python --linked Matematica --not-linked Fatto`. |
 | `mdnotes_for_AI condition PAGE --clear` | Make PAGE a normal page again (blocks linked by hand stay). |
 | `mdnotes_for_AI pin BLOCK` / `mdnotes_for_AI unpin BLOCK` | Add to or remove from the sidebar. |
 | `mdnotes_for_AI delete BLOCK --yes` | Delete a block from every page. |
@@ -70,7 +66,7 @@ Add `--json` to any command to get JSON instead of text; use it when you need id
 
 - Before changing a block, run `mdnotes_for_AI show BLOCK` to see its current text and perspectives.
 - Prefer adding a perspective or linking an existing block over creating a new block with the same content: avoiding copies is the purpose of the app.
-- When the user wants a page that collects blocks by topic, link type, tag or words, use a dynamic page (`condition`) instead of linking the blocks one by one. Do not link blocks to a dynamic page by hand to make them appear there: give them what the condition requires (for example the tag).
+- When the user wants a page that collects blocks by topic, link type or words, use a dynamic page (`condition`) instead of linking the blocks one by one. Do not link blocks to a dynamic page by hand to make them appear there: give them what the condition requires (for example a link to a page). The app has no tags: to mark blocks (for example “to study”), link them to a page with that name.
 - `set-text` replaces the whole main text: rewrite it from the current text, keeping what the user did not ask to change.
 - Delete a block (`delete --yes`) or remove it from a page (`unlink`) only when the user asked for it in the chat.
 - Import a folder (`import`) only when the user asked for it, and report the summary the command prints, including pages not found and files skipped.

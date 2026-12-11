@@ -10,7 +10,6 @@ import { RichEditor, type SelectionInfo } from './RichEditor'
 import { pressBlockHandle } from './blockDrag'
 import { BlockMenu } from './BlockMenu'
 import { ContextMenu } from './ContextMenu'
-import { TagEditor } from './TagEditor'
 import { TitleEditor } from './TitleEditor'
 
 /** Valori delle voci «+ New type…», «Rename…» e «Delete…»: non possono coincidere con il nome di un tipo. */
@@ -309,7 +308,6 @@ export function BlockCard({
             onFocused={focused}
           />
         )}
-        <TagEditor block={block} />
         {menuOpen && (
           <BlockMenu anchor={handle} block={block} pageLink={pageLink} outer={outer} group={group} onClose={closeMenu} />
         )}

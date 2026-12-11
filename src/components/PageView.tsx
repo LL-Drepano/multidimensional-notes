@@ -14,7 +14,6 @@ import { randomGradient } from '../covers'
 import { PageCover } from './PageCover'
 import { PageMenu } from './PageMenu'
 import { RichEditor } from './RichEditor'
-import { TagEditor } from './TagEditor'
 import { TitleEditor } from './TitleEditor'
 
 /** Un blocco aperto come pagina, con i blocchi collegati a lui o, se è una pagina dinamica, trovati dalla sua condizione. */
@@ -136,7 +135,6 @@ export function PageView({ id }: { id: Id }) {
             <TitleEditor block={page} className="page__title" placeholder="Untitled" levels={false} />
             <PageMenu page={page} />
           </div>
-          <TagEditor block={page} />
           {parents.length > 0 && (
             <p className="page__parents">
               Linked to{' '}

@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
 import { askConfirmation } from '../confirm'
 import { blockLabel } from '../model'
-import { allTags } from '../operations'
 import { useStore } from '../store'
 import { THEMES, type Theme } from '../theme'
 import { Search } from './Search'
@@ -12,7 +11,6 @@ export function Sidebar() {
   const location = useStore((s) => s.location)
   const exportLocation = useStore((s) => s.exportLocation)
   const view = useStore((s) => s.view)
-  const currentTag = useStore((s) => s.currentTag)
   const theme = useStore((s) => s.theme)
   const store = useStore.getState()
   const [newTitle, setNewTitle] = useState('')
@@ -22,7 +20,6 @@ export function Sidebar() {
     [blocks],
   )
   const pinned = all.filter((b) => b.pinned)
-  const tags = useMemo(() => allTags({ blocks, links: {}, kinds: [] }), [blocks])
 
   const item = (b: (typeof all)[number]) => (
     <li key={b.id}>
@@ -75,25 +72,6 @@ export function Sidebar() {
       >
         Import from Markdown…
       </button>
-
-      {tags.length > 0 && (
-        <>
-          <h2>Tags</h2>
-          <ul className="sidebar__tags">
-            {tags.map(([t, n]) => (
-              <li key={t}>
-                <button
-                  type="button"
-                  className={view === 'tag' && currentTag === t ? 'nav-item nav-item--active' : 'nav-item'}
-                  onClick={() => store.showTag(t)}
-                >
-                  #{t} <span className="sidebar__count">{n}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
 
       <details className="sidebar__all">
         <summary>All blocks ({all.length})</summary>

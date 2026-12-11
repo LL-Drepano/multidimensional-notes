@@ -1,21 +1,17 @@
 import { useMemo } from 'react'
 import { EMPTY_RULE, ruleIsComplete, type Block, type Condition, type Rule } from '../model'
-import { allTags } from '../operations'
 import { useStore } from '../store'
 
 /** Voci del primo menu di una regola: tipo di regola e negazione insieme. */
 const RULE_TYPES: { value: string; label: string; type: Rule['type']; not: boolean }[] = [
   { value: 'linked', label: 'is linked to', type: 'linked', not: false },
   { value: '!linked', label: 'is not linked to', type: 'linked', not: true },
-  { value: 'tag', label: 'has the tag', type: 'tag', not: false },
-  { value: '!tag', label: 'does not have the tag', type: 'tag', not: true },
   { value: 'text', label: 'contains the words', type: 'text', not: false },
   { value: '!text', label: 'does not contain the words', type: 'text', not: true },
 ]
 
 function emptyRule(type: Rule['type'], not: boolean): Rule {
   if (type === 'linked') return { type, topic: '', kind: '', not }
-  if (type === 'tag') return { type, tag: '', not }
   return { type, words: '', not }
 }
 
@@ -32,11 +28,9 @@ export function ConditionEditor({ page, condition }: { page: Block; condition: C
         .sort((a, b) => a.title.localeCompare(b.title)),
     [blocks, page.id],
   )
-  const tags = useMemo(() => allTags({ blocks, links: {}, kinds: [] }).map(([t]) => t), [blocks])
 
   const save = (next: Partial<Condition>) => store.setCondition(page.id, { ...condition, ...next })
   const setRule = (i: number, rule: Rule) => save({ rules: condition.rules.map((r, j) => (j === i ? rule : r)) })
-  const tagListId = `condition-tags-${page.id}`
 
   return (
     <section className="condition" aria-label="Condition of the dynamic page">
@@ -100,15 +94,6 @@ export function ConditionEditor({ page, condition }: { page: Block; condition: C
                 </select>
               </>
             )}
-            {rule.type === 'tag' && (
-              <input
-                value={rule.tag}
-                list={tagListId}
-                placeholder="tag"
-                aria-label="Tag"
-                onChange={(e) => setRule(i, { ...rule, tag: e.target.value })}
-              />
-            )}
             {rule.type === 'text' && (
               <input
                 value={rule.words}
@@ -130,11 +115,6 @@ export function ConditionEditor({ page, condition }: { page: Block; condition: C
           </li>
         ))}
       </ul>
-      <datalist id={tagListId}>
-        {tags.map((t) => (
-          <option key={t} value={t} />
-        ))}
-      </datalist>
       <button type="button" onClick={() => save({ rules: [...condition.rules, EMPTY_RULE] })}>
         + Add a rule
       </button>

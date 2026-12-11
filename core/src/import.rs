@@ -17,7 +17,7 @@ use pulldown_cmark::{CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEn
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::{Block, Error, Id, Result, Store, doc_to_text, files, normalize_tag};
+use crate::{Block, Error, Id, Result, Store, doc_to_text, files};
 
 /// Esito di un'importazione.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -699,7 +699,10 @@ fn split_front_matter(text: &str) -> (&str, &str) {
 }
 
 /// Tag scritti nell'intestazione YAML, come fa Obsidian: `tags: [a, b]`,
-/// `tags: a, b` oppure un elenco di righe `- a` sotto `tags:`.
+/// `tags: a, b` oppure un elenco di righe `- a` sotto `tags:`. Senza «#» e
+/// virgolette, una volta sola anche se ripetuti con maiuscole diverse, in
+/// ordine alfabetico. L'importazione li trasforma in collegamenti a pagine
+/// con lo stesso nome.
 fn front_matter_tags(front: &str) -> Vec<String> {
     let mut raw: Vec<String> = Vec::new();
     let mut in_list = false;
@@ -719,10 +722,13 @@ fn front_matter_tags(front: &str) -> Vec<String> {
             raw.extend(value.trim_start_matches('[').trim_end_matches(']').split(',').map(str::to_string));
         }
     }
-    let mut tags: Vec<String> =
-        raw.iter().filter_map(|t| normalize_tag(t.trim().trim_matches(['"', '\'']))).collect();
-    tags.sort();
-    tags.dedup();
+    let mut tags: Vec<String> = raw
+        .iter()
+        .map(|t| t.trim().trim_matches(['"', '\'']).trim().trim_start_matches('#').trim().to_string())
+        .filter(|t| !t.is_empty())
+        .collect();
+    tags.sort_by_key(|t| t.to_lowercase());
+    tags.dedup_by(|a, b| a.to_lowercase() == b.to_lowercase());
     tags
 }
 
@@ -1181,14 +1187,24 @@ impl Store {
 
         // In ogni pagina compaiono, in quest'ordine: i blocchi del suo file, le sue sottopagine e infine i
         // blocchi di altri file che la citano. Per questo i collegamenti si creano in tre passaggi.
-        // 1. Testo, tag e blocchi di ogni file; i riferimenti si mettono da parte.
+        // 1. Testo, tag e blocchi di ogni file; i riferimenti si mettono da parte. I tag dell'intestazione
+        //    diventano collegamenti a pagine con lo stesso nome (dall'11 dicembre 2026 l'app non ha più i tag).
         let mut references: Vec<(Id, Vec<Target>, usize)> = Vec::new();
         for (i, (file, page)) in files.into_iter().zip(&pages).enumerate() {
             if !file.text.is_empty() && doc_to_text(&self.block(page)?.content).trim().is_empty() {
                 self.set_content(page, &doc(file.text))?;
             }
             for tag in &file.tags {
-                self.add_tag(page, tag)?;
+                let topic = match self.find_page_named(tag)? {
+                    Some(id) => id,
+                    None => {
+                        report.pages_created += 1;
+                        self.create_block(tag, None, false)?
+                    }
+                };
+                if topic != *page && self.link(page, &topic, "")?.is_some() {
+                    report.links_created += 1;
+                }
             }
             references.push((page.clone(), file.text_refs, i));
             let children: Vec<Block> =
@@ -1318,10 +1334,10 @@ mod tests {
         let mut s = Store::open_in_memory().unwrap();
         let report = s.import_markdown(dir.path(), None).unwrap();
         assert_eq!(report.files, 3);
-        assert_eq!(report.pages_created, 2, "{report:?}");
+        assert_eq!(report.pages_created, 4, "{report:?}");
         assert_eq!(report.pages_existing, 1);
         assert_eq!(report.blocks_created, 3);
-        assert_eq!(report.links_created, 3);
+        assert_eq!(report.links_created, 5);
         assert_eq!(report.unresolved, ["Inesistente"]);
         assert_eq!(report.skipped.len(), 1);
         assert_eq!(report.skipped[0].path, "Esportata.md");
@@ -1344,10 +1360,10 @@ mod tests {
         assert_eq!(doc_to_text(&blocks[2].content), "Vedi l'algebra e Inesistente.");
         assert_eq!(topics(&s, &blocks[2].id), ["Algebra", "Python"]);
 
-        // Pagina nuova con i tag dell'intestazione, fissata perché sta nella cartella scelta.
+        // Pagina nuova, fissata perché sta nella cartella scelta, collegata alle pagine dei tag dell'intestazione.
         let algebra = page(&s, "Algebra");
         assert!(algebra.pinned);
-        assert_eq!(algebra.tags, ["da-studiare", "esame"]);
+        assert_eq!(topics(&s, &algebra.id), ["Da Studiare", "esame"]);
         let scalar = &children(&s, &algebra.id)[0];
         assert_eq!(scalar.title, "Prodotto scalare");
         assert_eq!(topics(&s, &scalar.id), ["Algebra", "Python"]);
@@ -1553,7 +1569,7 @@ mod tests {
         assert_eq!(strip_notion_id("Python 3c8d0f295ae88045b682f64e2e7ca9e8"), ("Python".to_string(), true));
         assert_eq!([code_language("Plain"), code_language("C++"), code_language("shell"), code_language("SQL")], ["plaintext", "cpp", "bash", "sql"]);
         assert_eq!(strip_notion_id("Python 3"), ("Python 3".to_string(), false));
-        assert_eq!(front_matter_tags("title: x\ntags:\n  - Uno\n  - \"due tre\"\naltro: y"), ["due-tre", "uno"]);
+        assert_eq!(front_matter_tags("title: x\ntags:\n  - Uno\n  - \"#due tre\"\n  - uno\naltro: y"), ["due tre", "Uno"]);
         assert_eq!(split_front_matter("---\na: 1\n---\ntesto"), ("a: 1", "testo"));
         assert_eq!(split_front_matter("niente"), ("", "niente"));
     }

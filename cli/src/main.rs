@@ -52,22 +52,6 @@ enum Command {
     Search { text: String },
     /// Lists the available link types.
     Kinds,
-    /// Adds one or more tags to a block ("#To Study" becomes "to-study").
-    Tag {
-        block: String,
-        #[arg(required = true)]
-        tags: Vec<String>,
-    },
-    /// Removes one or more tags from a block.
-    Untag {
-        block: String,
-        #[arg(required = true)]
-        tags: Vec<String>,
-    },
-    /// Lists the tags in use, with the number of blocks that have them.
-    Tags,
-    /// Lists the blocks that have a tag.
-    Tagged { tag: String },
     /// Highlights, in the perspective of a topic, a passage of the main text of
     /// the block: TEXT must appear in the text ("" removes the highlight).
     Highlight { block: String, topic: String, text: String },
@@ -99,9 +83,6 @@ enum Command {
         /// The block is linked to any page with the type KIND.
         #[arg(long)]
         kind: Vec<String>,
-        /// The block has the tag TAG.
-        #[arg(long)]
-        tag: Vec<String>,
         /// Title, main text or perspectives of the block contain all the words
         /// of TEXT (as in the search command).
         #[arg(long)]
@@ -112,14 +93,11 @@ enum Command {
         /// Like --kind, but the block must NOT match the rule.
         #[arg(long)]
         not_kind: Vec<String>,
-        /// Like --tag, but the block must NOT match the rule.
-        #[arg(long)]
-        not_tag: Vec<String>,
         /// Like --text, but the block must NOT match the rule.
         #[arg(long)]
         not_text: Vec<String>,
         /// Removes the condition: PAGE becomes a normal page again.
-        #[arg(long, conflicts_with_all = ["any", "linked", "kind", "tag", "text", "not_linked", "not_kind", "not_tag", "not_text"])]
+        #[arg(long, conflicts_with_all = ["any", "linked", "kind", "text", "not_linked", "not_kind", "not_text"])]
         clear: bool,
     },
     /// Creates a page pinned in the sidebar.
@@ -338,8 +316,6 @@ fn run(cli: Cli) -> AnyResult<()> {
             | Command::Show { .. }
             | Command::Search { .. }
             | Command::Kinds
-            | Command::Tags
-            | Command::Tagged { .. }
             | Command::Export { .. }
     );
 
@@ -406,7 +382,7 @@ fn run(cli: Cli) -> AnyResult<()> {
                 .collect();
             let condition_text = b.condition.as_ref().map(|c| describe(&store, c));
             let value = json!({
-                "id": b.id, "title": b.title, "pinned": b.pinned, "group": b.is_group, "tags": b.tags, "text": text,
+                "id": b.id, "title": b.title, "pinned": b.pinned, "group": b.is_group, "text": text,
                 "perspectives": perspectives, "blocks": children,
                 "condition": b.condition, "conditionText": condition_text, "found": found, "mentionedIn": mentions,
             });
@@ -418,9 +394,6 @@ fn run(cli: Cli) -> AnyResult<()> {
                     if b.pinned { "  (pinned)" } else { "" },
                     if b.is_group { "  (group)" } else { "" }
                 );
-                if !b.tags.is_empty() {
-                    s += &format!("Tag: {}\n", b.tags.iter().map(|t| format!("#{t}")).collect::<Vec<_>>().join(" "));
-                }
                 if let Some(condition) = &condition_text {
                     s += &format!("Dynamic page. Condition: {condition}.\n");
                 }
@@ -516,37 +489,6 @@ fn run(cli: Cli) -> AnyResult<()> {
             };
             out.done(&message, Value::Null);
         }
-        Command::Tag { block, tags } => {
-            let b = store.resolve(&block)?;
-            let saved = tags.iter().map(|t| store.add_tag(&b.id, t)).collect::<Result<Vec<_>, _>>()?;
-            let shown: Vec<String> = saved.iter().map(|t| format!("#{t}")).collect();
-            out.done(&format!("Tags of “{}”: added {}.", label(&b), shown.join(" ")), json!({ "tags": saved }));
-        }
-        Command::Untag { block, tags } => {
-            let b = store.resolve(&block)?;
-            for t in &tags {
-                store.remove_tag(&b.id, t)?;
-            }
-            out.done(&format!("Tags of “{}”: removed {}.", label(&b), tags.join(" ")), Value::Null);
-        }
-        Command::Tags => {
-            let tags = store.tags()?;
-            out.print(json!(tags.iter().map(|(t, n)| json!({ "tag": t, "blocks": n })).collect::<Vec<_>>()), || {
-                if tags.is_empty() {
-                    return "No tags.".to_string();
-                }
-                tags.iter().map(|(t, n)| format!("#{t}  ({n})")).collect::<Vec<_>>().join("\n")
-            });
-        }
-        Command::Tagged { tag } => {
-            let blocks = store.blocks_with_tag(&tag)?;
-            out.print(Value::Array(blocks.iter().map(summary).collect()), || {
-                if blocks.is_empty() {
-                    return format!("No block has the tag “{tag}”.");
-                }
-                blocks.iter().map(|b| format!("{}  [{}]", label(b), b.id)).collect::<Vec<_>>().join("\n")
-            });
-        }
         Command::Kinds => {
             let kinds = store.kinds()?;
             out.print(json!(kinds), || kinds.join("\n"));
@@ -577,7 +519,7 @@ fn run(cli: Cli) -> AnyResult<()> {
                 serde_json::to_value(&deleted)?,
             );
         }
-        Command::Condition { page, any, linked, kind, tag, text, not_linked, not_kind, not_tag, not_text, clear } => {
+        Command::Condition { page, any, linked, kind, text, not_linked, not_kind, not_text, clear } => {
             let p = store.resolve(&page)?;
             if clear {
                 store.set_condition(&p.id, None)?;
@@ -592,8 +534,6 @@ fn run(cli: Cli) -> AnyResult<()> {
                 for (values, not, make) in [
                     (&kind, false, (|k| Test::Linked { topic: String::new(), kind: k }) as fn(String) -> Test),
                     (&not_kind, true, |k| Test::Linked { topic: String::new(), kind: k }),
-                    (&tag, false, |t| Test::Tag { tag: t }),
-                    (&not_tag, true, |t| Test::Tag { tag: t }),
                     (&text, false, |w| Test::Text { words: w }),
                     (&not_text, true, |w| Test::Text { words: w }),
                 ] {
@@ -606,7 +546,7 @@ fn run(cli: Cli) -> AnyResult<()> {
                     }
                 }
                 if rules.is_empty() {
-                    return Err("give at least one rule (--linked, --kind, --tag, --text or the --not-… forms) or --clear".into());
+                    return Err("give at least one rule (--linked, --kind, --text or the --not-… forms) or --clear".into());
                 }
                 let condition = Condition { mode: if any { Mode::Any } else { Mode::All }, rules };
                 store.set_condition(&p.id, Some(&condition))?;

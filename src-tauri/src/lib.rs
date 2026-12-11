@@ -222,16 +222,6 @@ fn set_highlight(state: State<AppState>, link_id: String, highlight: String) -> 
     change(&state, |s| s.set_highlight(&link_id, &highlight))
 }
 
-#[tauri::command]
-fn add_tag(state: State<AppState>, block_id: String, tag: String) -> CmdResult<Data> {
-    change(&state, |s| s.add_tag(&block_id, &tag).map(|_| ()))
-}
-
-#[tauri::command]
-fn remove_tag(state: State<AppState>, block_id: String, tag: String) -> CmdResult<Data> {
-    change(&state, |s| s.remove_tag(&block_id, &tag))
-}
-
 /// Come le modifiche di testo, non restituisce i dati: l'interfaccia applica
 /// la condizione da sola, così si può scrivere nelle caselle senza interruzioni.
 #[tauri::command]
@@ -422,8 +412,6 @@ pub fn run() {
             set_perspective,
             set_link_kind,
             set_highlight,
-            add_tag,
-            remove_tag,
             set_condition,
             dynamic_blocks,
             import_markdown,

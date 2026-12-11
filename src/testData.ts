@@ -19,7 +19,6 @@ export function withBlock(data: Data, fields: Partial<Block> & { id: Id }): Data
     pinned: false,
     createdAt: 0,
     updatedAt: 0,
-    tags: [],
     condition: null,
     font: '',
     icon: '',
