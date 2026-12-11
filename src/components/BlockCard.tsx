@@ -155,7 +155,8 @@ export function BlockCard({
             aria-selected={current}
             aria-expanded={current && expanded}
             title={current && expanded ? 'Close the perspective details' : 'Open the perspective details'}
-            className={current ? (expanded ? 'chip chip--active chip--open' : 'chip chip--active') : 'chip'}
+            // Evidenziata solo l'etichetta con i dettagli aperti (richiesta dell'utente dell'11 dicembre 2026).
+            className={current && expanded ? 'chip chip--active chip--open' : 'chip'}
             onClick={() => choose(l.topicId)}
             onContextMenu={(e) => {
               e.preventDefault()
