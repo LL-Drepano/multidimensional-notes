@@ -15,6 +15,7 @@ import { Reference } from './editor/Reference'
 import { ReferenceSuggestion } from './editor/ReferenceSuggestion'
 import { SlashCommand } from './editor/SlashCommand'
 import { PerspectiveHighlights } from './highlights'
+import { PastedColors } from './pastedColors'
 
 /**
  * Estensioni dell'editor, cioè i tipi di elemento e di formattazione che il
@@ -37,6 +38,8 @@ export function editorExtensions(placeholder: string) {
     TextStyle,
     Color,
     BackgroundColor,
+    // I colori del testo incollato diventano colori dell'app, o si tolgono (12 dicembre 2026).
+    PastedColors,
     // Elementi del passo 4.3: cose da fare, toggle, callout e menu «/».
     TaskList,
     TaskItem.configure({ nested: true }),

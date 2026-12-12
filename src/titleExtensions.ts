@@ -4,6 +4,7 @@ import { Placeholder } from '@tiptap/extensions'
 import { Fragment, Slice, type Node as PmNode } from '@tiptap/pm/model'
 import type { EditorView } from '@tiptap/pm/view'
 import StarterKit from '@tiptap/starter-kit'
+import { PastedColors } from './pastedColors'
 
 /** Documento di un titolo: un solo elemento, un paragrafo (testo normale) o un titolo di livello da 1 a 3. */
 const TitleDocument = Node.create({ name: 'doc', topNode: true, content: '(paragraph | heading)' })
@@ -39,6 +40,7 @@ export function titleExtensions(placeholder: string) {
     TextStyle,
     Color,
     BackgroundColor,
+    PastedColors,
     SingleLine,
     Placeholder.configure({ placeholder, showOnlyCurrent: false }),
   ]
