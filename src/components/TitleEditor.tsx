@@ -1,43 +1,9 @@
-import { Extension, Node } from '@tiptap/core'
-import { BackgroundColor, Color, TextStyle } from '@tiptap/extension-text-style'
-import { Placeholder } from '@tiptap/extensions'
-import { Fragment, Slice, type Node as PmNode } from '@tiptap/pm/model'
 import { EditorContent, useEditor } from '@tiptap/react'
-import StarterKit from '@tiptap/starter-kit'
 import { useEffect, useMemo } from 'react'
 import { titleDocOf, type Block } from '../model'
 import { useStore } from '../store'
+import { oneLine, pastePlainIfEmpty, titleExtensions } from '../titleExtensions'
 import { FormatMenu } from './FormatMenu'
-
-/** Documento di un titolo: un solo elemento, un paragrafo (testo normale) o un titolo di livello da 1 a 3. */
-const TitleDocument = Node.create({ name: 'doc', topNode: true, content: '(paragraph | heading)' })
-
-/** Un titolo è una riga sola: Invio non va a capo. */
-const SingleLine = Extension.create({
-  name: 'singleLine',
-  addKeyboardShortcuts() {
-    return { Enter: () => true, 'Shift-Enter': () => true, 'Mod-Enter': () => true }
-  },
-})
-
-/**
- * Testo incollato nel titolo: più paragrafi (o elenchi, tabelle…) diventano
- * una riga sola, con uno spazio fra un pezzo e l'altro e la formattazione
- * del testo.
- */
-function oneLine(slice: Slice): Slice {
-  if (slice.content.childCount <= 1 && slice.content.firstChild?.isTextblock !== false) return slice
-  const inline: PmNode[] = []
-  slice.content.descendants((node) => {
-    if (!node.isTextblock) return true
-    if (inline.length > 0 && node.content.size > 0) inline.push(node.type.schema.text(' '))
-    node.content.forEach((child) => inline.push(child))
-    return false
-  })
-  const paragraph = slice.content.firstChild?.type.schema.nodes.paragraph
-  if (!paragraph) return slice
-  return new Slice(Fragment.from(paragraph.create(null, inline)), 1, 1)
-}
 
 interface Props {
   block: Block
@@ -59,32 +25,9 @@ export function TitleEditor({ block, className, placeholder, levels, focusNow = 
   const content = useMemo(() => titleDocOf(block), [block])
   const id = block.id
   const editor = useEditor({
-    extensions: [
-      StarterKit.configure({
-        document: false,
-        blockquote: false,
-        bulletList: false,
-        orderedList: false,
-        listItem: false,
-        listKeymap: false,
-        codeBlock: false,
-        horizontalRule: false,
-        hardBreak: false,
-        dropcursor: false,
-        gapcursor: false,
-        trailingNode: false,
-        heading: { levels: [1, 2, 3] },
-        link: { openOnClick: false, autolink: true, defaultProtocol: 'https' },
-      }),
-      TitleDocument,
-      TextStyle,
-      Color,
-      BackgroundColor,
-      SingleLine,
-      Placeholder.configure({ placeholder, showOnlyCurrent: false }),
-    ],
+    extensions: titleExtensions(placeholder),
     content,
-    editorProps: { transformPasted: oneLine },
+    editorProps: { transformPasted: oneLine, handlePaste: pastePlainIfEmpty },
     onUpdate: ({ editor }) => useStore.getState().setTitleDoc(id, editor.getJSON()),
   })
 
