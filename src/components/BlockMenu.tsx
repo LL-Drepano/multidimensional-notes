@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 import { askConfirmation } from '../confirm'
 import { blockLabel, type Block, type Id, type Link } from '../model'
 import { useStore } from '../store'
+import { Switch } from './Switch'
 
 /**
  * Menu di un blocco, aperto con un clic sulla maniglia «⠿» a sinistra del
@@ -11,7 +12,10 @@ import { useStore } from '../store'
  * dalla pagina, lo elimina. Si chiude con un clic fuori, con Esc o dopo una
  * scelta. «Remove from this page» toglie il blocco dalla pagina e dai gruppi
  * della pagina che lo contengono (`outer`), perché un blocco dentro un
- * gruppo è collegato anche alla pagina del gruppo.
+ * gruppo è collegato anche alla pagina del gruppo. Gli interruttori «Has
+ * title» e «Has page text» (richiesta dell'utente del 12 dicembre 2026)
+ * nascondono il titolo o il testo del blocco; almeno uno dei due resta
+ * acceso, e i gruppi mostrano sempre il titolo.
  */
 export function BlockMenu({
   anchor,
@@ -84,6 +88,32 @@ export function BlockMenu({
           : 'The block becomes a group: it shows its blocks inside it and collapses to its title',
         () => store.setGroup(block.id, !group),
       )}
+      <div className="block-menu__line" role="separator" />
+      {!group && (
+        <Switch
+          label="Has title"
+          title={
+            block.showTitle && !block.showText
+              ? 'The text of this block is hidden, so its title must stay visible'
+              : 'When off, the block shows only its text, always open, like the text of a page; the title stays saved and is still the name of the block'
+          }
+          on={block.showTitle}
+          disabled={block.showTitle && !block.showText}
+          onChange={(on) => store.setShowTitle(block.id, on)}
+        />
+      )}
+      <Switch
+        label="Has page text"
+        title={
+          block.showText && !block.showTitle
+            ? 'The title of this block is hidden, so its text must stay visible'
+            : 'Show the text of the block under its title; when hidden, the text stays saved'
+        }
+        on={block.showText}
+        disabled={block.showText && !block.showTitle && !group}
+        onChange={(on) => store.setShowText(block.id, on)}
+      />
+      <div className="block-menu__line" role="separator" />
       {pageLink &&
         item('Remove from this page', 'The block stays on its other pages', () =>
           store.removeFromPage(block.id, [...new Set([...outer, pageLink.topicId])]),

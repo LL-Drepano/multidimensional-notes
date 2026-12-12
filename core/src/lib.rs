@@ -65,6 +65,12 @@ pub struct Block {
     /// del menu «⋯» della pagina, 10 dicembre 2026).
     #[serde(default)]
     pub show_graph: bool,
+    /// Falso se il blocco, nelle pagine in cui compare, mostra solo il suo
+    /// testo, senza titolo, triangolo ed etichette (interruttore «Has title»
+    /// del menu del blocco, 12 dicembre 2026). Il titolo resta salvato e resta
+    /// il nome del blocco. I gruppi mostrano sempre il titolo.
+    #[serde(default = "default_true")]
+    pub show_title: bool,
 }
 
 fn default_true() -> bool {
@@ -419,6 +425,10 @@ pub enum Error {
     AlreadyLinked { block: String, topic: String },
     #[error("a group cannot be put inside itself or inside one of the groups it contains")]
     GroupCycle,
+    #[error("a group always shows its title")]
+    GroupWithoutTitle,
+    #[error("a block must show its title or its text")]
+    NothingToShow,
     #[error("the main text of the block does not contain “{0}”")]
     HighlightNotInText(String),
     #[error("the link type is empty")]
@@ -582,7 +592,7 @@ CREATE VIRTUAL TABLE search_index USING fts5(
 
 const LINK_COLUMNS: &str = "id, block_id, topic_id, perspective, ord, kind, highlight";
 const BLOCK_COLUMNS: &str = "id, title, content, pinned, created_at, updated_at, condition, font, icon, cover, \
-                             title_doc, is_group, show_text, show_graph";
+                             title_doc, is_group, show_text, show_graph, show_title";
 
 /// Accesso ai dati salvati in un database SQLite.
 pub struct Store {
@@ -694,6 +704,12 @@ impl Store {
                  PRAGMA user_version = 10;",
             )?;
         }
+        // Versione 13: blocchi che mostrano solo il testo, senza titolo (12
+        // dicembre 2026). La colonna si aggiunge prima delle versioni 11 e 12,
+        // che leggono i blocchi con tutte le colonne.
+        if version < 13 && !self.has_column("blocks", "show_title")? {
+            self.conn.execute_batch("ALTER TABLE blocks ADD COLUMN show_title INTEGER NOT NULL DEFAULT 1;")?;
+        }
         if version < 11 {
             // I blocchi dei gruppi si collegano anche alle pagine dei gruppi (11 dicembre 2026).
             let groups: Vec<String> = {
@@ -716,12 +732,22 @@ impl Store {
                 Ok(())
             })?;
         }
+        if version < 13 {
+            self.conn.execute_batch("PRAGMA user_version = 13;")?;
+        }
         // L'indice si costruisce quando lo schema è completo. Dalla versione 6 il
         // testo indicizzato separa gli elementi con un a capo: l'indice va rifatto.
         if version < 6 {
             self.rebuild_index()?;
         }
         Ok(())
+    }
+
+    /// Vero se la tabella ha la colonna.
+    fn has_column(&self, table: &str, column: &str) -> Result<bool> {
+        let mut stmt = self.conn.prepare(&format!("PRAGMA table_info({table})"))?;
+        let names = stmt.query_map([], |r| r.get::<_, String>(1))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(names.iter().any(|n| n == column))
     }
 
     // ---- Lettura -------------------------------------------------------
@@ -927,6 +953,7 @@ impl Store {
                 r.get::<_, bool>(11)?,
                 r.get::<_, bool>(12)?,
                 r.get::<_, bool>(13)?,
+                r.get::<_, bool>(14)?,
             ))
         })?;
         let mut blocks = Vec::new();
@@ -946,6 +973,7 @@ impl Store {
                 is_group,
                 show_text,
                 show_graph,
+                show_title,
             ) = row?;
             blocks.push(Block {
                 id,
@@ -962,6 +990,7 @@ impl Store {
                 is_group,
                 show_text,
                 show_graph,
+                show_title,
             });
         }
         Ok(blocks)
@@ -1053,7 +1082,12 @@ impl Store {
     pub fn set_group(&self, id: &str, is_group: bool) -> Result<()> {
         self.atomically(|s| {
             s.update_block(id, "is_group", &is_group)?;
-            if is_group { s.link_group_contents(id) } else { Ok(()) }
+            if !is_group {
+                return Ok(());
+            }
+            // Un gruppo mostra sempre il titolo, con cui si comprime.
+            s.update_block(id, "show_title", &true)?;
+            s.link_group_contents(id)
         })
     }
 
@@ -1061,9 +1095,28 @@ impl Store {
         self.update_block(id, "pinned", &pinned)
     }
 
-    /// Mostra o nasconde il testo principale della pagina; il testo resta salvato.
+    /// Mostra o nasconde il testo principale della pagina; il testo resta
+    /// salvato. Un blocco che non mostra il titolo deve mostrare il testo.
     pub fn set_show_text(&self, id: &str, show: bool) -> Result<()> {
+        if !show && !self.block(id)?.show_title {
+            return Err(Error::NothingToShow);
+        }
         self.update_block(id, "show_text", &show)
+    }
+
+    /// Mostra o nasconde il titolo del blocco nelle pagine in cui compare
+    /// (vedi [`Block::show_title`]); il titolo resta salvato. Un gruppo mostra
+    /// sempre il titolo, e un blocco che non mostra il testo deve mostrare il
+    /// titolo.
+    pub fn set_show_title(&self, id: &str, show: bool) -> Result<()> {
+        let block = self.block(id)?;
+        if !show && block.is_group {
+            return Err(Error::GroupWithoutTitle);
+        }
+        if !show && !block.show_text {
+            return Err(Error::NothingToShow);
+        }
+        self.update_block(id, "show_title", &show)
     }
 
     /// Mostra o nasconde il grafo della pagina.
@@ -1157,7 +1210,7 @@ impl Store {
         };
         self.conn.execute(
             &format!(
-                "INSERT INTO blocks ({BLOCK_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"
+                "INSERT INTO blocks ({BLOCK_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"
             ),
             params![
                 b.id,
@@ -1173,7 +1226,8 @@ impl Store {
                 title_doc,
                 b.is_group,
                 b.show_text,
-                b.show_graph
+                b.show_graph,
+                b.show_title
             ],
         )?;
         for link in &deleted.links {
@@ -1971,12 +2025,12 @@ mod tests {
             // Come in un database della versione 10: il blocco è collegato solo al gruppo.
             let page_link = s.link_between(&child, "python").unwrap();
             s.unlink(&page_link.id).unwrap();
-            s.conn.execute_batch("PRAGMA user_version = 10;").unwrap();
+            s.conn.execute_batch("ALTER TABLE blocks DROP COLUMN show_title; PRAGMA user_version = 10;").unwrap();
             (group, child)
         };
         let s = Store::open(&path).unwrap();
         let version: i64 = s.conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 12);
+        assert_eq!(version, 13);
         assert!(s.link_between(&child, &group).is_ok());
         assert!(s.link_between(&child, "python").is_ok());
         assert!(!visible_in(&s, "python").contains(&child));
@@ -2203,10 +2257,11 @@ mod tests {
         assert_eq!(found(&s, "prospettiva"), ["b"]);
         assert_eq!(s.kinds().unwrap(), DEFAULT_KINDS);
         let version: i64 = s.conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 12);
+        assert_eq!(version, 13);
         // Le pagine dei database vecchi mostrano il testo e non il grafo, come prima.
         assert!(s.block("a").unwrap().show_text);
         assert!(!s.block("a").unwrap().show_graph);
+        assert!(s.block("b").unwrap().show_title);
         assert_eq!(s.block("a").unwrap().title_doc, None);
         assert!(!s.block("a").unwrap().is_group);
         assert_eq!(s.block("a").unwrap().font, "");
@@ -2229,6 +2284,7 @@ mod tests {
                  UPDATE links SET kind = 'libreria' WHERE id = 'transformer-reti-neurali';
                  ALTER TABLE blocks DROP COLUMN show_text;
                  ALTER TABLE blocks DROP COLUMN show_graph;
+                 ALTER TABLE blocks DROP COLUMN show_title;
                  PRAGMA user_version = 8;",
             )
             .unwrap();
@@ -2407,6 +2463,7 @@ mod tests {
                 .execute_batch(
                     "CREATE TABLE block_tags (block_id TEXT NOT NULL, tag TEXT NOT NULL, PRIMARY KEY (block_id, tag));
                      INSERT INTO block_tags VALUES ('transformer', 'esame'), ('python', 'esame'), ('transformer', 'matematica');
+                     ALTER TABLE blocks DROP COLUMN show_title;
                      PRAGMA user_version = 11;",
                 )
                 .unwrap();
@@ -2420,7 +2477,7 @@ mod tests {
         };
         let s = Store::open(&path).unwrap();
         let version: i64 = s.conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 12);
+        assert_eq!(version, 13);
         let table: Option<String> =
             s.conn.query_row("SELECT name FROM sqlite_master WHERE name = 'block_tags'", [], |r| r.get(0)).optional().unwrap();
         assert_eq!(table, None);
@@ -2515,6 +2572,33 @@ mod tests {
         let page = s.block("python").unwrap();
         assert!(!page.show_text);
         assert!(page.show_graph);
+    }
+
+    #[test]
+    fn un_blocco_puo_nascondere_il_titolo() {
+        let mut s = store();
+        assert!(s.block("transformer").unwrap().show_title);
+        s.set_show_title("transformer", false).unwrap();
+        let block = &s.load().unwrap().blocks["transformer"];
+        assert!(!block.show_title);
+        // Il titolo nascosto resta salvato.
+        assert_eq!(block.title, "Transformer");
+        // Almeno uno fra titolo e testo resta visibile.
+        assert!(matches!(s.set_show_text("transformer", false), Err(Error::NothingToShow)));
+        s.set_show_title("transformer", true).unwrap();
+        s.set_show_text("transformer", false).unwrap();
+        assert!(matches!(s.set_show_title("transformer", false), Err(Error::NothingToShow)));
+        s.set_show_text("transformer", true).unwrap();
+        s.set_show_title("transformer", false).unwrap();
+        // L'impostazione torna con il blocco eliminato e ripristinato.
+        let deleted = s.delete_block("transformer").unwrap();
+        s.restore_block(&deleted).unwrap();
+        assert!(!s.block("transformer").unwrap().show_title);
+        // Un gruppo mostra sempre il titolo: diventando un gruppo, il blocco lo mostra di nuovo.
+        s.set_group("transformer", true).unwrap();
+        assert!(s.block("transformer").unwrap().show_title);
+        assert!(matches!(s.set_show_title("transformer", false), Err(Error::GroupWithoutTitle)));
+        assert!(matches!(s.set_show_title("nessuno", false), Err(Error::BlockNotFound(_))));
     }
 
     #[test]

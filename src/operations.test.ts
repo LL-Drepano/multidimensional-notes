@@ -149,6 +149,12 @@ describe('dati mostrati dall\'interfaccia', () => {
     expect(order(data)).toEqual(['transformer', 'a', 'b'])
   })
 
+  it('un blocco con il titolo nascosto che diventa un gruppo mostra di nuovo il titolo', () => {
+    const data = withBlock(demoData(), { id: 'nota', showTitle: false })
+    expect(ops.setGroup(data, 'nota', true).blocks.nota).toMatchObject({ isGroup: true, showTitle: true })
+    expect(ops.setGroup(data, 'nota', false).blocks.nota.showTitle).toBe(false)
+  })
+
   it('i riferimenti nel testo si trovano e le pagine da citare si filtrano per titolo', () => {
     const ref = (id: string) => ({ type: 'text', text: 'formattato', marks: [{ type: 'reference', attrs: { id } }] })
     let data = withBlock(demoData(), { id: 'formattazione', title: 'Formattazione' })

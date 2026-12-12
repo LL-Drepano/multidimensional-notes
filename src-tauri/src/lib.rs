@@ -193,6 +193,11 @@ fn set_show_text(state: State<AppState>, id: String, show: bool) -> CmdResult<Da
 }
 
 #[tauri::command]
+fn set_show_title(state: State<AppState>, id: String, show: bool) -> CmdResult<Data> {
+    change(&state, |s| s.set_show_title(&id, show))
+}
+
+#[tauri::command]
 fn set_show_graph(state: State<AppState>, id: String, show: bool) -> CmdResult<Data> {
     change(&state, |s| s.set_show_graph(&id, show))
 }
@@ -401,6 +406,7 @@ pub fn run() {
             set_group,
             set_pinned,
             set_show_text,
+            set_show_title,
             set_show_graph,
             set_font,
             set_icon,

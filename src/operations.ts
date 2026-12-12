@@ -317,8 +317,9 @@ export function setTitleDoc(data: Data, id: Id, titleDoc: JSONContent): Data {
   return patchBlock(data, id, { titleDoc, title: titleText(titleDoc) })
 }
 
+/** Un gruppo mostra sempre il titolo, con cui si comprime (come `Store::set_group` in Rust). */
 export function setGroup(data: Data, id: Id, isGroup: boolean): Data {
-  return patchBlock(data, id, { isGroup })
+  return patchBlock(data, id, isGroup ? { isGroup, showTitle: true } : { isGroup })
 }
 
 /** Rende il blocco una pagina dinamica; null lo fa tornare una pagina normale. */

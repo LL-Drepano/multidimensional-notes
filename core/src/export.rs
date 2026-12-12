@@ -460,6 +460,12 @@ fn block_section(
     level: usize,
     outer: &[&str],
 ) -> String {
+    // Un blocco con il titolo nascosto si vede nella pagina come testo della
+    // pagina: si esporta solo il testo, senza titolo né prospettiva.
+    if !block.show_title && !block.is_group {
+        let text = doc_to_markdown(&block.content);
+        return if text.trim().is_empty() { String::new() } else { format!("\n{text}\n") };
+    }
     let mut md = format!("\n{} {}\n", "#".repeat(level.min(6)), label(block));
     if let Some((link, _)) = link
         && !link.kind.is_empty()
@@ -571,6 +577,21 @@ mod tests {
         assert!(!python.contains("##### Transformer"));
         // Il Transformer è collegato anche alla pagina, ma si vede solo dentro il gruppo.
         assert!(!python.contains("\n## Transformer"));
+    }
+
+    #[test]
+    fn un_blocco_con_il_titolo_nascosto_esporta_solo_il_testo() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open_in_memory().unwrap();
+        let note = s.create_block_in("python").unwrap();
+        s.set_title(&note, "Nota nascosta").unwrap();
+        s.set_content(&note, &text_to_doc("Testo sempre visibile")).unwrap();
+        s.set_show_title(&note, false).unwrap();
+        export(&s.load().unwrap(), dir.path(), None).unwrap();
+        let python = std::fs::read_to_string(dir.path().join("Python.md")).unwrap();
+        assert!(python.contains("\nTesto sempre visibile\n"));
+        assert!(!python.contains("## Nota nascosta"));
+        assert!(!python.contains("Nota nascosta perspective"));
     }
 
     #[test]

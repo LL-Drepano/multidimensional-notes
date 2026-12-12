@@ -117,8 +117,10 @@ export function BlockCard({
   if (!block) return null
   const group = block.isGroup
   const level = titleLevel(block)
-  // Un blocco senza testo da mostrare (e che non è un gruppo) non si comprime.
-  const collapsible = group || block.showText
+  // Un blocco con il titolo nascosto mostra solo il testo, come il testo della pagina (12 dicembre 2026).
+  const titled = group || block.showTitle
+  // Un blocco senza testo da mostrare o senza titolo (e che non è un gruppo) non si comprime.
+  const collapsible = group || (block.showText && block.showTitle)
   const collapsed = collapsedState && collapsible
 
   const choose = (topicId: Id) => {
@@ -217,14 +219,14 @@ export function BlockCard({
     </>
   )
 
-  const classes = ['block', 'reveal', `block--t${level}`]
+  const classes = ['block', 'reveal', titled ? `block--t${level}` : 'block--bare']
   if (collapsed) classes.push('block--collapsed')
   if (group) classes.push('block--group')
   if (menuOpen) classes.push('block--menu')
 
   return (
     <article className={classes.join(' ')} data-block={block.id} data-link={pageLink?.id}>
-      <header className="block__head">
+      <header className={titled ? 'block__head' : 'block__head block__head--bare'}>
         <div className="block__gutter">
           {pageLink && (
             <button
@@ -294,7 +296,7 @@ export function BlockCard({
             <span className="block__toggle block__toggle--none" aria-hidden="true" />
           )}
         </div>
-        {collapsed && !block.title.trim() ? (
+        {!titled ? null : collapsed && !block.title.trim() ? (
           // Un blocco senza titolo, compresso, mostra l'inizio del testo; un clic lo espande.
           <button type="button" className="block__label" onClick={toggle}>
             {blockLabel(block)}
@@ -339,7 +341,8 @@ export function BlockCard({
         ) : (
           <>
             {block.showText && editor}
-            {perspectives}
+            {/* Sotto un blocco con il titolo nascosto non si vedono le etichette delle prospettive. */}
+            {titled && perspectives}
           </>
         ))}
     </article>

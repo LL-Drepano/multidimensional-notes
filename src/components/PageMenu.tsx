@@ -3,16 +3,7 @@ import { askConfirmation } from '../confirm'
 import { EMPTY_RULE, type Block } from '../model'
 import { useStore } from '../store'
 import { FONTS } from '../theme'
-
-/** Riga del menu con un interruttore, come le impostazioni di Notion. */
-function Switch({ label, title, on, onChange }: { label: string; title: string; on: boolean; onChange: (on: boolean) => void }) {
-  return (
-    <button type="button" role="switch" aria-checked={on} title={title} className="menu__item menu__switch" onClick={() => onChange(!on)}>
-      <span className="menu__switch-label">{label}</span>
-      <span className={on ? 'switch switch--on' : 'switch'} aria-hidden="true" />
-    </button>
-  )
-}
+import { Switch } from './Switch'
 
 /**
  * Menu «⋯» di una pagina: carattere, testo e grafo della pagina (richiesta
@@ -56,8 +47,13 @@ export function PageMenu({ page }: { page: Block }) {
           </div>
           <Switch
             label="Has page text"
-            title="Show the text of the page under its title; when hidden, the text stays saved"
+            title={
+              page.showText && !page.showTitle
+                ? 'The title of this block is hidden in the pages where it appears, so its text must stay visible'
+                : 'Show the text of the page under its title; when hidden, the text stays saved'
+            }
             on={page.showText}
+            disabled={page.showText && !page.showTitle}
             onChange={(on) => store.setShowText(page.id, on)}
           />
           <Switch

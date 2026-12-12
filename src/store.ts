@@ -109,6 +109,7 @@ interface State extends Data {
   /** Impostazioni «Has page text» e «Show page graph» del menu «⋯» della pagina. */
   setShowText: (id: Id, show: boolean) => void
   setShowGraph: (id: Id, show: boolean) => void
+  setShowTitle: (id: Id, show: boolean) => void
   /** Carattere della pagina: vuoto (predefinito), «serif» o «mono». */
   setFont: (id: Id, font: string) => void
   setIcon: (id: Id, icon: string) => void
@@ -361,6 +362,7 @@ export const useStore = create<State>()((set, get) => {
     setPinned: (id, pinned) => structural(backend.setPinned(id, pinned)),
     setShowText: (id, show) => structural(backend.setShowText(id, show)),
     setShowGraph: (id, show) => structural(backend.setShowGraph(id, show)),
+    setShowTitle: (id, show) => structural(backend.setShowTitle(id, show)),
     setFont: (id, font) => structural(backend.setFont(id, font)),
     setIcon: (id, icon) => {
       const old = get().blocks[id]?.icon ?? ''

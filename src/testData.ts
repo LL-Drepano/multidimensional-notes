@@ -27,6 +27,7 @@ export function withBlock(data: Data, fields: Partial<Block> & { id: Id }): Data
     isGroup: false,
     showText: true,
     showGraph: false,
+    showTitle: true,
     ...fields,
   }
   return { ...data, blocks: { ...data.blocks, [block.id]: block } }

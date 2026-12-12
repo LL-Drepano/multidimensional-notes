@@ -39,6 +39,13 @@ export interface Block {
   showText: boolean
   /** Vero se la pagina mostra il suo grafo («Show page graph» nel menu «⋯»). */
   showGraph: boolean
+  /**
+   * Falso se il blocco, nelle pagine in cui compare, mostra solo il suo testo,
+   * senza titolo, triangolo ed etichette («Has title» nel menu del blocco).
+   * Il titolo resta salvato e resta il nome del blocco. I gruppi mostrano
+   * sempre il titolo.
+   */
+  showTitle: boolean
 }
 
 /** Livello dei titoli mai formattati: è quello con cui si mostravano prima che i titoli si potessero formattare. */

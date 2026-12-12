@@ -751,6 +751,16 @@ select:focus {
   background: var(--hover);
 }
 
+/* Interruttore che non si può cambiare (per esempio l'ultima parte visibile di un blocco). */
+.menu__switch:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.menu__switch:disabled:hover {
+  background: none;
+}
+
 /* Blocco */
 
 /*
@@ -800,6 +810,25 @@ body.dragging-block .block:hover {
   flex-wrap: wrap;
   gap: 0.4rem;
   min-height: 1.6rem;
+}
+
+/*
+ * Blocco con il titolo nascosto («Has title» spento, 12 dicembre 2026): la
+ * testata contiene solo il margine con «+» e «⠿», che sta a sinistra della
+ * prima riga del testo; il testo comincia subito.
+ */
+.block__head--bare {
+  min-height: 0;
+}
+
+.block > .block__head--bare ~ .rich-editor {
+  margin-top: 0;
+}
+
+/* Il primo elemento (anche un callout) comincia in alto, all'altezza di «+» e «⠿». */
+.block--bare > .rich-editor .tiptap > :first-child,
+.block--bare > .rich-editor .tiptap > :first-child > .callout {
+  margin-top: 0;
 }
 
 /*
@@ -1094,6 +1123,14 @@ body.dragging-block * {
 /* Menu del blocco (BlockMenu), aperto con un clic su «⠿»; ha lo stile del menu «Turn into». */
 .block-menu__danger {
   color: var(--danger);
+}
+
+/* Linea sottile che separa gli interruttori dalle altre voci del menu del blocco. */
+.block-menu__line {
+  flex: none;
+  height: 1px;
+  margin: 0.25rem 0.2rem;
+  background: var(--border);
 }
 
 /* Editor */
@@ -1654,6 +1691,16 @@ body.dragging-block * {
   color: var(--faint);
   pointer-events: none;
   height: 0;
+}
+
+/*
+ * Il suggerimento di una riga vuota in un testo non vuoto si vede solo mentre
+ * si scrive in quel testo: altrimenti restava sotto un callout o una tabella
+ * alla fine del testo, nella riga vuota che l'editor aggiunge dopo di loro
+ * (12 dicembre 2026).
+ */
+.rich-editor .tiptap:not(.ProseMirror-focused) p.is-empty:not(.is-editor-empty)::before {
+  content: none;
 }
 
 /* Passaggio evidenziato di una prospettiva: visibile solo con la prospettiva aperta (decisione 2). */

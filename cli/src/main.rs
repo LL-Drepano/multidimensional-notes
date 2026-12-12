@@ -154,6 +154,13 @@ enum Command {
     Group { block: String },
     /// Turns a group back into a normal block; its blocks stay linked to it.
     Ungroup { block: String },
+    /// Hides the title of a block in the pages where it appears: there it
+    /// shows only its main text, always open, like the text of the page. The
+    /// title stays saved and is still the name of the block. Groups always
+    /// show their title.
+    HideTitle { block: String },
+    /// Shows again the title of a block in the pages where it appears.
+    ShowTitle { block: String },
     /// Moves a block from the page of FROM to the page of TO (for example from
     /// a page into one of its groups), keeping its perspective, link type and
     /// highlighted passage. A block moved into a group stays linked to the
@@ -382,17 +389,19 @@ fn run(cli: Cli) -> AnyResult<()> {
                 .collect();
             let condition_text = b.condition.as_ref().map(|c| describe(&store, c));
             let value = json!({
-                "id": b.id, "title": b.title, "pinned": b.pinned, "group": b.is_group, "text": text,
+                "id": b.id, "title": b.title, "pinned": b.pinned, "group": b.is_group, "showTitle": b.show_title,
+                "text": text,
                 "perspectives": perspectives, "blocks": children,
                 "condition": b.condition, "conditionText": condition_text, "found": found, "mentionedIn": mentions,
             });
             out.print(value, || {
                 let mut s = format!(
-                    "{}  [{}]{}{}\n",
+                    "{}  [{}]{}{}{}\n",
                     label(&b),
                     b.id,
                     if b.pinned { "  (pinned)" } else { "" },
-                    if b.is_group { "  (group)" } else { "" }
+                    if b.is_group { "  (group)" } else { "" },
+                    if b.show_title { "" } else { "  (title hidden in pages)" }
                 );
                 if let Some(condition) = &condition_text {
                     s += &format!("Dynamic page. Condition: {condition}.\n");
@@ -635,6 +644,16 @@ fn run(cli: Cli) -> AnyResult<()> {
             let b = store.resolve(&block)?;
             store.set_group(&b.id, false)?;
             out.done(&format!("“{}” is now a normal block.", label(&b)), Value::Null);
+        }
+        Command::HideTitle { block } => {
+            let b = store.resolve(&block)?;
+            store.set_show_title(&b.id, false)?;
+            out.done(&format!("“{}” now shows only its text in pages.", label(&b)), Value::Null);
+        }
+        Command::ShowTitle { block } => {
+            let b = store.resolve(&block)?;
+            store.set_show_title(&b.id, true)?;
+            out.done(&format!("“{}” shows its title again in pages.", label(&b)), Value::Null);
         }
         Command::MoveInto { block, from, to, position } => {
             let b = store.resolve(&block)?;
