@@ -1,4 +1,6 @@
 import type { ChainedCommands, Editor } from '@tiptap/core'
+import { createElement, type ReactNode } from 'react'
+import { ImageIcon } from './icons'
 import { insertImageFromDisk } from './Image'
 
 /**
@@ -9,8 +11,8 @@ import { insertImageFromDisk } from './Image'
 export interface BlockType {
   id: string
   label: string
-  /** Simbolo mostrato nel menu. */
-  icon: string
+  /** Simbolo mostrato nel menu: un testo breve o un disegno. */
+  icon: ReactNode
   /** Altre parole con cui si trova il tipo scrivendo dopo «/». */
   keywords: string[]
   apply: (chain: ChainedCommands) => boolean
@@ -129,7 +131,7 @@ export const BLOCK_TYPES: BlockType[] = [
   {
     id: 'image',
     label: 'Image',
-    icon: '🖼',
+    icon: createElement(ImageIcon),
     keywords: ['immagine', 'image', 'foto', 'figura', 'picture'],
     apply: (c) =>
       c

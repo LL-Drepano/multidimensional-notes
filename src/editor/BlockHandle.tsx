@@ -14,7 +14,6 @@ import { BLOCK_TYPES } from './blockTypes'
  */
 export function BlockHandle({ editor }: { editor: Editor }) {
   const [open, setOpen] = useState(false)
-  const [onImage, setOnImage] = useState(false)
   const position = useRef<number | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const grip = useRef<HTMLButtonElement>(null)
@@ -53,10 +52,12 @@ export function BlockHandle({ editor }: { editor: Editor }) {
       onNodeChange={({ node, pos }) => {
         if (open) return
         position.current = pos
-        setOnImage(node?.type.name === 'image')
+        // Subito, prima che l'estensione mostri la maniglia: con uno stato di React la classe arrivava al disegno
+        // successivo, e accanto a un'immagine la maniglia compariva per un attimo (segnalazione del 13 dicembre 2026).
+        box.current?.classList.toggle('drag-handle__box--none', node?.type.name === 'image')
       }}
     >
-      <div ref={box} className={`drag-handle__box${onImage ? ' drag-handle__box--none' : ''}`}>
+      <div ref={box} className="drag-handle__box">
         <button ref={grip} type="button" className="drag-handle__grip" title="Drag to move; click to turn into another element" onClick={() => setOpen(!open)}>
           ⠿
         </button>
