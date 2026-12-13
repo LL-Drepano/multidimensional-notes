@@ -1703,12 +1703,6 @@ body.dragging-block * {
   content: none;
 }
 
-/* Nelle celle delle tabelle il suggerimento non compare: una cella vuota si capisce da sola
-   (richiesta dell'utente del 13 dicembre 2026). */
-.rich-editor .tiptap :is(td, th) p.is-empty::before {
-  content: none;
-}
-
 /* Passaggio evidenziato di una prospettiva: visibile solo con la prospettiva aperta (decisione 2). */
 .rich-editor .hl--active {
   outline: 1.5px dashed var(--accent);
