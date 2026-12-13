@@ -8,6 +8,7 @@ import { useConfirm } from './confirm'
 import { UndoToast } from './components/UndoToast'
 import { useStore } from './store'
 import { ESCAPE_MENUS, escapeAction } from './escapeKey'
+import { listenFileDrops } from './fileDrop'
 import { isUndoDeletionKey } from './undoKey'
 
 export default function App() {
@@ -31,6 +32,12 @@ function NotesApp() {
 
   useEffect(() => {
     void useStore.getState().init()
+  }, [])
+
+  // Immagini trascinate da Esplora file: le riceve la finestra di Tauri, non la pagina (src/fileDrop.ts).
+  useEffect(() => {
+    const stop = listenFileDrops()
+    return () => void stop.then((unlisten) => unlisten())
   }, [])
 
   // Ctrl+Z fuori dagli editor e dalle caselle di testo annulla l'ultima eliminazione.

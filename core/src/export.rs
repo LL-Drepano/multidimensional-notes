@@ -219,7 +219,9 @@ fn node_to_markdown(node: &Value, indent: &str) -> String {
             let alt = attr("alt").as_str().unwrap_or("").replace(['[', ']', '|'], " ").trim().to_string();
             let width = attr("width").as_f64().map(|w| format!("|{}", w.round() as i64)).unwrap_or_default();
             let src = attr("src").as_str().unwrap_or("").replace(' ', "%20");
-            format!("{indent}![{alt}{width}]({src})")
+            // La didascalia va nella riga sotto l'immagine, in corsivo.
+            let caption = attr("caption").as_str().map(str::trim).filter(|c| !c.is_empty()).map(|c| format!("\n{indent}*{c}*"));
+            format!("{indent}![{alt}{width}]({src}){}", caption.unwrap_or_default())
         }
         "table" => table_to_markdown(node, indent),
         _ => format!("{indent}{}", inline(node)),
@@ -710,8 +712,12 @@ mod tests {
         let doc = json!({ "type": "doc", "content": [
             { "type": "image", "attrs": { "src": "files/schema 1.png", "alt": "Schema [rete]", "width": 320.4 } },
             { "type": "image", "attrs": { "src": "https://example.com/a.png", "alt": null, "width": null } },
+            { "type": "image", "attrs": { "src": "files/b.png", "alt": "b", "align": "left", "caption": " Didascalia " } },
         ] });
-        assert_eq!(doc_to_markdown(&doc), "![Schema  rete|320](files/schema%201.png)\n\n![](https://example.com/a.png)");
+        assert_eq!(
+            doc_to_markdown(&doc),
+            "![Schema  rete|320](files/schema%201.png)\n\n![](https://example.com/a.png)\n\n![b](files/b.png)\n*Didascalia*"
+        );
 
         let notes = tempfile::tempdir().unwrap();
         let files_dir = notes.path().join("files");

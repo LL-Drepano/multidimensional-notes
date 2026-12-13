@@ -2290,30 +2290,60 @@ body.dragging-block * {
 
 /* Immagini, emoji, icona e copertina della pagina (passo 4.7). */
 
-.rich-editor .tiptap img {
+/* Immagine nel testo (editor/Image.tsx, 13 dicembre 2026): allineata al centro, a sinistra o a destra,
+   con le barrette per ridimensionarla, il menu dell'immagine e la didascalia. */
+.rich-editor .tiptap .image {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0.5rem 0;
+}
+
+.rich-editor .tiptap .image--left {
+  align-items: flex-start;
+}
+
+.rich-editor .tiptap .image--right {
+  align-items: flex-end;
+}
+
+.rich-editor .tiptap .image__figure {
+  display: flex;
+  flex-direction: column;
+  max-width: 100%;
+}
+
+.rich-editor .tiptap .image__frame {
+  position: relative;
+}
+
+.rich-editor .tiptap .image__frame img {
   display: block;
+  width: 100%;
   max-width: 100%;
   height: auto;
   border-radius: 4px;
-  margin: 0.5rem 0;
 }
 
-.rich-editor .tiptap [data-resize-container] {
-  margin: 0.5rem 0;
-  max-width: 100%;
+/* Un disegno SVG senza larghezza propria (per esempio con width="100%") occupa tutta la riga,
+   finché non lo si ridimensiona: altrimenti il contenitore, che si adatta al contenuto, sarebbe largo zero. */
+.rich-editor .tiptap .image__figure:not([style*='width']):has(img[src$='.svg']) {
+  width: 100%;
 }
 
-.rich-editor .tiptap [data-resize-container] img {
-  margin: 0;
+/* Un'immagine conta come selezionata solo con il cursore nel suo testo: un testo che comincia con un'immagine
+   la tiene selezionata anche quando non lo si modifica. */
+.rich-editor .tiptap.ProseMirror-focused .image--selected .image__frame img {
+  outline: 2px solid var(--accent);
 }
 
-.rich-editor .tiptap [data-resize-handle] {
+.rich-editor .tiptap .image__handle {
+  position: absolute;
+  top: 50%;
   width: 6px;
-  margin: auto 4px;
   height: 40%;
   max-height: 4rem;
-  top: 0 !important;
-  bottom: 0 !important;
+  transform: translateY(-50%);
   border-radius: 3px;
   background: rgba(0, 0, 0, 0.55);
   border: 1px solid rgba(255, 255, 255, 0.8);
@@ -2322,14 +2352,102 @@ body.dragging-block * {
   transition: opacity 0.1s;
 }
 
-.rich-editor .tiptap [data-resize-container]:hover [data-resize-handle],
-.rich-editor .tiptap [data-resize-state='true'] [data-resize-handle] {
-  opacity: 1;
+.rich-editor .tiptap .image__handle--left {
+  left: 6px;
 }
 
-.rich-editor .tiptap .ProseMirror-selectednode img,
-.rich-editor .tiptap img.ProseMirror-selectednode {
-  outline: 2px solid var(--accent);
+.rich-editor .tiptap .image__handle--right {
+  right: 6px;
+}
+
+/* Il menu sta a sinistra della barretta destra, per non coprirla nelle immagini basse. */
+.rich-editor .tiptap .image__toolbar {
+  position: absolute;
+  top: 6px;
+  right: 18px;
+  display: flex;
+  gap: 1px;
+  padding: 2px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.1s;
+}
+
+.rich-editor .tiptap .image__frame:hover .image__handle,
+.rich-editor .tiptap .image__frame:hover .image__toolbar,
+.rich-editor .tiptap.ProseMirror-focused .image--selected .image__handle,
+.rich-editor .tiptap.ProseMirror-focused .image--selected .image__toolbar {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.rich-editor .tiptap .image__tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.75rem;
+  height: 1.6rem;
+  padding: 0 0.3rem;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--text);
+  font-family: var(--font-default);
+  font-size: 0.8rem;
+  line-height: 1;
+}
+
+.rich-editor .tiptap .image__tool:hover,
+.rich-editor .tiptap .image__tool--active {
+  background: var(--hover);
+}
+
+.rich-editor .tiptap .image__tool--text {
+  padding: 0 0.45rem;
+}
+
+.rich-editor .tiptap .image__caption-box {
+  margin-top: 0.35rem;
+}
+
+.rich-editor .tiptap .image__caption {
+  width: 100%;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+/* Vista ingrandita di un'immagine, sopra la pagina: un clic o Esc la chiudono. */
+.image-zoom {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.85);
+  cursor: zoom-out;
+  z-index: 90;
+}
+
+.image-zoom img {
+  max-width: 94vw;
+  max-height: 94vh;
+  object-fit: contain;
+  border-radius: 4px;
+}
+
+/* La riga vuota che l'editor aggiunge dopo un ultimo elemento che non è un paragrafo (per esempio
+   un'immagine o un callout) si vede solo mentre si scrive in quel testo (13 dicembre 2026). */
+.rich-editor .tiptap:not(.ProseMirror-focused) > :not(p) + p:last-child:has(> br.ProseMirror-trailingBreak:only-child) {
+  display: none;
 }
 
 .emoji-menu__emoji {
@@ -2568,10 +2686,3 @@ body.dragging-block * {
 .cover--gradient-7 { background: linear-gradient(120deg, #43e97b, #38f9d7); }
 .cover--gradient-8 { background: linear-gradient(120deg, #30cfd0, #330867); }
 
-/* Un disegno SVG senza larghezza propria (per esempio con width="100%") occupa tutta la riga,
-   finché non lo si ridimensiona: altrimenti il contenitore, che si adatta al contenuto, sarebbe largo zero. */
-.rich-editor .tiptap [data-resize-container]:has(img[src$='.svg']:not([style*='width'])),
-.rich-editor .tiptap [data-resize-container]:has(img[src$='.svg']:not([style*='width'])) [data-resize-wrapper],
-.rich-editor .tiptap img[src$='.svg']:not([style*='width']) {
-  width: 100%;
-}

@@ -487,8 +487,8 @@ pub fn doc_to_plain_text(doc: &Value) -> String {
     if let Some(text) = doc.get("text").and_then(Value::as_str) {
         return text.to_string();
     }
-    if let Some(latex) = formula(doc) {
-        return latex.to_string();
+    if let Some(text) = attribute_text(doc) {
+        return text.to_string();
     }
     let kind = doc.get("type").and_then(Value::as_str).unwrap_or("");
     if kind == "hardBreak" {
@@ -529,8 +529,8 @@ pub fn doc_to_text(doc: &Value) -> String {
     if let Some(text) = doc.get("text").and_then(Value::as_str) {
         return text.to_string();
     }
-    if let Some(latex) = formula(doc) {
-        return latex.to_string();
+    if let Some(text) = attribute_text(doc) {
+        return text.to_string();
     }
     let children = doc.get("content").and_then(Value::as_array);
     let parts: Vec<String> = children.into_iter().flatten().map(doc_to_text).collect();
@@ -538,11 +538,16 @@ pub fn doc_to_text(doc: &Value) -> String {
     parts.join(separator)
 }
 
-/// Testo LaTeX di una formula (passo 4.5): così la ricerca trova anche le formule.
-fn formula(node: &Value) -> Option<&str> {
-    matches!(node.get("type").and_then(Value::as_str), Some("inlineMath" | "blockMath"))
-        .then(|| node.pointer("/attrs/latex").and_then(Value::as_str))
-        .flatten()
+/// Testo che un nodo tiene in un attributo: il LaTeX di una formula (passo
+/// 4.5) o la didascalia di un'immagine (13 dicembre 2026). Così la ricerca
+/// trova anche le formule e le didascalie.
+fn attribute_text(node: &Value) -> Option<&str> {
+    let attribute = match node.get("type").and_then(Value::as_str) {
+        Some("inlineMath" | "blockMath") => "/attrs/latex",
+        Some("image") => "/attrs/caption",
+        _ => return None,
+    };
+    node.pointer(attribute).and_then(Value::as_str)
 }
 
 fn now() -> i64 {
@@ -2213,6 +2218,19 @@ mod tests {
         assert!(found(&s, "speciale").is_empty());
         s.delete_block(&id).unwrap();
         assert!(found(&s, "attivita").is_empty());
+    }
+
+    #[test]
+    fn la_ricerca_trova_le_didascalie_delle_immagini() {
+        let mut s = store();
+        let doc = json!({ "type": "doc", "content": [
+            { "type": "paragraph", "content": [{ "type": "text", "text": "Prima" }] },
+            { "type": "image", "attrs": { "src": "files/schema.png", "align": "center", "caption": "Schema del codificatore" } },
+            { "type": "image", "attrs": { "src": "files/vuota.png", "caption": null } },
+        ] });
+        let id = s.create_block("Architettura", Some(doc.clone()), false).unwrap();
+        assert_eq!(found(&s, "codificatore"), [id.clone()]);
+        assert_eq!(doc_to_plain_text(&doc), "Prima\nSchema del codificatore\n");
     }
 
     #[test]

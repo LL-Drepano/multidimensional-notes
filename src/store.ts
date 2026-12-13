@@ -98,6 +98,12 @@ interface State extends Data {
    * posizione indicata (contando da 0). Con `group` il blocco è un gruppo.
    */
   createBlockIn: (topicId: Id, position?: number, group?: boolean) => void
+  /**
+   * Crea un blocco di immagine per ogni immagine, uno dopo l'altro dalla
+   * posizione indicata: il titolo, nascosto, è `title` e il testo è solo
+   * l'immagine (immagini trascinate fra i blocchi, src/fileDrop.ts).
+   */
+  createImageBlocks: (topicId: Id, position: number, images: { src: string; title: string }[]) => void
   /** Blocco appena creato: la sua scheda mette il cursore nel titolo. */
   freshId: Id | null
   setContent: (id: Id, content: JSONContent) => void
@@ -353,6 +359,19 @@ export const useStore = create<State>()((set, get) => {
         .createBlockIn(topicId, position, group)
         .then(({ data: d, id }) => set({ blocks: d.blocks, links: d.links, kinds: d.kinds, freshId: id }))
         .catch(fail),
+    createImageBlocks: (topicId, position, images) => {
+      const create = async () => {
+        let fresh: Data | null = null
+        for (const [i, image] of images.entries()) {
+          const { id } = await backend.createBlockIn(topicId, position + i)
+          await backend.setTitleDoc(id, ops.plainTitleDoc(image.title))
+          await backend.setContent(id, ops.imageBlockContent(image.src, image.title))
+          fresh = await backend.setShowTitle(id, false)
+        }
+        if (fresh) set({ blocks: fresh.blocks, links: fresh.links, kinds: fresh.kinds })
+      }
+      create().catch(fail)
+    },
     setContent: (id, content) => textEdit((d) => ops.setContent(d, id, content), backend.setContent(id, content)),
     setTitleDoc: (id, doc) => textEdit((d) => ops.setTitleDoc(d, id, doc), backend.setTitleDoc(id, doc)),
     setGroup: (id, group) => {

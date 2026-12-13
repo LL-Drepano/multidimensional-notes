@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
 import type { JSONContent } from '@tiptap/react'
+import { IMAGE_EXTENSIONS } from './files'
 import type { Condition, Data, DeletedBlock, DeletedKind, Id, Link, SearchHit } from './model'
 
 /**
@@ -45,6 +46,8 @@ export interface Backend {
   saveFile(file: File): Promise<string>
   /** Chiede un'immagine sul disco e la copia nella cartella dei file; null se l'utente chiude la finestra. */
   pickImage(): Promise<string | null>
+  /** Copia un file del disco nella cartella dei file e restituisce `files/<nome>`. */
+  copyFile(path: string): Promise<string>
   link(blockId: Id, topicId: Id): Promise<Data>
   unlink(linkId: Id): Promise<Data>
   /** Rimette un collegamento tolto, nella stessa posizione e con la stessa prospettiva. */
@@ -112,11 +115,12 @@ export const backend: Backend = {
   pickImage: async () => {
     const path = await open({
       title: 'Image',
-      filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif'] }],
+      filters: [{ name: 'Images', extensions: IMAGE_EXTENSIONS }],
     })
     if (typeof path !== 'string') return null
     return `files/${await invoke<string>('copy_file', { path })}`
   },
+  copyFile: async (path) => `files/${await invoke<string>('copy_file', { path })}`,
   link: (blockId, topicId) => invoke('link', { blockId, topicId }),
   unlink: (linkId) => invoke('unlink', { linkId }),
   restoreLink: (link) => invoke('restore_link', { link }),

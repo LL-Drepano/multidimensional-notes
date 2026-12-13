@@ -1,9 +1,11 @@
+import { isTextSelection } from '@tiptap/core'
 import { PluginKey } from '@tiptap/pm/state'
 import { useEditorState, type Editor } from '@tiptap/react'
 import { BubbleMenu } from '@tiptap/react/menus'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { backgroundColor, COLORS, textColor } from '../colors'
 import { activeBlockType, BLOCK_TYPES } from '../editor/blockTypes'
+import { selectsImage } from '../editor/Image'
 import { blockLabel } from '../model'
 import { referenceTargets } from '../operations'
 import { useStore } from '../store'
@@ -217,6 +219,13 @@ export function FormatMenu({
       ref={menu}
       editor={editor}
       pluginKey={pluginKey}
+      // Come il controllo predefinito di Tiptap, ma senza le immagini selezionate.
+      shouldShow={({ editor: e, element, view, state, from, to }) => {
+        const { selection } = state
+        const emptyText = !state.doc.textBetween(from, to).length && isTextSelection(selection)
+        const focused = view.hasFocus() || element.contains(document.activeElement)
+        return focused && !selection.empty && !emptyText && e.isEditable && !selectsImage(state)
+      }}
       className="format-menu"
       options={{ placement: 'top', offset: 8, onHide: () => setPanel(null) }}
     >

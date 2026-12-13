@@ -28,3 +28,18 @@ export function fileRef(url: string | null | undefined): string | null {
     return url
   }
 }
+
+/** Estensioni dei file immagine, per i file scelti dal disco o trascinati da Esplora file. */
+export const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif']
+
+/** Vero se il percorso è quello di un file immagine (lo dice l'estensione). */
+export function isImagePath(path: string): boolean {
+  const extension = path.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1]
+  return !!extension && IMAGE_EXTENSIONS.includes(extension)
+}
+
+/** Nome di un file senza cartelle ed estensione, per esempio «schema» per `C:\Foto\schema.png`. */
+export function fileTitle(path: string): string {
+  const file = path.split(/[\\/]/).pop() ?? ''
+  return file.replace(/\.[^.]+$/, '') || file
+}

@@ -77,6 +77,20 @@ export function groupsAround(data: Data, topicId: Id, blockId: Id): Id[] {
  * Serve perché la pagina può avere collegamenti che non si vedono (quelli
  * dei blocchi che si vedono dentro un suo gruppo).
  */
+/** Titolo in testo normale, senza formattazione: il documento di un titolo con il solo testo `text`. */
+export function plainTitleDoc(text: string): JSONContent {
+  return { type: 'doc', content: [{ type: 'paragraph', content: text ? [{ type: 'text', text }] : undefined }] }
+}
+
+/**
+ * Testo di un blocco di immagine: solo l'immagine, con il nome del file come
+ * testo alternativo, e la riga vuota che l'editor aggiunge comunque dopo
+ * un'immagine finale.
+ */
+export function imageBlockContent(src: string, alt: string): JSONContent {
+  return { type: 'doc', content: [{ type: 'image', attrs: { src, alt } }, { type: 'paragraph' }] }
+}
+
 export function positionBefore(data: Data, topicId: Id, blockId: Id, before: Id | null): number {
   const others = linksOfTopic(data, topicId).filter((l) => l.blockId !== blockId)
   const i = before ? others.findIndex((l) => l.id === before) : -1
