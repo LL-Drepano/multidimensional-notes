@@ -1,4 +1,4 @@
-import { computePosition, flip, offset, shift } from '@floating-ui/dom'
+import { computePosition, flip, offset, shift, size } from '@floating-ui/dom'
 import { Extension } from '@tiptap/core'
 import { ReactRenderer } from '@tiptap/react'
 import Suggestion, { type SuggestionKeyDownProps, type SuggestionProps } from '@tiptap/suggestion'
@@ -65,15 +65,67 @@ const SlashList = forwardRef<ListHandle, SuggestionProps<BlockType>>(function Sl
   )
 })
 
-/** Mette l'elenco sotto il cursore; se sotto non c'è spazio, sopra. */
-export function place(element: HTMLElement, rect: DOMRect | null | undefined) {
-  if (!rect) return
+/** Altezza massima di un elenco, in pixel (come max-height di .slash-menu in index.css, che usa --menu-max-height). */
+const MAX_HEIGHT = 320
+
+/** Margine fra l'elenco e il bordo della finestra, in pixel. */
+const MARGIN = 8
+
+function position(element: HTMLElement, rect: DOMRect) {
   const anchor = { getBoundingClientRect: () => rect }
+  // Il confronto fra lo spazio sopra e sotto si fa con l'altezza intera dell'elenco, non con quella accorciata l'ultima volta.
+  element.style.removeProperty('--menu-max-height')
   void computePosition(anchor, element, {
     placement: 'bottom-start',
     strategy: 'fixed',
-    middleware: [offset(6), flip(), shift({ padding: 8 })],
+    middleware: [
+      offset(6),
+      flip({ padding: MARGIN }),
+      shift({ padding: MARGIN }),
+      // Se né sopra né sotto c'è posto per tutto l'elenco, l'elenco si accorcia e scorre.
+      size({
+        padding: MARGIN,
+        apply: ({ availableHeight }) => {
+          const height = Math.max(80, Math.min(MAX_HEIGHT, Math.floor(availableHeight)))
+          element.style.setProperty('--menu-max-height', `${height}px`)
+        },
+      }),
+    ],
   }).then(({ x, y }) => Object.assign(element.style, { left: `${x}px`, top: `${y}px` }))
+}
+
+/** Cursore a cui è attaccato ogni elenco aperto. */
+const anchors = new WeakMap<HTMLElement, DOMRect>()
+
+/**
+ * Quando l'elenco cambia altezza, si rimette a posto. Serve soprattutto
+ * all'apertura: l'elenco viene disegnato da React dopo il primo calcolo della
+ * posizione, quando è ancora alto zero, e senza questo controllo restava sotto
+ * il cursore anche dove sotto non c'era posto, per esempio nell'ultimo blocco
+ * della pagina, in fondo alla finestra (segnalazione dell'utente del 13
+ * dicembre 2026).
+ */
+const resized =
+  typeof ResizeObserver === 'undefined'
+    ? null
+    : new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          const element = entry.target as HTMLElement
+          const rect = anchors.get(element)
+          if (rect && element.isConnected) position(element, rect)
+        }
+      })
+
+/**
+ * Mette l'elenco sotto il cursore; se sotto non c'è spazio, sopra; se non
+ * c'è spazio né sopra né sotto, dove c'è più spazio, accorciato. L'elenco
+ * resta sempre dentro la finestra.
+ */
+export function place(element: HTMLElement, rect: DOMRect | null | undefined) {
+  if (!rect) return
+  anchors.set(element, rect)
+  resized?.observe(element)
+  position(element, rect)
 }
 
 /**

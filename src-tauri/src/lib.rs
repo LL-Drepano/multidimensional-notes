@@ -367,6 +367,39 @@ fn background_work(app: AppHandle) {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// Posizione e grandezza di una finestra (x, y, larghezza, altezza) portate
+/// dentro un'area dello schermo: la finestra si rimpicciolisce se è più
+/// grande dell'area, poi si sposta quanto basta per starci dentro.
+fn fit_inside(window: (i32, i32, u32, u32), area: (i32, i32, u32, u32)) -> (i32, i32, u32, u32) {
+    let (x, y, width, height) = window;
+    let (ax, ay, aw, ah) = area;
+    let (width, height) = (width.min(aw), height.min(ah));
+    let x = x.clamp(ax, ax + (aw - width) as i32);
+    let y = y.clamp(ay, ay + (ah - height) as i32);
+    (x, y, width, height)
+}
+
+/// All'avvio la finestra sta dentro l'area di lavoro dello schermo, cioè
+/// senza la barra delle applicazioni: altrimenti la parte bassa della pagina,
+/// e con lei i menu che vi si aprono, poteva finire sotto la barra
+/// (segnalazione dell'utente del 13 dicembre 2026).
+fn keep_inside_work_area(window: &tauri::WebviewWindow) {
+    let (Ok(Some(monitor)), Ok(position), Ok(size)) = (window.current_monitor(), window.outer_position(), window.outer_size()) else {
+        return;
+    };
+    let area = monitor.work_area();
+    let now = (position.x, position.y, size.width, size.height);
+    let fitted = fit_inside(now, (area.position.x, area.position.y, area.size.width, area.size.height));
+    if fitted == now {
+        return;
+    }
+    let (x, y, width, height) = fitted;
+    if (width, height) != (size.width, size.height) {
+        let _ = window.set_size(tauri::PhysicalSize::new(width, height));
+    }
+    let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+}
+
 pub fn run() {
     // La cartella dei file serve già al protocollo `mdfile`, che si registra prima di `setup`.
     let files_dir = default_db_path().map(|p| files::files_dir(&p)).unwrap_or_else(|_| PathBuf::from("files"));
@@ -393,6 +426,9 @@ pub fn run() {
                 dirty: AtomicBool::new(true),
             });
             background_work(app.handle().clone());
+            if let Some(window) = app.get_webview_window("main") {
+                keep_inside_work_area(&window);
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -435,4 +471,23 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while starting the app");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fit_inside;
+
+    #[test]
+    fn la_finestra_resta_dentro_l_area_di_lavoro() {
+        // Schermo 2560×1600 con la barra delle applicazioni alta 72 pixel: area di lavoro 2560×1528.
+        let area = (0, 0, 2560, 1528);
+        // Una finestra che sta già dentro non cambia.
+        assert_eq!(fit_inside((190, 190, 1822, 1256), area), (190, 190, 1822, 1256));
+        // Una finestra che finisce sotto la barra sale quanto basta.
+        assert_eq!(fit_inside((190, 400, 1822, 1256), area), (190, 272, 1822, 1256));
+        // Una finestra più alta dell'area si accorcia e parte dall'alto.
+        assert_eq!(fit_inside((100, 50, 1800, 1700), area), (100, 0, 1800, 1528));
+        // Anche a sinistra e su un secondo schermo con l'origine spostata.
+        assert_eq!(fit_inside((-50, 10, 800, 600), (1920, 0, 1920, 1040)), (1920, 10, 800, 600));
+    }
 }

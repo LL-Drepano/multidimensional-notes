@@ -1489,7 +1489,8 @@ body.dragging-block * {
 .slash-menu,
 .turn-into {
   width: 230px;
-  max-height: 320px;
+  /* --menu-max-height: altezza accorciata quando l'elenco non ci sta né sopra né sotto (editor/SlashCommand.tsx). */
+  max-height: var(--menu-max-height, 320px);
   overflow-y: auto;
   background: var(--card);
   border: 1px solid var(--border);
@@ -1560,6 +1561,12 @@ body.dragging-block * {
  */
 .block .drag-handle__box {
   padding-right: 0.9rem;
+}
+
+/* Accanto a un'immagine la maniglia non compare (editor/BlockHandle.tsx). */
+.drag-handle__box--none {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 /*
