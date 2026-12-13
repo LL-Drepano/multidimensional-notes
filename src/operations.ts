@@ -266,10 +266,13 @@ export function referencesIn(doc: JSONContent): Set<Id> {
   return found
 }
 
-/** Blocchi il cui testo principale rimanda con un riferimento al blocco `id`, in ordine di nome. */
+/**
+ * Blocchi il cui titolo o testo principale rimanda con un riferimento al
+ * blocco `id`, in ordine di nome (come `mentions_of` in Rust).
+ */
 export function mentionsOf(data: Data, id: Id): Block[] {
   return Object.values(data.blocks)
-    .filter((b) => b.id !== id && referencesIn(b.content).has(id))
+    .filter((b) => b.id !== id && (referencesIn(b.content).has(id) || (!!b.titleDoc && referencesIn(b.titleDoc).has(id))))
     .sort((a, b) => blockLabel(a).localeCompare(blockLabel(b)))
 }
 

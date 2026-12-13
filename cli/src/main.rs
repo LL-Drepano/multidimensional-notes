@@ -456,7 +456,7 @@ fn run(cli: Cli) -> AnyResult<()> {
                     );
                 }
                 if !mentions.is_empty() {
-                    s += "\nMentioned in (blocks whose text refers to this one):\n";
+                    s += "\nMentioned in (blocks whose title or text refers to this one):\n";
                     for m in &mentions {
                         s += &format!("  - {} [{}]\n", m["block"].as_str().unwrap_or(""), m["blockId"].as_str().unwrap_or(""));
                     }

@@ -25,7 +25,7 @@ When the environment variable `CLAUDE_CONFIG_DIR` is set, the skill folder is `$
 - **Dynamic page**: a page with a **condition**. Instead of (or besides) the blocks linked to it by hand, it shows every block that satisfies the condition, computed again whenever the notes change. A condition is a list of rules, all required (default) or at least one (`--any`): linked to a topic (optionally with a link type), linked to any topic with a link type, contains words (as in `search`); each rule can be negated. `show` prints the condition and the blocks found; `pages` marks dynamic pages.
 - **Group**: a block that, in every page where it appears, shows the blocks linked to it inside itself, in order; collapsed, it shows only its title. Use a group to gather some blocks of a page under one name (for example “Priority topics”): create the group in the page, make it a group with `group`, then move the blocks into it with `move-into BLOCK PAGE GROUP`, which keeps their perspectives. The blocks of a group are also linked to the pages (and outer groups) where the group appears: there they are shown only inside the group, and `show PAGE` marks them “(shown inside one of its groups)”. Moving a block out of the group to such a page removes its link to the group. A block with blocks of its own that is not a group is shown in other pages with its title and text only and opens as a page.
 - **Hidden title**: `hide-title BLOCK` makes a block show only its main text in the pages where it appears, always open, without title and perspective labels, like the text of the page (for example a callout between two blocks); `show BLOCK` marks it “(title hidden in pages)” and `show-title BLOCK` shows the title again. The hidden title stays saved and is still the name of the block for search and references. Groups always show their title, and a block whose page text is hidden in the app must show its title.
-- **Title formatting**: in the app a title can be formatted like text (normal text or a heading of level 1 to 3, bold, colours). `set-title` keeps the title's level but removes bold and colours.
+- **Title formatting**: in the app a title can be formatted like text (normal text or a heading of level 1 to 3, bold, colours). A title can also contain references to pages, which count for “Mentioned in”. `set-title` keeps the title's level but removes bold, colours and references.
 - **Pinned** blocks appear in the app's sidebar.
 
 ## Commands
@@ -42,7 +42,7 @@ Every BLOCK or TOPIC argument is a block id or a block title (case is ignored). 
 | `mdnotes_for_AI new-page TITLE [--unpinned]` | Create a page (pinned unless `--unpinned`). |
 | `mdnotes_for_AI new-block --in TOPIC [--title T] [--text TEXT] [--perspective P] [--kind K]` | Create a block at the end of TOPIC's page. |
 | `mdnotes_for_AI set-text BLOCK TEXT` | Replace the main text. |
-| `mdnotes_for_AI set-title BLOCK TITLE` | Change the title (its level stays, bold and colours are removed). |
+| `mdnotes_for_AI set-title BLOCK TITLE` | Change the title (its level stays, bold, colours and references are removed). |
 | `mdnotes_for_AI link BLOCK TOPIC [--perspective P] [--kind K]` | Link a block to another topic. |
 | `mdnotes_for_AI perspective BLOCK TOPIC TEXT` | Replace the perspective of BLOCK for TOPIC. |
 | `mdnotes_for_AI highlight BLOCK TOPIC TEXT` | Highlight TEXT (a passage of the main text, within one paragraph) in the perspective of TOPIC (`""` removes it). |

@@ -101,8 +101,10 @@ function ChevronIcon() {
  * destra. Sotto una linea sottile, due righe di icone: colori del testo e
  * dello sfondo, grassetto, corsivo, sottolineato, «Clear formatting»; link,
  * barrato, codice, formula e riferimento a una pagina. Le icone si dividono
- * in due righe uguali (richiesta dell'utente dell'11 dicembre 2026): 5 e 5
- * nel testo, 4 e 4 nei titoli. Con `levels` (titoli dei blocchi) i tipi sono
+ * in due righe (richiesta dell'utente dell'11 dicembre 2026): 5 e 5 nel
+ * testo; nei titoli, che non hanno la formula, 5 e 4 dal 14 dicembre 2026,
+ * quando vi si sono aggiunti i riferimenti (prima 4 e 4), così ogni icona
+ * sta nello stesso posto nei due menu. Con `levels` (titoli dei blocchi) i tipi sono
  * solo il testo normale e i titoli di livello da 1 a 3; con `math` falso non
  * offre le formule; con `references` offre il riferimento a una pagina (vedi
  * editor/Reference.ts).

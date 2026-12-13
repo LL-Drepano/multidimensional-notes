@@ -1,5 +1,7 @@
 import { EditorContent, useEditor } from '@tiptap/react'
 import { useEffect, useMemo } from 'react'
+import { LinkPopover } from '../editor/LinkPopover'
+import { referencesKey } from '../editor/Reference'
 import { titleDocOf, type Block } from '../model'
 import { useStore } from '../store'
 import { oneLine, pastePlainIfEmpty, titleExtensions } from '../titleExtensions'
@@ -19,7 +21,8 @@ interface Props {
 /**
  * Titolo di un blocco o di una pagina, formattabile come il testo: tipo di
  * riga (testo normale o titolo), grassetto, colori e gli altri segni del
- * menu sulla selezione. Si salva con il testo semplice ricavato dal titolo.
+ * menu sulla selezione, link e riferimenti a pagine (dal 14 dicembre 2026).
+ * Si salva con il testo semplice ricavato dal titolo.
  */
 export function TitleEditor({ block, className, placeholder, levels, focusNow = false, onFocused }: Props) {
   const content = useMemo(() => titleDocOf(block), [block])
@@ -46,9 +49,17 @@ export function TitleEditor({ block, className, placeholder, levels, focusNow = 
     onFocused?.()
   }, [editor, focusNow, onFocused])
 
+  // Un riferimento a un blocco eliminato (o ripristinato) cambia aspetto: quando cambia il numero dei blocchi si ricontrolla.
+  const blockCount = useStore((s) => Object.keys(s.blocks).length)
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return
+    editor.view.dispatch(editor.state.tr.setMeta(referencesKey, true).setMeta('addToHistory', false))
+  }, [editor, blockCount])
+
   return (
     <>
-      {editor && <FormatMenu editor={editor} levels={levels} math={false} />}
+      {editor && <FormatMenu editor={editor} levels={levels} math={false} references />}
+      {editor && <LinkPopover editor={editor} />}
       <EditorContent editor={editor} className={className} />
     </>
   )

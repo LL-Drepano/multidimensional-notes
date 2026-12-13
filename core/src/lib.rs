@@ -113,9 +113,11 @@ fn title_doc_with_text(old: Option<&Value>, text: &str) -> Value {
     json!({ "type": "doc", "content": [node] })
 }
 
-/// Testo semplice del documento di un titolo, su una sola riga.
+/// Testo semplice del documento di un titolo, su una sola riga, senza spazi
+/// all'inizio e alla fine: lo spazio che «[[» aggiunge dopo un riferimento
+/// non deve restare nel nome del blocco (che `resolve` confronta per intero).
 pub fn title_text(doc: &Value) -> String {
-    doc_to_plain_text(doc).replace(['\r', '\n'], " ")
+    doc_to_plain_text(doc).replace(['\r', '\n'], " ").trim().to_string()
 }
 
 /// Caratteri che si possono scegliere per una pagina, oltre a quello predefinito (vuoto).
@@ -862,13 +864,21 @@ impl Store {
         Ok(kinds)
     }
 
-    /// Blocchi che citano il blocco indicato con un riferimento nel testo
-    /// principale (vedi [`references_in`]), in ordine di titolo.
+    /// Blocchi che citano il blocco indicato con un riferimento nel titolo o
+    /// nel testo principale (vedi [`references_in`]), in ordine di titolo. I
+    /// riferimenti nei titoli ci sono dal 14 dicembre 2026.
     pub fn mentions_of(&self, id: &str) -> Result<Vec<Block>> {
         let mut found: Vec<Block> = self
-            .query_blocks(&format!("SELECT {BLOCK_COLUMNS} FROM blocks WHERE content LIKE ?1"), [format!("%{id}%")])?
+            .query_blocks(
+                &format!("SELECT {BLOCK_COLUMNS} FROM blocks WHERE content LIKE ?1 OR title_doc LIKE ?1"),
+                [format!("%{id}%")],
+            )?
             .into_iter()
-            .filter(|b| b.id != id && references_in(&b.content).contains(id))
+            .filter(|b| {
+                b.id != id
+                    && (references_in(&b.content).contains(id)
+                        || b.title_doc.as_ref().is_some_and(|doc| references_in(doc).contains(id)))
+            })
             .collect();
         found.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()).then(a.id.cmp(&b.id)));
         Ok(found)
@@ -2080,6 +2090,26 @@ mod tests {
         // Il testo del riferimento si cerca come il resto del testo.
         assert_eq!(found(&s, "formattato"), [block.clone()]);
         assert!(s.mentions_of("python").unwrap().is_empty());
+    }
+
+    #[test]
+    fn i_riferimenti_nei_titoli_contano_per_mentioned_in() {
+        let mut s = store();
+        let page = s.create_block("Formattazione", None, true).unwrap();
+        let block = s.create_block_in("python").unwrap();
+        let title = json!({ "type": "doc", "content": [{ "type": "heading", "attrs": { "level": 2 }, "content": [
+            { "type": "text", "text": "Come si " },
+            { "type": "text", "text": "formatta", "marks": [{ "type": "reference", "attrs": { "id": page } }] },
+            { "type": "text", "text": " " }
+        ] }] });
+        s.set_title_doc(&block, &title).unwrap();
+        assert_eq!(s.block(&block).unwrap().title, "Come si formatta");
+        let mentions: Vec<Id> = s.mentions_of(&page).unwrap().into_iter().map(|b| b.id).collect();
+        assert_eq!(mentions, [block.clone()]);
+        assert!(blocks_in(&s, &page).is_empty());
+        // `set-title` di mdnotes_for_AI toglie i segni del titolo, e con loro il riferimento.
+        s.set_title(&block, "Come si formatta").unwrap();
+        assert!(s.mentions_of(&page).unwrap().is_empty());
     }
 
     #[test]

@@ -171,6 +171,20 @@ describe('dati mostrati dall\'interfaccia', () => {
     expect(ops.referenceTargets(data, '').length).toBe(6)
   })
 
+  it('anche un riferimento nel titolo mette il blocco in «Mentioned in»', () => {
+    const ref = { type: 'text', text: 'formatta', marks: [{ type: 'reference', attrs: { id: 'formattazione' } }] }
+    let data = withBlock(demoData(), { id: 'formattazione', title: 'Formattazione' })
+    data = withBlock(data, {
+      id: 'nota',
+      title: 'Come si formatta',
+      titleDoc: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Come si ' }, ref] }] },
+    })
+    expect(ops.mentionsOf(data, 'formattazione').map((b) => b.id)).toEqual(['nota'])
+    // Lo spazio che «[[» aggiunge dopo il riferimento non resta nel nome del blocco.
+    const titleDoc = { type: 'doc', content: [{ type: 'paragraph', content: [ref, { type: 'text', text: ' ' }] }] }
+    expect(ops.setTitleDoc(data, 'nota', titleDoc).blocks.nota.title).toBe('formatta')
+  })
+
   it('«Add an existing block» propone al massimo i blocchi più pertinenti, solo dopo la prima lettera', () => {
     const titles = ['Matematica discreta', 'MATEMATICA', 'Algebra', 'Analisi matematica', 'Grammatica', 'Macchine', 'Màcro']
     let data = demoData()

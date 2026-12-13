@@ -4,6 +4,8 @@ import { Placeholder } from '@tiptap/extensions'
 import { Fragment, Slice, type Node as PmNode } from '@tiptap/pm/model'
 import type { EditorView } from '@tiptap/pm/view'
 import StarterKit from '@tiptap/starter-kit'
+import { Reference } from './editor/Reference'
+import { ReferenceSuggestion } from './editor/ReferenceSuggestion'
 import { PastedColors } from './pastedColors'
 
 /** Documento di un titolo: un solo elemento, un paragrafo (testo normale) o un titolo di livello da 1 a 3. */
@@ -42,6 +44,10 @@ export function titleExtensions(placeholder: string) {
     BackgroundColor,
     PastedColors,
     SingleLine,
+    // Riferimenti a pagine e blocchi, come nel testo (richiesta dell'utente del 14 dicembre 2026). Vengono
+    // dopo SingleLine perché Invio, con l'elenco di «[[» aperto, deve scegliere la pagina.
+    Reference,
+    ReferenceSuggestion,
     Placeholder.configure({ placeholder, showOnlyCurrent: false }),
   ]
 }

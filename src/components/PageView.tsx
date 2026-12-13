@@ -216,7 +216,7 @@ export function PageView({ id }: { id: Id }) {
         {mentions.length > 0 && (
           <section className="page__mentions">
             <h2>Mentioned in</h2>
-            <p className="graph-view__help">Blocks whose text refers to this page. They are not part of the page.</p>
+            <p className="graph-view__help">Blocks whose title or text refers to this page. They are not part of the page.</p>
             <ul className="page__mentions-list">
               {mentions.map((b) => (
                 <li key={b.id}>

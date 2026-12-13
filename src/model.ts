@@ -71,9 +71,9 @@ export function titleLevel(block: Block): number {
   return first?.type === 'heading' ? Number(first.attrs?.level ?? DEFAULT_TITLE_LEVEL) : 0
 }
 
-/** Testo semplice del documento di un titolo, su una sola riga. */
+/** Testo semplice del documento di un titolo, su una sola riga, senza spazi all'inizio e alla fine (come `title_text` in Rust). */
 export function titleText(doc: JSONContent): string {
-  return docToText(doc).replace(/[\r\n]/g, ' ')
+  return docToText(doc).replace(/[\r\n]/g, ' ').trim()
 }
 
 /**

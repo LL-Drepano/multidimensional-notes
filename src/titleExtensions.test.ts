@@ -51,4 +51,11 @@ describe('testo incollato nel titolo', () => {
   it('un contenuto senza testo non incolla nulla', () => {
     expect(oneLine(new Slice(Fragment.from(schema.nodes.paragraph.create()), 0, 0)).size).toBe(0)
   })
+
+  it('un riferimento a una pagina incollato nel titolo resta un riferimento', () => {
+    const reference = schema.marks.reference.create({ id: 'pagina' })
+    const doc = paste(title('heading', 'Vedi '), [schema.nodes.paragraph.create(null, schema.text('Rust', [reference]))])
+    expect(doc.textContent).toBe('Vedi Rust')
+    expect(doc.firstChild?.lastChild?.marks.map((m) => [m.type.name, m.attrs.id])).toEqual([['reference', 'pagina']])
+  })
 })
