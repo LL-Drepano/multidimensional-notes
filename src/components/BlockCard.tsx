@@ -362,7 +362,15 @@ export function BlockCard({
         )}
         {titled && linksButton}
         {menuOpen && (
-          <BlockMenu anchor={handle} block={block} pageLink={pageLink} outer={outer} group={group} onClose={closeMenu} />
+          <BlockMenu
+            anchor={handle}
+            block={block}
+            pageLink={pageLink}
+            outer={outer}
+            group={group}
+            onIcon={titled ? () => setIconOpen(true) : undefined}
+            onClose={closeMenu}
+          />
         )}
       </header>
       {titled && perspectives}

@@ -15,7 +15,9 @@ import { Switch } from './Switch'
  * gruppo è collegato anche alla pagina del gruppo. Gli interruttori «Has
  * title» e «Has page text» (richiesta dell'utente del 12 dicembre 2026)
  * nascondono il titolo o il testo del blocco; almeno uno dei due resta
- * acceso, e i gruppi mostrano sempre il titolo.
+ * acceso, e i gruppi mostrano sempre il titolo. «Add icon», o «Edit icon» se
+ * il blocco ha già un'icona (richiesta dell'utente del 14 dicembre 2026), apre
+ * la scelta dell'icona sotto il titolo; c'è solo se il titolo si vede (`onIcon`).
  */
 export function BlockMenu({
   anchor,
@@ -23,6 +25,7 @@ export function BlockMenu({
   pageLink,
   outer,
   group,
+  onIcon,
   onClose,
 }: {
   anchor: RefObject<HTMLElement | null>
@@ -31,6 +34,8 @@ export function BlockMenu({
   /** Pagina e gruppi che contengono la scheda, dalla pagina al gruppo più interno. */
   outer: Id[]
   group: boolean
+  /** Apre la scelta dell'icona del blocco. */
+  onIcon?: () => void
   onClose: () => void
 }) {
   const menu = useRef<HTMLDivElement>(null)
@@ -88,6 +93,12 @@ export function BlockMenu({
           : 'The block becomes a group: it shows its blocks inside it and collapses to its title',
         () => store.setGroup(block.id, !group),
       )}
+      {onIcon &&
+        item(
+          block.icon ? 'Edit icon' : 'Add icon',
+          'Choose the icon shown before the title of the block and on its page',
+          onIcon,
+        )}
       <div className="block-menu__line" role="separator" />
       {!group && (
         <Switch
