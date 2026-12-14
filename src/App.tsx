@@ -6,6 +6,7 @@ import { Sidebar } from './components/Sidebar'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { useConfirm } from './confirm'
 import { UndoToast } from './components/UndoToast'
+import { UpdateNotice } from './components/UpdateNotice'
 import { useStore } from './store'
 import { ESCAPE_MENUS, escapeAction } from './escapeKey'
 import { listenFileDrops } from './fileDrop'
@@ -115,6 +116,7 @@ function NotesApp() {
         )}
       </div>
       <UndoToast />
+      <UpdateNotice />
       <ConfirmDialog />
     </div>
   )

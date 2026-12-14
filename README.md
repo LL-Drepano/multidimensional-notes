@@ -27,6 +27,18 @@ After every change, the app and `mdnotes_for_AI` update the folder `Documents\Mu
 
 `npm run desktop:build` creates the installer in `target\release\bundle\nsis\`. After the installation the app opens from the Start menu like any other program.
 
+## Updates
+
+An installed copy of the app checks the latest release of this repository at every start (file `latest.json`). When a newer version exists, it shows “Version … is available” with “Install” and “Later”; “Install” downloads the installer, checks its signature with the public key in `src-tauri/tauri.conf.json` and runs it. The app closes during the installation; the notes stay where they are.
+
+To publish a version:
+
+1. raise `version` in `src-tauri/tauri.conf.json`;
+2. run the workflow `.github/workflows/release.yml` (`gh workflow run release.yml`, or “Run workflow” in the Actions tab): it builds the Windows installer and creates a draft release with the installer and `latest.json`;
+3. check the draft and publish it. Installed copies only see published releases.
+
+The workflow signs the update with the private key in the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. The installer is not signed with a Windows code signing certificate, so Windows may show “Windows protected your PC” when it is downloaded with a browser: choose “More info”, then “Run anyway”.
+
 ## Running from source
 
 You need Node.js, Rust and, on Windows, the Visual Studio C++ build tools.
@@ -63,7 +75,8 @@ The “Import from Markdown…” button of the sidebar, or the command `mdnotes
 - `cli/`: command line tool `mdnotes_for_AI`.
 - `ai/skill/`: skill that explains to Claude how to use `mdnotes_for_AI`.
 - `scripts/install-ai-tool.ps1`: installs `mdnotes_for_AI` and the skill.
-- `src-tauri/`: Tauri desktop app; exposes the operations of `mdnotes-core` to the interface.
+- `src-tauri/`: Tauri desktop app; exposes the operations of `mdnotes-core` to the interface. `tauri.release.conf.json` adds the update files to the builds of the release workflow.
+- `.github/workflows/release.yml`: builds the Windows installer and creates a draft release.
 - `src/backend.ts`: desktop app commands used by the interface.
 - `src/store.ts`: state of the interface (Zustand).
 - `src/model.ts`, `src/operations.ts`: data types, and functions that derive from the loaded data what the interface shows.

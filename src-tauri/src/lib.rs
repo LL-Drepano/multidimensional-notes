@@ -413,6 +413,13 @@ pub fn run() {
             if cfg!(debug_assertions) {
                 app.handle().plugin(tauri_plugin_log::Builder::default().level(log::LevelFilter::Info).build())?;
             }
+            // Aggiornamenti automatici dalle release di GitHub (14 dicembre 2026): il plugin si
+            // registra solo se la configurazione lo descrive, con la chiave pubblica che controlla
+            // la firma degli aggiornamenti; senza, l'interfaccia non trova aggiornamenti.
+            #[cfg(desktop)]
+            if app.config().plugins.0.contains_key("updater") {
+                app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
+            }
             let path = default_db_path()?;
             let store = Store::open(&path)?;
             let export_dir = default_export_dir()?;

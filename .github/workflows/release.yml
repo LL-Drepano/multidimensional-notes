@@ -1,0 +1,48 @@
+# Pubblicazione di una versione dell'app (14 dicembre 2026).
+#
+# Si avvia a mano, dalla scheda «Actions» di GitHub o con `gh workflow run release.yml`,
+# dopo aver alzato il numero di versione in `src-tauri/tauri.conf.json`. Compila il
+# programma di installazione per Windows, lo firma per l'aggiornamento automatico con
+# la chiave privata dei secrets del repository e crea una release in bozza, con il
+# programma di installazione e `latest.json`. La release diventa visibile a tutti, e
+# l'app installata la propone come aggiornamento, solo quando la bozza viene pubblicata.
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: '. -> target'
+
+      - run: npm ci
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: v__VERSION__
+          releaseName: Multidimensional Notes __VERSION__
+          releaseBody: Download the file ending in `-setup.exe` and open it to install the app. Installed copies update themselves.
+          releaseDraft: true
+          prerelease: false
+          # Solo qui si creano i file per l'aggiornamento automatico, che richiedono la chiave privata.
+          args: --config src-tauri/tauri.release.conf.json
