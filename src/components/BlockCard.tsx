@@ -5,13 +5,22 @@ import { collapseKey } from '../collapsed'
 import type { HighlightSpec } from '../highlights'
 import { keepInPlace } from '../keepInPlace'
 import { blockLabel, highlightNeedsReview, titleLevel, type Id, type Link } from '../model'
-import { linksOfBlock, linksOfTopic, positionBefore, showsInside, visibleLinksOfTopic } from '../operations'
+import {
+  linkCandidates,
+  linksOfBlock,
+  linksOfTopic,
+  positionBefore,
+  showsInside,
+  titleTaken,
+  visibleLinksOfTopic,
+} from '../operations'
 import { useStore } from '../store'
 import { RichEditor, type SelectionInfo } from './RichEditor'
 import { pressBlockHandle } from './blockDrag'
 import { BlockIcon } from './BlockIcon'
 import { BlockMenu } from './BlockMenu'
 import { ContextMenu } from './ContextMenu'
+import { BlockPicker } from './ExistingBlockPicker'
 import { IconPicker } from './IconPicker'
 import { TitleEditor } from './TitleEditor'
 
@@ -96,6 +105,9 @@ export function BlockCard({
   // Le etichette dei collegamenti si vedono solo dopo un clic sul pulsante «N links» a destra del titolo,
   // anche con il blocco compresso (richiesta dell'utente del 14 dicembre 2026).
   const [linksOpen, setLinksOpen] = useState(false)
+  // Casella di ricerca di «+ Add link», dopo le etichette (richiesta dell'utente del 14 dicembre 2026).
+  const [adding, setAdding] = useState(false)
+  const closeAdding = useCallback(() => setAdding(false), [])
   // Scelta dell'icona, aperta con un clic sull'icona davanti al titolo.
   const [iconOpen, setIconOpen] = useState(false)
   const [selection, setSelection] = useState<SelectionInfo>({ text: '', insideHighlights: [] })
@@ -185,6 +197,29 @@ export function BlockCard({
           </button>
         )
       })}
+      {adding ? (
+        <BlockPicker
+          className="existing existing--link"
+          candidates={linkCandidates({ blocks, links, kinds }, block.id)}
+          onPick={(topic) => store.link(block.id, topic.id)}
+          // Come per le etichette: se nessun blocco ha già quel titolo, si crea la pagina e vi si collega il blocco.
+          onCreate={(title) => store.linkToNewPage(block.id, title)}
+          canCreate={(title) => !titleTaken({ blocks, links, kinds }, title)}
+          onDone={closeAdding}
+          placeholder="Page to link to…"
+          label="Add link"
+          autoFocus
+        />
+      ) : (
+        <button
+          type="button"
+          className="chip chip--add"
+          title="Link this block to another page, or to a new page"
+          onClick={() => setAdding(true)}
+        >
+          + Add link
+        </button>
+      )}
       {chipMenu && (
         <ContextMenu
           x={chipMenu.x}

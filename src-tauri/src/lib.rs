@@ -207,6 +207,15 @@ fn link(state: State<AppState>, block_id: String, topic_id: String) -> CmdResult
     change(&state, |s| s.link(&block_id, &topic_id, "").map(|_| ()))
 }
 
+/// Crea una pagina con il titolo indicato e vi collega il blocco («Create block» di «Add link»).
+#[tauri::command]
+fn link_to_new_page(state: State<AppState>, block_id: String, title: String) -> CmdResult<Created> {
+    modify(&state, |s| {
+        let id = s.link_to_new_page(&block_id, &title)?;
+        Ok(Created { data: s.load()?, id })
+    })
+}
+
 #[tauri::command]
 fn unlink(state: State<AppState>, link_id: String) -> CmdResult<Data> {
     change(&state, |s| s.unlink(&link_id))
@@ -457,6 +466,7 @@ pub fn run() {
             save_file,
             copy_file,
             link,
+            link_to_new_page,
             unlink,
             set_perspective,
             set_link_kind,

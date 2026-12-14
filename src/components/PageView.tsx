@@ -152,7 +152,7 @@ export function PageView({ id }: { id: Id }) {
         {page.showGraph && (
           <section className="page__graph">
             {graph.edges.length > 0 ? (
-              <GraphCanvas graph={graph} focusId={id} onOpen={(target) => store.show(target)} />
+              <GraphCanvas graph={graph} focusId={id} onOpen={(target) => store.open(target)} />
             ) : (
               <p className="graph-view__help">The graph is empty: the blocks of this page are not linked to other pages.</p>
             )}

@@ -634,6 +634,15 @@ select:focus {
   background: var(--hover);
 }
 
+.existing__create {
+  color: var(--muted);
+}
+
+.existing__create strong {
+  color: var(--text);
+  font-weight: 500;
+}
+
 .existing__none {
   padding: 0.35rem 0.5rem;
   color: var(--faint);
@@ -1858,6 +1867,27 @@ body.dragging-block * {
 
 .chip__review {
   color: var(--warning);
+}
+
+/* «+ Add link» dopo le etichette, e la sua casella di ricerca, grande quanto un'etichetta. */
+.chip--add {
+  background: none;
+  color: var(--faint);
+}
+
+.chip--add:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.existing--link {
+  flex: 0 1 14rem;
+}
+
+.existing--link .existing__input {
+  padding: 0.05rem 0.4rem;
+  border-radius: 3px;
+  font-size: 0.78rem;
 }
 
 .perspective__preview {

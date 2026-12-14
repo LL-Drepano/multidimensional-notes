@@ -126,6 +126,8 @@ interface State extends Data {
   /** Rende il blocco una pagina dinamica con la condizione indicata; null la fa tornare normale. */
   setCondition: (id: Id, condition: Condition | null) => void
   link: (blockId: Id, topicId: Id) => void
+  /** Crea una pagina, non fissata, con il titolo indicato e vi collega il blocco («Create block» di «Add link»). */
+  linkToNewPage: (blockId: Id, title: string) => void
   unlink: (linkId: Id) => void
   /**
    * Toglie il blocco dagli argomenti indicati (la pagina e i suoi gruppi che lo
@@ -411,6 +413,7 @@ export const useStore = create<State>()((set, get) => {
         })
     },
     link: (blockId, topicId) => structural(backend.link(blockId, topicId)),
+    linkToNewPage: (blockId, title) => structural(backend.linkToNewPage(blockId, title).then((r) => r.data)),
     unlink: (linkId) => {
       const link = get().links[linkId]
       const label = link ? `Removed “${named(link.blockId)}” from the page “${named(link.topicId)}”` : ''

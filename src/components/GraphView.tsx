@@ -32,7 +32,7 @@ export function GraphView() {
         <h1 className="graph-view__title">Graph</h1>
       </header>
       <p className="graph-view__help">
-        Pages are the large dots. Click a dot to open the block or the page; the mouse wheel zooms.
+        Pages are the large dots. Click a dot to open its block as a page; the mouse wheel zooms.
       </p>
       <fieldset className="graph-view__filter">
         <legend>Links to show</legend>
@@ -42,7 +42,8 @@ export function GraphView() {
           </label>
         ))}
       </fieldset>
-      <GraphCanvas graph={graph} onOpen={(id) => useStore.getState().show(id)} className="graph graph--full" />
+      {/* Un clic su un nodo apre il blocco come pagina, non la pagina che lo contiene (richiesta dell'utente del 14 dicembre 2026). */}
+      <GraphCanvas graph={graph} onOpen={(id) => useStore.getState().open(id)} className="graph graph--full" />
     </main>
   )
 }

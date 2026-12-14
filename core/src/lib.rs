@@ -421,6 +421,8 @@ pub enum Error {
     LinkNotFound(Id),
     #[error("a block cannot be linked to itself")]
     SelfLink,
+    #[error("the title is empty")]
+    EmptyTitle,
     #[error("“{block}” is not linked to “{topic}”")]
     NotLinked { block: String, topic: String },
     #[error("“{block}” is already linked to “{topic}”")]
@@ -1273,6 +1275,26 @@ impl Store {
         })
     }
 
+    /// Crea una pagina non fissata con il titolo indicato e vi collega il
+    /// blocco, in fondo e con la prospettiva vuota; restituisce la pagina.
+    /// È «Create block» della ricerca di «Add link», che funziona come
+    /// l'aggiunta di un'etichetta (richiesta dell'utente del 14 dicembre 2026).
+    pub fn link_to_new_page(&mut self, block_id: &str, title: &str) -> Result<Id> {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err(Error::EmptyTitle);
+        }
+        self.require_block(block_id)?;
+        self.atomically(|s| {
+            let page = s.create_block(title, None, false)?;
+            s.insert_link(block_id, &page, "")?;
+            if s.block(block_id)?.is_group {
+                s.link_group_contents(block_id)?;
+            }
+            Ok(page)
+        })
+    }
+
     /// Collegamento semplice, in fondo alla pagina dell'argomento: `None` se esiste già.
     fn insert_link(&self, block_id: &str, topic_id: &str, perspective: &str) -> Result<Option<Id>> {
         if block_id == topic_id {
@@ -1857,6 +1879,38 @@ mod tests {
         assert_eq!(s.link("transformer", "python", "").unwrap(), None);
         assert!(matches!(s.link("python", "python", ""), Err(Error::SelfLink)));
         assert!(matches!(s.link("transformer", "inesistente", ""), Err(Error::BlockNotFound(_))));
+    }
+
+    #[test]
+    fn un_blocco_si_collega_a_una_pagina_nuova_creata_con_il_suo_titolo() {
+        let mut s = store();
+        let before = s.load().unwrap().blocks.len();
+        let page = s.link_to_new_page("transformer", "  Deep learning ").unwrap();
+        let created = s.block(&page).unwrap();
+        assert_eq!(created.title, "Deep learning");
+        assert!(!created.pinned);
+        let links = s.links_of_topic(&page).unwrap();
+        assert_eq!(links.len(), 1);
+        assert_eq!((links[0].block_id.as_str(), links[0].perspective.as_str()), ("transformer", ""));
+        // Con il titolo vuoto o un blocco che non c'è non si crea nulla.
+        assert!(matches!(s.link_to_new_page("transformer", "  "), Err(Error::EmptyTitle)));
+        assert!(matches!(s.link_to_new_page("inesistente", "Altro"), Err(Error::BlockNotFound(_))));
+        assert_eq!(s.load().unwrap().blocks.len(), before + 1);
+    }
+
+    #[test]
+    fn un_gruppo_collegato_a_una_pagina_nuova_porta_con_se_i_suoi_blocchi() {
+        let mut s = store();
+        let group = s.create_block_in("python").unwrap();
+        s.set_title(&group, "Architetture").unwrap();
+        s.set_group(&group, true).unwrap();
+        s.link("transformer", &group, "").unwrap();
+        let page = s.link_to_new_page(&group, "Modelli").unwrap();
+        let mut linked: Vec<Id> = s.links_of_topic(&page).unwrap().into_iter().map(|l| l.block_id).collect();
+        linked.sort();
+        let mut expected = vec![group.clone(), "transformer".to_string()];
+        expected.sort();
+        assert_eq!(linked, expected);
     }
 
     #[test]

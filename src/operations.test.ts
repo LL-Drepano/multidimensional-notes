@@ -201,6 +201,17 @@ describe('dati mostrati dall\'interfaccia', () => {
     expect(names('matematica d')).toEqual(['Matematica discreta'])
     expect(names('xyz')).toEqual([])
   })
+
+  it('«Add link» propone le pagine a cui il blocco non è collegato e crea una pagina solo con un nome nuovo', () => {
+    const data = withBlock(withBlock(demoData(), { id: 'senza-titolo' }), { id: 'deep', title: 'Deep learning' })
+    const ids = ops.linkCandidates(data, 'transformer').map((b) => b.id)
+    expect(ids).toContain('deep')
+    // Non il blocco stesso, non le sue quattro pagine, non i blocchi senza titolo.
+    for (const id of ['transformer', 'python', 'matematica', 'machine-learning', 'reti-neurali', 'senza-titolo'])
+      expect(ids).not.toContain(id)
+    expect(ops.titleTaken(data, ' deep LEARNING ')).toBe(true)
+    expect(ops.titleTaken(data, 'Deep')).toBe(false)
+  })
 })
 
 describe('modifiche applicate subito mentre si scrive', () => {

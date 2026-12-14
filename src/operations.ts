@@ -316,6 +316,24 @@ export function bestMatches(candidates: Block[], query: string, limit: number): 
     .map((f) => f.block)
 }
 
+/**
+ * Pagine che «+ Add link» propone per il blocco: i blocchi con un titolo,
+ * tranne il blocco stesso e gli argomenti a cui è già collegato.
+ */
+export function linkCandidates(data: Data, blockId: Id): Block[] {
+  const linked = new Set(linksOfBlock(data, blockId).map((l) => l.topicId))
+  return Object.values(data.blocks).filter((b) => b.id !== blockId && b.title.trim() !== '' && !linked.has(b.id))
+}
+
+/**
+ * Vero se un blocco ha già il titolo indicato, senza distinguere maiuscole e
+ * minuscole: allora «+ Add link» non propone di creare una pagina con quel nome.
+ */
+export function titleTaken(data: Data, title: string): boolean {
+  const wanted = title.trim().toLowerCase()
+  return Object.values(data.blocks).some((b) => b.title.trim().toLowerCase() === wanted)
+}
+
 function patchBlock(data: Data, id: Id, patch: Partial<Block>): Data {
   const block = data.blocks[id]
   if (!block) return data

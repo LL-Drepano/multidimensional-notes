@@ -49,6 +49,8 @@ export interface Backend {
   /** Copia un file del disco nella cartella dei file e restituisce `files/<nome>`. */
   copyFile(path: string): Promise<string>
   link(blockId: Id, topicId: Id): Promise<Data>
+  /** Crea una pagina, non fissata, con il titolo indicato e vi collega il blocco. */
+  linkToNewPage(blockId: Id, title: string): Promise<{ data: Data; id: Id }>
   unlink(linkId: Id): Promise<Data>
   /** Rimette un collegamento tolto, nella stessa posizione e con la stessa prospettiva. */
   restoreLink(link: Link): Promise<Data>
@@ -122,6 +124,7 @@ export const backend: Backend = {
   },
   copyFile: async (path) => `files/${await invoke<string>('copy_file', { path })}`,
   link: (blockId, topicId) => invoke('link', { blockId, topicId }),
+  linkToNewPage: (blockId, title) => invoke('link_to_new_page', { blockId, title }),
   unlink: (linkId) => invoke('unlink', { linkId }),
   restoreLink: (link) => invoke('restore_link', { link }),
   setPerspective: (linkId, perspective) => invoke('set_perspective', { linkId, perspective }),
