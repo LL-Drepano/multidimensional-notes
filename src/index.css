@@ -224,8 +224,16 @@ select:focus {
   font-family: var(--font-default);
 }
 
+/*
+ * Georgia, il carattere serif usato su Windows, scrive i numeri «all'antica»:
+ * 0, 1 e 2 alti come le minuscole, 3, 4, 5, 7 e 9 che scendono sotto la riga,
+ * così in mezzo alle lettere sembravano più bassi (segnalazione dell'utente del
+ * 14 dicembre 2026). Con «lining-nums» i numeri sono alti come le maiuscole e
+ * poggiano sulla riga, come negli altri caratteri dell'app.
+ */
 .font-serif {
   font-family: var(--font-serif);
+  font-variant-numeric: lining-nums;
 }
 
 .font-mono {
@@ -1288,6 +1296,7 @@ body.dragging-block * {
 .format-menu__type-icon {
   min-width: 1.2rem;
   font-family: var(--font-serif);
+  font-variant-numeric: lining-nums;
   font-size: 1rem;
   text-align: center;
   color: var(--muted);
@@ -1404,6 +1413,7 @@ body.dragging-block * {
 .format-menu__italic {
   font-style: italic;
   font-family: var(--font-serif);
+  font-variant-numeric: lining-nums;
   font-size: 1.05rem;
 }
 
