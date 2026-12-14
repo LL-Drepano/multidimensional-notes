@@ -91,6 +91,9 @@ export function BlockCard({
   const selected: Link | undefined = blockLinks.find((l) => l.topicId === selectedTopic) ?? pageLink ?? blockLinks[0]
   // I dettagli della prospettiva scelta sono chiusi finché non si clicca la sua etichetta.
   const [expanded, setExpanded] = useState(false)
+  // Le etichette dei collegamenti si vedono solo dopo un clic sul pulsante «N links» a destra del titolo,
+  // anche con il blocco compresso (richiesta dell'utente del 14 dicembre 2026).
+  const [linksOpen, setLinksOpen] = useState(false)
   const [selection, setSelection] = useState<SelectionInfo>({ text: '', insideHighlights: [] })
   // Menu del blocco, aperto con un clic sulla maniglia «⠿».
   const [menuOpen, setMenuOpen] = useState(false)
@@ -195,18 +198,44 @@ export function BlockCard({
     </div>
   )
 
-  const perspectives = (
+  // Pulsante a destra del titolo che mostra o nasconde le etichette dei collegamenti.
+  const linksButton = blockLinks.length > 0 && (
+    <button
+      type="button"
+      className={linksOpen ? 'block__links block__links--open' : 'block__links'}
+      aria-expanded={linksOpen}
+      title={linksOpen ? 'Hide the links' : 'Show the pages and groups this block is linked to, with its perspectives'}
+      onClick={() => {
+        if (linksOpen) setExpanded(false)
+        setLinksOpen(!linksOpen)
+      }}
+    >
+      {blockLinks.length} {blockLinks.length === 1 ? 'link' : 'links'}
+      <span className="block__links-arrow" aria-hidden="true">
+        ▸
+      </span>
+    </button>
+  )
+
+  // Etichette dei collegamenti, sotto il titolo, e dettagli della prospettiva scelta.
+  const perspectives = linksOpen && (
     <section className="perspective">
       {tabs}
-      {!selected && <p className="empty">This block is not linked to any page, so it has no perspectives.</p>}
-      {selected && !expanded && selected.perspective.trim() && (
-        // Con i dettagli chiusi resta visibile il testo aggiuntivo della prospettiva scelta.
-        <p className="perspective__preview" onClick={() => setExpanded(true)}>
-          {selected.perspective}
-        </p>
-      )}
       {selected && expanded && <PerspectiveDetails link={selected} needsReview={needsReview} selectionText={selectionText} />}
     </section>
+  )
+
+  // Con i dettagli chiusi resta visibile, dopo il testo, il testo aggiuntivo della prospettiva scelta.
+  const preview = selected && !expanded && selected.perspective.trim() && (
+    <p
+      className="perspective__preview"
+      onClick={() => {
+        setLinksOpen(true)
+        setExpanded(true)
+      }}
+    >
+      {selected.perspective}
+    </p>
   )
 
   const editor = (
@@ -318,10 +347,12 @@ export function BlockCard({
             onFocused={focused}
           />
         )}
+        {titled && linksButton}
         {menuOpen && (
           <BlockMenu anchor={handle} block={block} pageLink={pageLink} outer={outer} group={group} onClose={closeMenu} />
         )}
       </header>
+      {titled && perspectives}
 
       {!collapsed &&
         (group ? (
@@ -343,13 +374,13 @@ export function BlockCard({
                 />
               </div>
             )}
-            {perspectives}
+            {preview}
           </>
         ) : (
           <>
             {block.showText && editor}
-            {/* Sotto un blocco con il titolo nascosto non si vedono le etichette delle prospettive. */}
-            {titled && perspectives}
+            {/* Un blocco con il titolo nascosto non mostra né le etichette né il testo delle prospettive. */}
+            {titled && preview}
           </>
         ))}
     </article>

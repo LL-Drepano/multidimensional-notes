@@ -1736,6 +1736,38 @@ body.dragging-block * {
 
 /* Prospettive di un blocco */
 
+/*
+ * Pulsante «N links» a destra del titolo di un blocco: mostra o nasconde,
+ * sotto il titolo, le etichette dei collegamenti, anche con il blocco
+ * compresso (richiesta dell'utente del 14 dicembre 2026: prima le etichette si
+ * vedevano solo con il blocco intero, e con molti collegamenti occupavano
+ * molto spazio).
+ */
+.block__links {
+  flex: none;
+  border: none;
+  border-radius: 3px;
+  font-size: 0.78rem;
+  color: var(--muted);
+  padding: 0.05rem 0.4rem;
+}
+
+.block__links--open {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.block__links-arrow {
+  display: inline-block;
+  margin-left: 0.3rem;
+  font-size: 0.75em;
+  transition: transform 0.12s;
+}
+
+.block__links--open .block__links-arrow {
+  transform: rotate(90deg);
+}
+
 .perspective {
   margin-top: 0.3rem;
 }
