@@ -9,6 +9,7 @@ import { selectsImage } from '../editor/Image'
 import { blockLabel } from '../model'
 import { referenceTargets } from '../operations'
 import { useStore } from '../store'
+import { BlockIcon } from './BlockIcon'
 
 /** Tipi di riga di un titolo: testo normale (0) o titolo di livello da 1 a 3. */
 const LEVELS: { level: 0 | 1 | 2 | 3; label: string; icon: string }[] = [
@@ -387,7 +388,7 @@ function PagePicker({
       {targets.length === 0 && <p className="format-menu__label">No pages with this title</p>}
       {targets.map((b) => (
         <button key={b.id} type="button" className="format-menu__swatch" onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(b.id)}>
-          <span className="format-menu__sample">{b.icon || '↗'}</span> {blockLabel(b)}
+          <BlockIcon icon={b.icon || '↗'} className="format-menu__sample" /> {blockLabel(b)}
         </button>
       ))}
       {referenced && (

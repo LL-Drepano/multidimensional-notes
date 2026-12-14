@@ -439,7 +439,7 @@ pub enum Error {
     KindNotFound(String),
     #[error("unknown font: “{0}” (the choices are “serif”, “mono” and the default one)")]
     UnknownFont(String),
-    #[error("invalid icon: “{0}” (it must be an emoji)")]
+    #[error("invalid icon: “{0}” (it must be an emoji or a file of the “files” folder)")]
     InvalidIcon(String),
     #[error("invalid cover: “{0}” (it must be a file of the “files” folder or a gradient from “gradient:1” to “gradient:8”)")]
     InvalidCover(String),
@@ -1148,10 +1148,13 @@ impl Store {
         self.update_block(id, "font", &font)
     }
 
-    /// Sceglie l'icona della pagina: un'emoji, oppure vuoto per toglierla.
+    /// Sceglie l'icona della pagina: un'emoji, un'immagine della cartella dei
+    /// file (`files/<nome>`, dal 14 dicembre 2026, come in Notion), oppure
+    /// vuoto per toglierla.
     pub fn set_icon(&self, id: &str, icon: &str) -> Result<()> {
         let icon = icon.trim();
-        if icon.chars().count() > MAX_ICON_CHARS || icon.chars().any(|c| c.is_ascii_alphanumeric() || c.is_control()) {
+        let emoji = icon.chars().count() <= MAX_ICON_CHARS && !icon.chars().any(|c| c.is_ascii_alphanumeric() || c.is_control());
+        if !emoji && files::name_of(icon).is_none() {
             return Err(Error::InvalidIcon(icon.to_string()));
         }
         self.update_block(id, "icon", &icon)
@@ -2390,7 +2393,11 @@ mod tests {
         s.set_cover("python", "files/schema-1a2b3c4d.png").unwrap();
         assert_eq!(s.block("python").unwrap().cover, "files/schema-1a2b3c4d.png");
         s.set_icon("python", "👍🏽").unwrap();
-        assert!(matches!(s.set_icon("python", "ciao"), Err(Error::InvalidIcon(_))));
+        s.set_icon("python", "files/logo-1a2b3c4d.png").unwrap();
+        assert_eq!(s.block("python").unwrap().icon, "files/logo-1a2b3c4d.png");
+        for wrong in ["ciao", "files/../notes.db", "files/", "C:/logo.png"] {
+            assert!(matches!(s.set_icon("python", wrong), Err(Error::InvalidIcon(_))), "{wrong}");
+        }
         for wrong in ["gradient:0", "gradient:9", "files/../notes.db", "C:/immagine.png"] {
             assert!(matches!(s.set_cover("python", wrong), Err(Error::InvalidCover(_))), "{wrong}");
         }

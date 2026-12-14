@@ -9,8 +9,10 @@ import { linksOfBlock, linksOfTopic, positionBefore, showsInside, visibleLinksOf
 import { useStore } from '../store'
 import { RichEditor, type SelectionInfo } from './RichEditor'
 import { pressBlockHandle } from './blockDrag'
+import { BlockIcon } from './BlockIcon'
 import { BlockMenu } from './BlockMenu'
 import { ContextMenu } from './ContextMenu'
+import { IconPicker } from './IconPicker'
 import { TitleEditor } from './TitleEditor'
 
 /** Valori delle voci «+ New type…», «Rename…» e «Delete…»: non possono coincidere con il nome di un tipo. */
@@ -94,6 +96,8 @@ export function BlockCard({
   // Le etichette dei collegamenti si vedono solo dopo un clic sul pulsante «N links» a destra del titolo,
   // anche con il blocco compresso (richiesta dell'utente del 14 dicembre 2026).
   const [linksOpen, setLinksOpen] = useState(false)
+  // Scelta dell'icona, aperta con un clic sull'icona davanti al titolo.
+  const [iconOpen, setIconOpen] = useState(false)
   const [selection, setSelection] = useState<SelectionInfo>({ text: '', insideHighlights: [] })
   // Menu del blocco, aperto con un clic sulla maniglia «⠿».
   const [menuOpen, setMenuOpen] = useState(false)
@@ -334,6 +338,13 @@ export function BlockCard({
             <span className="block__toggle block__toggle--none" aria-hidden="true" />
           )}
         </div>
+        {/* L'icona del blocco sta davanti al titolo, come in Notion; un clic la cambia (14 dicembre 2026). */}
+        {titled && block.icon && (
+          <button type="button" className="block__icon" title="Change icon" onClick={() => setIconOpen(true)}>
+            <BlockIcon icon={block.icon} />
+          </button>
+        )}
+        {iconOpen && <IconPicker block={block} onClose={() => setIconOpen(false)} />}
         {!titled ? null : collapsed && !block.title.trim() ? (
           // Un blocco senza titolo, compresso, mostra l'inizio del testo; un clic lo espande.
           <button type="button" className="block__label" onClick={toggle}>

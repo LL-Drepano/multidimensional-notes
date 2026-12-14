@@ -3,15 +3,18 @@ import { randomEmoji, searchEmojis } from '../emoji'
 
 interface Props {
   onPick: (emoji: string) => void
+  /** «Image…»: sceglie un'immagine del disco al posto dell'emoji. */
+  onImage?: () => void
   onRemove?: () => void
   onClose: () => void
 }
 
 /**
  * Scelta di un'emoji, per l'icona di una pagina (passo 4.7): ricerca per nome
- * inglese, griglia dei risultati, «Casuale» e «Rimuovi», come in Notion.
+ * inglese, griglia dei risultati, «Random», «Image…» (se c'è `onImage`) e
+ * «Remove», come in Notion.
  */
-export function EmojiPicker({ onPick, onRemove, onClose }: Props) {
+export function EmojiPicker({ onPick, onImage, onRemove, onClose }: Props) {
   const [query, setQuery] = useState('')
   const box = useRef<HTMLDivElement>(null)
   const results = searchEmojis(query, 160)
@@ -51,6 +54,11 @@ export function EmojiPicker({ onPick, onRemove, onClose }: Props) {
         <button type="button" className="emoji-picker__action" onClick={() => onPick(randomEmoji())}>
           Random
         </button>
+        {onImage && (
+          <button type="button" className="emoji-picker__action" onClick={onImage}>
+            Image…
+          </button>
+        )}
         {onRemove && (
           <button type="button" className="emoji-picker__action" onClick={onRemove}>
             Remove

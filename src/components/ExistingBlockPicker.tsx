@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { blockLabel, type Block, type Id } from '../model'
 import { bestMatches } from '../operations'
 import { useStore } from '../store'
+import { BlockIcon } from './BlockIcon'
 
 /** Quanti blocchi propone al massimo la ricerca (richiesta dell'utente del 10 dicembre 2026). */
 const MAX_RESULTS = 5
@@ -74,7 +75,7 @@ export function ExistingBlockPicker({ topicId, candidates }: { topicId: Id; cand
                 onMouseEnter={() => setActive(i)}
                 onClick={() => pick(b)}
               >
-                {b.icon && <span className="existing__icon">{b.icon}</span>}
+                {b.icon && <BlockIcon icon={b.icon} className="existing__icon" />}
                 {blockLabel(b)}
               </button>
             </li>

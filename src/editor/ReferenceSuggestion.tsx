@@ -6,6 +6,7 @@ import { forwardRef, useImperativeHandle, useState } from 'react'
 import { blockLabel, type Block } from '../model'
 import { referenceTargets } from '../operations'
 import { useStore } from '../store'
+import { BlockIcon } from '../components/BlockIcon'
 import { place } from './SlashCommand'
 
 interface ListHandle {
@@ -59,7 +60,7 @@ const ReferenceList = forwardRef<ListHandle, SuggestionProps<Block>>(function Re
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => choose(i)}
         >
-          <span className="slash-menu__icon">{item.icon || '↗'}</span>
+          <BlockIcon icon={item.icon || '↗'} className="slash-menu__icon" />
           {blockLabel(item)}
         </button>
       ))}

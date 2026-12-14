@@ -424,14 +424,16 @@ pub fn export(data: &Data, dir: &Path, files_dir: Option<&Path>) -> Result<usize
     Ok(pages.len())
 }
 
-/// Copia nella cartella `to` i file usati dalle immagini e dalle copertine,
-/// se non ci sono già con la stessa dimensione.
+/// Copia nella cartella `to` i file usati dalle immagini, dalle icone e dalle
+/// copertine, se non ci sono già con la stessa dimensione.
 fn copy_files(data: &Data, from: &Path, to: &Path) -> Result<()> {
     let mut names = BTreeSet::new();
     for block in data.blocks.values() {
         files::referenced(&block.content, &mut names);
-        if let Some(name) = files::name_of(&block.cover) {
-            names.insert(name.to_string());
+        for reference in [&block.icon, &block.cover] {
+            if let Some(name) = files::name_of(reference) {
+                names.insert(name.to_string());
+            }
         }
     }
     for name in names {
@@ -730,6 +732,14 @@ mod tests {
         let md = std::fs::read_to_string(out.path().join("Python.md")).unwrap();
         assert!(md.contains("icon: \"🐍\"\n") && md.contains(&format!("cover: \"files/{name}\"\n")), "{md}");
         assert_eq!(std::fs::read(out.path().join("files").join(&name)).unwrap(), b"png");
+
+        // Un'icona fatta da un'immagine si scrive nell'intestazione e il suo file si copia.
+        let logo = files::save(&files_dir, "logo.png", b"logo").unwrap();
+        s.set_icon("python", &format!("files/{logo}")).unwrap();
+        export(&s.load().unwrap(), out.path(), Some(&files_dir)).unwrap();
+        let md = std::fs::read_to_string(out.path().join("Python.md")).unwrap();
+        assert!(md.contains(&format!("icon: \"files/{logo}\"\n")), "{md}");
+        assert_eq!(std::fs::read(out.path().join("files").join(&logo)).unwrap(), b"logo");
     }
 
     #[test]

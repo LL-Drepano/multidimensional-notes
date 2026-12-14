@@ -7,9 +7,10 @@ import { BlockList } from './BlockCard'
 import { CollapseAll } from './CollapseAll'
 import { ConditionEditor } from './ConditionEditor'
 import { DynamicResults } from './DynamicResults'
-import { EmojiPicker } from './EmojiPicker'
+import { BlockIcon } from './BlockIcon'
 import { ExistingBlockPicker } from './ExistingBlockPicker'
 import { GraphCanvas } from './GraphCanvas'
+import { IconPicker } from './IconPicker'
 import { randomGradient } from '../covers'
 import { PageCover } from './PageCover'
 import { PageMenu } from './PageMenu'
@@ -101,7 +102,7 @@ export function PageView({ id }: { id: Id }) {
         <header className={page.cover ? 'page__header page__header--cover reveal' : 'page__header reveal'}>
           {page.icon && (
             <button type="button" className="page__icon" title="Change icon" onClick={() => setPickerFor(id)}>
-              {page.icon}
+              <BlockIcon icon={page.icon} />
             </button>
           )}
           {(!page.icon || !page.cover) && (
@@ -118,23 +119,7 @@ export function PageView({ id }: { id: Id }) {
               )}
             </div>
           )}
-          {picker && (
-            <EmojiPicker
-              onPick={(emoji) => {
-                store.setIcon(id, emoji)
-                setPickerFor(null)
-              }}
-              onRemove={
-                page.icon
-                  ? () => {
-                      store.setIcon(id, '')
-                      setPickerFor(null)
-                    }
-                  : undefined
-              }
-              onClose={() => setPickerFor(null)}
-            />
-          )}
+          {picker && <IconPicker block={page} onClose={() => setPickerFor(null)} />}
           <div className="page__title-row">
             <TitleEditor block={page} className="page__title" placeholder="Untitled" levels={false} />
             <PageMenu page={page} />

@@ -974,6 +974,45 @@ body.dragging-block * {
   height: 1.85rem;
 }
 
+/*
+ * Icona del blocco davanti al titolo, come in Notion (14 dicembre 2026): alta
+ * quanto la prima riga del titolo e grande quanto il suo carattere; un clic
+ * apre la scelta dell'icona.
+ */
+.block__icon {
+  flex: none;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 1.6rem;
+  padding: 0 0.1rem;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.block__icon:hover {
+  background: var(--hover);
+}
+
+.block--t3 > .block__head > .block__icon {
+  font-size: 1.25rem;
+}
+
+.block--t2 > .block__head > .block__icon {
+  height: 1.85rem;
+  font-size: 1.45rem;
+}
+
+.block--t1 > .block__head > .block__icon {
+  height: 2.3rem;
+  font-size: 1.8rem;
+}
+
 /* Gruppo: il triangolo resta visibile e i blocchi del gruppo sono rientrati sotto il nome. */
 .block--group > .block__head .block__toggle {
   opacity: 1;
@@ -2512,6 +2551,27 @@ body.dragging-block * {
   margin-right: 0.4rem;
 }
 
+/*
+ * Icona fatta da un'immagine (14 dicembre 2026): un quadrato grande poco più
+ * del carattere, come un'emoji, con l'immagine ritagliata al centro.
+ */
+.icon-image {
+  display: inline-block;
+  width: 1.15em;
+  height: 1.15em;
+  object-fit: cover;
+  border-radius: 0.12em;
+  vertical-align: -0.2em;
+}
+
+/* Nei menu l'immagine riempie il riquadro dell'icona. */
+.format-menu__sample .icon-image,
+.slash-menu__icon .icon-image {
+  width: 100%;
+  height: 100%;
+  border-radius: 3px;
+}
+
 /* Icona e copertina della pagina. */
 
 .page__header {
@@ -2573,7 +2633,8 @@ body.dragging-block * {
   z-index: 50;
   top: 100%;
   left: 0;
-  width: min(26rem, calc(100vw - 2rem));
+  /* Più largo dal 14 dicembre 2026, quando si è aggiunto «Image…»: prima la casella di ricerca tagliava il suggerimento. */
+  width: min(29rem, calc(100vw - 2rem));
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 6px;

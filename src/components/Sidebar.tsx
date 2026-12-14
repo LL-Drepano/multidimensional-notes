@@ -3,6 +3,7 @@ import { askConfirmation } from '../confirm'
 import { blockLabel } from '../model'
 import { useStore } from '../store'
 import { THEMES, type Theme } from '../theme'
+import { BlockIcon } from './BlockIcon'
 import { Search } from './Search'
 
 export function Sidebar() {
@@ -28,7 +29,7 @@ export function Sidebar() {
         className={view === 'page' && b.id === currentId ? 'nav-item nav-item--active' : 'nav-item'}
         onClick={() => store.show(b.id)}
       >
-        {b.icon && <span className="nav-item__icon">{b.icon}</span>}
+        {b.icon && <BlockIcon icon={b.icon} className="nav-item__icon" />}
         {blockLabel(b)}
         {b.condition && <span className="sidebar__count"> · dynamic</span>}
       </button>
