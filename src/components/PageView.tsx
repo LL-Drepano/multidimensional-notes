@@ -7,6 +7,7 @@ import { BlockList } from './BlockCard'
 import { CollapseAll } from './CollapseAll'
 import { ConditionEditor } from './ConditionEditor'
 import { DynamicResults } from './DynamicResults'
+import { AddLink } from './AddLink'
 import { BlockIcon } from './BlockIcon'
 import { ExistingBlockPicker } from './ExistingBlockPicker'
 import { GraphCanvas } from './GraphCanvas'
@@ -105,7 +106,7 @@ export function PageView({ id }: { id: Id }) {
               <BlockIcon icon={page.icon} />
             </button>
           )}
-          {(!page.icon || !page.cover) && (
+          {(!page.icon || !page.cover || parents.length === 0) && (
             <div className="page__decor">
               {!page.icon && (
                 <button type="button" className="page__add-button" onClick={() => setPickerFor(id)}>
@@ -117,6 +118,8 @@ export function PageView({ id }: { id: Id }) {
                   ▭ Add cover
                 </button>
               )}
+              {/* Senza collegamenti, «+ Add link» compare qui, con il mouse sulla testata. */}
+              {parents.length === 0 && <AddLink blockId={id} className="page__add-button" />}
             </div>
           )}
           {picker && <IconPicker block={page} onClose={() => setPickerFor(null)} />}
@@ -125,14 +128,16 @@ export function PageView({ id }: { id: Id }) {
             <PageMenu page={page} />
           </div>
           {parents.length > 0 && (
-            <p className="page__parents">
+            <div className="page__parents">
               Linked to{' '}
               {parents.map((l) => (
                 <button key={l.id} type="button" className="link-chip" onClick={() => store.reveal(id, l.topicId)}>
                   {blockLabel(blocks[l.topicId])}
                 </button>
               ))}
-            </p>
+              {/* «+ Add link» anche nella pagina del blocco (richiesta dell'utente del 14 dicembre 2026). */}
+              <AddLink blockId={id} className="link-add" />
+            </div>
           )}
         </header>
 
