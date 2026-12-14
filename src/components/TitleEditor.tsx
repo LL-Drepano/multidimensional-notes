@@ -1,5 +1,6 @@
 import { EditorContent, useEditor } from '@tiptap/react'
 import { useEffect, useMemo } from 'react'
+import { hasContent } from '../editorContent'
 import { LinkPopover } from '../editor/LinkPopover'
 import { referencesKey } from '../editor/Reference'
 import { titleDocOf, type Block } from '../model'
@@ -37,7 +38,7 @@ export function TitleEditor({ block, className, placeholder, levels, focusNow = 
   // Il titolo cambiato altrove (in un'altra scheda dello stesso blocco o da mdnotes_for_AI) si riporta qui.
   useEffect(() => {
     if (!editor || editor.isDestroyed) return
-    if (JSON.stringify(editor.getJSON()) !== JSON.stringify(content)) {
+    if (!hasContent(editor.state.doc, editor.schema, content)) {
       editor.commands.setContent(content, { emitUpdate: false })
     }
   }, [editor, content])

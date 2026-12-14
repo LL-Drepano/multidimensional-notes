@@ -3,6 +3,7 @@ import type { JSONContent } from '@tiptap/react'
 import { askConfirmation } from '../confirm'
 import { collapseKey } from '../collapsed'
 import type { HighlightSpec } from '../highlights'
+import { keepInPlace } from '../keepInPlace'
 import { blockLabel, highlightNeedsReview, titleLevel, type Id, type Link } from '../model'
 import { linksOfBlock, linksOfTopic, positionBefore, showsInside, visibleLinksOfTopic } from '../operations'
 import { useStore } from '../store'
@@ -94,6 +95,7 @@ export function BlockCard({
   // Menu del blocco, aperto con un clic sulla maniglia «⠿».
   const [menuOpen, setMenuOpen] = useState(false)
   const handle = useRef<HTMLButtonElement>(null)
+  const head = useRef<HTMLElement>(null)
   const closeMenu = useCallback(() => setMenuOpen(false), [])
   // Menu del clic destro su un'etichetta di prospettiva: il punto del clic e l'argomento.
   const [chipMenu, setChipMenu] = useState<{ x: number; y: number; topicId: Id } | null>(null)
@@ -131,7 +133,11 @@ export function BlockCard({
     }
   }
 
-  const toggle = () => store.setCollapsed([[pageId, block.id]], !collapsed)
+  const toggle = () => {
+    // Aprendo il blocco il titolo resta dov'è: a volte la pagina si spostava e il titolo saliva (14 dicembre 2026).
+    if (collapsed && head.current) keepInPlace(head.current)
+    store.setCollapsed([[pageId, block.id]], !collapsed)
+  }
 
   /**
    * Argomenti in cui il blocco può andare trascinandolo: non sé stesso, non un
@@ -226,7 +232,7 @@ export function BlockCard({
 
   return (
     <article className={classes.join(' ')} data-block={block.id} data-link={pageLink?.id}>
-      <header className={titled ? 'block__head' : 'block__head block__head--bare'}>
+      <header ref={head} className={titled ? 'block__head' : 'block__head block__head--bare'}>
         <div className="block__gutter">
           {pageLink && (
             <button

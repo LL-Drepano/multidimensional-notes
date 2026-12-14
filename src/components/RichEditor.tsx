@@ -1,6 +1,7 @@
 import { EditorContent, useEditor, type Editor, type JSONContent } from '@tiptap/react'
 import { useEffect, useRef } from 'react'
 import { editorExtensions } from '../editorExtensions'
+import { hasContent } from '../editorContent'
 import { highlightsAtCursor, highlightsKey, type HighlightSpec } from '../highlights'
 import { LinkPopover } from '../editor/LinkPopover'
 import { referencesKey } from '../editor/Reference'
@@ -66,7 +67,7 @@ export function RichEditor({
 
   useEffect(() => {
     if (!editor || editor.isDestroyed) return
-    if (JSON.stringify(editor.getJSON()) !== JSON.stringify(content)) {
+    if (!hasContent(editor.state.doc, editor.schema, content)) {
       editor.commands.setContent(content, { emitUpdate: false })
     }
   }, [editor, content])
