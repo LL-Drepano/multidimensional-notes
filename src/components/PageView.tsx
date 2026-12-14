@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { blockLabel, type Id } from '../model'
 import { cardsOf, linksOfBlock, linksOfTopic, mentionsOf, visibleLinksOfTopic } from '../operations'
 import { useStore } from '../store'
@@ -15,6 +15,7 @@ import { PageCover } from './PageCover'
 import { PageMenu } from './PageMenu'
 import { RichEditor } from './RichEditor'
 import { TitleEditor } from './TitleEditor'
+import { SPACER_CLASS, watchSpacer } from '../pageSpacer'
 
 /** Un blocco aperto come pagina, con i blocchi collegati a lui o, se è una pagina dinamica, trovati dalla sua condizione. */
 export function PageView({ id }: { id: Id }) {
@@ -67,6 +68,9 @@ export function PageView({ id }: { id: Id }) {
       target.classList.remove('block--focus')
     }
   }, [openCount])
+
+  // Lo spazio vuoto in fondo alla pagina si accorcia quando non serve più (pageSpacer.ts).
+  useEffect(() => watchSpacer(), [])
 
   const children = useMemo(() => linksOfTopic({ blocks, links, kinds }, id), [blocks, links, kinds, id])
   const childIds = useMemo(
@@ -228,6 +232,8 @@ export function PageView({ id }: { id: Id }) {
             </ul>
           </section>
         )}
+        {/* Spazio che tiene fermo il titolo di un blocco compresso con la pagina scorsa fino in fondo. */}
+        <div className={SPACER_CLASS} aria-hidden="true" />
       </main>
     </>
   )

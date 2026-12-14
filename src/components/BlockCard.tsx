@@ -134,8 +134,9 @@ export function BlockCard({
   }
 
   const toggle = () => {
-    // Aprendo il blocco il titolo resta dov'è: a volte la pagina si spostava e il titolo saliva (14 dicembre 2026).
-    if (collapsed && head.current) keepInPlace(head.current)
+    // Il titolo resta dov'è: con la pagina scorsa fino in fondo, comprimendo il blocco la pagina
+    // risaliva e il titolo scendeva (segnalazione dell'utente del 14 dicembre 2026).
+    if (head.current) keepInPlace(head.current)
     store.setCollapsed([[pageId, block.id]], !collapsed)
   }
 
