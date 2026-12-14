@@ -257,6 +257,8 @@ export function BlockCard({
 
   const classes = ['block', 'reveal', titled ? `block--t${level}` : 'block--bare']
   if (collapsed) classes.push('block--collapsed')
+  // Un blocco che mostra solo il titolo ha sotto lo spazio dei blocchi compressi (richiesta dell'utente del 14 dicembre 2026).
+  if (!group && !block.showText && !preview) classes.push('block--title-only')
   if (group) classes.push('block--group')
   if (menuOpen) classes.push('block--menu')
 

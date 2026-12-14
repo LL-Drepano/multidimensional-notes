@@ -777,7 +777,9 @@ select:focus {
  * titolo e il testo di un blocco. Lo spazio interno (`padding`) è lo stesso
  * per i blocchi interi e compressi, così il titolo e il triangolo non si
  * spostano quando il blocco si comprime; lo spazio fra i blocchi interi è un
- * margine sotto il blocco, fuori dallo sfondo grigio.
+ * margine sotto il blocco, fuori dallo sfondo grigio. Un blocco che mostra solo
+ * il titolo perché ha «Has page text» spento non ha il margine, come un blocco
+ * compresso (richiesta dell'utente del 14 dicembre 2026).
  */
 .block {
   position: relative;
@@ -787,7 +789,7 @@ select:focus {
   transition: background-color 0.12s;
 }
 
-.block:not(.block--collapsed) {
+.block:not(.block--collapsed, .block--title-only) {
   margin-bottom: 1.1rem;
 }
 
