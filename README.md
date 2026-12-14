@@ -27,6 +27,10 @@ After every change, the app and `mdnotes_for_AI` update the folder `Documents\Mu
 
 `npm run desktop:build` creates the installer in `target\release\bundle\nsis\`. After the installation the app opens from the Start menu like any other program.
 
+## Download
+
+The Windows installer is on the [Releases](https://github.com/LL-Drepano/multidimensional-notes/releases) page: download the file ending in `-setup.exe` and open it. The installer is not signed with a code signing certificate, so Windows may show “Windows protected your PC”: choose “More info”, then “Run anyway”. The installed app updates itself (see “Updates” below).
+
 ## Updates
 
 An installed copy of the app checks the latest release of this repository at every start (file `latest.json`). When a newer version exists, it shows “Version … is available” with “Install” and “Later”; “Install” downloads the installer, checks its signature with the public key in `src-tauri/tauri.conf.json` and runs it. The app closes during the installation; the notes stay where they are.
