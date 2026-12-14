@@ -536,8 +536,12 @@ select:focus {
   background: var(--hover);
 }
 
-.page__parents .existing__input,
-.page__decor .existing__input {
+/* In una pagina senza collegamenti la riga ha solo «+ Add link»: il testo comincia sotto il titolo. */
+.page__parents > .link-add:first-child {
+  margin-left: -0.35rem;
+}
+
+.page__parents .existing__input {
   font-size: 0.85rem;
 }
 

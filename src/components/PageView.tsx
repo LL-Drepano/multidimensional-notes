@@ -106,7 +106,7 @@ export function PageView({ id }: { id: Id }) {
               <BlockIcon icon={page.icon} />
             </button>
           )}
-          {(!page.icon || !page.cover || parents.length === 0) && (
+          {(!page.icon || !page.cover) && (
             <div className="page__decor">
               {!page.icon && (
                 <button type="button" className="page__add-button" onClick={() => setPickerFor(id)}>
@@ -118,8 +118,6 @@ export function PageView({ id }: { id: Id }) {
                   ▭ Add cover
                 </button>
               )}
-              {/* Senza collegamenti, «+ Add link» compare qui, con il mouse sulla testata. */}
-              {parents.length === 0 && <AddLink blockId={id} className="page__add-button" />}
             </div>
           )}
           {picker && <IconPicker block={page} onClose={() => setPickerFor(null)} />}
@@ -127,18 +125,21 @@ export function PageView({ id }: { id: Id }) {
             <TitleEditor block={page} className="page__title" placeholder="Untitled" levels={false} />
             <PageMenu page={page} />
           </div>
-          {parents.length > 0 && (
-            <div className="page__parents">
-              Linked to{' '}
-              {parents.map((l) => (
-                <button key={l.id} type="button" className="link-chip" onClick={() => store.reveal(id, l.topicId)}>
-                  {blockLabel(blocks[l.topicId])}
-                </button>
-              ))}
-              {/* «+ Add link» anche nella pagina del blocco (richiesta dell'utente del 14 dicembre 2026). */}
-              <AddLink blockId={id} className="link-add" />
-            </div>
-          )}
+          {/* «+ Add link» anche nella pagina del blocco (richiesta dell'utente del 14 dicembre 2026), sempre sotto
+              il titolo: anche in una pagina senza collegamenti, dove la riga ha solo «+ Add link». */}
+          <div className="page__parents">
+            {parents.length > 0 && (
+              <>
+                Linked to{' '}
+                {parents.map((l) => (
+                  <button key={l.id} type="button" className="link-chip" onClick={() => store.reveal(id, l.topicId)}>
+                    {blockLabel(blocks[l.topicId])}
+                  </button>
+                ))}
+              </>
+            )}
+            <AddLink blockId={id} className="link-add" />
+          </div>
         </header>
 
         {/* Il testo della pagina si nasconde con «Has page text» nel menu «⋯»; nascosto, resta salvato. */}
