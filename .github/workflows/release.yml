@@ -1,24 +1,48 @@
-# Pubblicazione di una versione dell'app (14 dicembre 2026).
+# Pubblicazione di una versione dell'app (14 dicembre 2026; Linux aggiunto lo stesso giorno).
 #
 # Si avvia a mano, dalla scheda «Actions» di GitHub o con `gh workflow run release.yml`,
 # dopo aver alzato il numero di versione in `src-tauri/tauri.conf.json`. Compila il
-# programma di installazione per Windows, lo firma per l'aggiornamento automatico con
-# la chiave privata dei secrets del repository e crea una release in bozza, con il
-# programma di installazione e `latest.json`. La release diventa visibile a tutti, e
-# l'app installata la propone come aggiornamento, solo quando la bozza viene pubblicata.
+# programma di installazione per Windows e, per Linux, l'AppImage e il pacchetto .deb;
+# li firma per l'aggiornamento automatico con la chiave privata dei secrets del
+# repository e crea una release in bozza, con i file compilati e `latest.json`. La
+# release diventa visibile a tutti, e l'app installata la propone come aggiornamento,
+# solo quando la bozza viene pubblicata.
+#
+# Con `gh workflow run release.yml -f release=false` compila soltanto, senza creare la
+# release: i file compilati restano fra gli «artifacts» dell'esecuzione, per controllarli.
 name: Release
 
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: Create a draft release with the installers (off = only build them, as a check)
+        type: boolean
+        default: true
 
 permissions:
   contents: write
 
 jobs:
-  windows:
-    runs-on: windows-latest
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            bundles: nsis
+          # Compilato su Ubuntu 22.04, il programma funziona anche sulle distribuzioni Linux meno recenti.
+          - platform: ubuntu-22.04
+            bundles: appimage,deb
+    runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 
       - uses: actions/setup-node@v4
         with:
@@ -39,10 +63,18 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: v__VERSION__
+          # Senza tagName l'azione compila soltanto.
+          tagName: ${{ inputs.release && 'v__VERSION__' || '' }}
           releaseName: Multidimensional Notes __VERSION__
-          releaseBody: Download the file ending in `-setup.exe` and open it to install the app. Installed copies update themselves.
+          releaseBody: 'Windows: download the file ending in `-setup.exe` and open it. Linux: download the `.AppImage` file, make it executable and open it, or install the `.deb` package. Installed copies update themselves.'
           releaseDraft: true
           prerelease: false
           # Solo qui si creano i file per l'aggiornamento automatico, che richiedono la chiave privata.
-          args: --config src-tauri/tauri.release.conf.json
+          args: --config src-tauri/tauri.release.conf.json --bundles ${{ matrix.bundles }}
+
+      - name: Keep the built files of a check
+        if: ${{ !inputs.release }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: bundles-${{ runner.os }}
+          path: target/release/bundle/

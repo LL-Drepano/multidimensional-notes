@@ -29,7 +29,12 @@ After every change, the app and `mdnotes_for_AI` update the folder `Documents\Mu
 
 ## Download
 
-The Windows installer is on the [Releases](https://github.com/LL-Drepano/multidimensional-notes/releases) page: download the file ending in `-setup.exe` and open it. The installer is not signed with a code signing certificate, so Windows may show “Windows protected your PC”: choose “More info”, then “Run anyway”. The installed app updates itself (see “Updates” below).
+The installers are on the [Releases](https://github.com/LL-Drepano/multidimensional-notes/releases) page.
+
+- Windows: download the file ending in `-setup.exe` and open it. The installer is not signed with a code signing certificate, so Windows may show “Windows protected your PC”: choose “More info”, then “Run anyway”.
+- Linux: download the file ending in `.AppImage`, make it executable (`chmod +x`) and open it; on Debian, Ubuntu and similar distributions you can install the `.deb` package instead.
+
+The installed app updates itself (see “Updates” below).
 
 ## Updates
 
@@ -38,7 +43,7 @@ An installed copy of the app checks the latest release of this repository at eve
 To publish a version:
 
 1. raise `version` in `src-tauri/tauri.conf.json`;
-2. run the workflow `.github/workflows/release.yml` (`gh workflow run release.yml`, or “Run workflow” in the Actions tab): it builds the Windows installer and creates a draft release with the installer and `latest.json`;
+2. run the workflow `.github/workflows/release.yml` (`gh workflow run release.yml`, or “Run workflow” in the Actions tab): it builds the Windows installer, the Linux AppImage and the `.deb` package, and creates a draft release with them and `latest.json`. With `gh workflow run release.yml -f release=false` it only builds them, without a release, and keeps them among the artifacts of the run;
 3. check the draft and publish it. Installed copies only see published releases.
 
 The workflow signs the update with the private key in the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. The installer is not signed with a Windows code signing certificate, so Windows may show “Windows protected your PC” when it is downloaded with a browser: choose “More info”, then “Run anyway”.
@@ -52,7 +57,7 @@ npm install
 npm run desktop
 ```
 
-The first start compiles the Rust part and takes a few minutes. The data is stored in `%APPDATA%\multidimensional-notes\notes.db`; the environment variable `MDNOTES_DB` sets another file.
+On Linux you also need the WebKitGTK libraries listed in the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). The first start compiles the Rust part and takes a few minutes. The data is stored in `%APPDATA%\multidimensional-notes\notes.db` on Windows and in `~/.local/share/multidimensional-notes/notes.db` on Linux; the environment variable `MDNOTES_DB` sets another file.
 
 ## Import
 
