@@ -6,7 +6,7 @@ const USER_INPUT = ['wheel', 'keydown', 'pointerdown', 'touchstart'] as const
  * pagina si sposta (per esempio perché il browser la scorre per tenere fermo
  * un altro elemento, o perché un'immagine finisce di caricarsi più in alto),
  * la si scorre in modo che l'elemento torni dov'era. La correzione avviene
- * prima che la finestra si ridisegni, quindi lo spostamento non si vede.
+ * subito, di solito prima che la finestra si ridisegni.
  * Smette prima se l'utente usa la rotella, la tastiera, il mouse (anche
  * sulla barra di scorrimento) o il tocco.
  *
