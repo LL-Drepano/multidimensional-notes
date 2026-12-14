@@ -21,6 +21,8 @@ interface PickerProps {
   /** Se c'è, in fondo all'elenco compare «Create block “…”» con il testo scritto, quando `canCreate` lo accetta. */
   onCreate?: (title: string) => void
   canCreate?: (title: string) => boolean
+  /** Testo da mostrare quando la ricerca non trova nulla; quello predefinito è «No blocks with this name». */
+  emptyText?: (title: string) => string
   /** Chiamata dopo una scelta e quando il cursore esce dalla casella. */
   onDone?: () => void
   autoFocus?: boolean
@@ -41,6 +43,7 @@ export function BlockPicker({
   label,
   onCreate,
   canCreate,
+  emptyText,
   onDone,
   autoFocus,
   className = 'existing',
@@ -103,7 +106,9 @@ export function BlockPicker({
       />
       {open && (
         <ul className={above ? 'existing__results existing__results--above' : 'existing__results'} role="listbox">
-          {choices.length === 0 && <li className="existing__none">No blocks with this name</li>}
+          {choices.length === 0 && (
+            <li className="existing__none">{emptyText?.(title) ?? 'No blocks with this name'}</li>
+          )}
           {choices.map((c, i) => (
             <li key={'block' in c ? c.block.id : 'create'} role="option" aria-selected={i === active}>
               <button

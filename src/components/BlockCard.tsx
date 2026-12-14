@@ -205,6 +205,10 @@ export function BlockCard({
           // Come per le etichette: se nessun blocco ha già quel titolo, si crea la pagina e vi si collega il blocco.
           onCreate={(title) => store.linkToNewPage(block.id, title)}
           canCreate={(title) => !titleTaken({ blocks, links, kinds }, title)}
+          emptyText={(title) => {
+            const same = blockLinks.find((l) => blocks[l.topicId]?.title.trim().toLowerCase() === title.toLowerCase())
+            return same ? `Already linked to “${blocks[same.topicId].title}”` : 'No blocks with this name'
+          }}
           onDone={closeAdding}
           placeholder="Page to link to…"
           label="Add link"
