@@ -104,57 +104,6 @@ export function linksOfBlock(data: Data, blockId: Id): Link[] {
 }
 
 /**
- * Dove si vede un argomento: la catena che va dalla pagina che lo mostra fino
- * all'argomento stesso, passando per i gruppi che lo contengono. Un argomento
- * che non è un gruppo è una pagina: la catena è solo lui. Un gruppo si vede
- * dentro un suo argomento: `preferred` (di solito la pagina aperta) se la
- * catena può partire da lì, altrimenti il primo in ordine di titolo.
- * Per esempio [Informatica, Argomenti prioritari] per il gruppo «Argomenti
- * prioritari» della pagina Informatica.
- */
-export function topicPath(data: Data, topicId: Id, preferred?: Id | null): Id[] {
-  return pathOf(data, topicId, preferred, []) ?? [topicId]
-}
-
-/**
- * Catena di `topicPath`; null se l'argomento è un gruppo già incontrato
- * (`seen`): un gruppo che contiene sé stesso non porta a nessuna pagina.
- * Un gruppo che non è dentro nessun argomento si apre come pagina.
- */
-function pathOf(data: Data, topicId: Id, preferred: Id | null | undefined, seen: Id[]): Id[] | null {
-  if (!data.blocks[topicId]?.isGroup) return [topicId]
-  if (seen.includes(topicId)) return null
-  const paths = linksOfBlock(data, topicId)
-    .map((l) => pathOf(data, l.topicId, preferred, [...seen, topicId]))
-    .filter((p): p is Id[] => p !== null)
-  const path = paths.find((p) => p[0] === preferred) ?? paths[0]
-  return path ? [...path, topicId] : [topicId]
-}
-
-/**
- * Dove mostrare un blocco aperto dalla ricerca, dal grafo, dall'elenco di
- * tutti i blocchi: la catena di `topicPath` del suo
- * argomento, se il blocco è un gruppo oppure non contiene altri blocchi, e
- * non è una pagina fissata o dinamica. Fra gli argomenti del blocco si
- * sceglie quello che si vede in `preferred` (di solito la pagina aperta),
- * altrimenti il primo in ordine di titolo. Null: il blocco si apre come
- * pagina a sé.
- */
-export function blockPath(data: Data, blockId: Id, preferred?: Id | null): Id[] | null {
-  const block = data.blocks[blockId]
-  if (!block || block.pinned || block.condition) return null
-  if (!block.isGroup && linksOfTopic(data, blockId).length > 0) return null
-  const all = linksOfBlock(data, blockId)
-    .map((l) => pathOf(data, l.topicId, preferred, [blockId]))
-    .filter((p): p is Id[] => p !== null)
-  // Un blocco dentro un gruppo è collegato anche alla pagina del gruppo, dove però si vede solo dentro il gruppo.
-  const shown = all.filter((p) => visibleLinksOfTopic(data, p[p.length - 1]).some((l) => l.blockId === blockId))
-  const paths = shown.length > 0 ? shown : all
-  if (paths.length === 0) return null
-  return paths.find((p) => p[0] === preferred) ?? paths[0]
-}
-
-/**
  * Schede mostrate da un elenco di blocchi dentro l'argomento `topicId`: le
  * schede dei blocchi e, per ogni gruppo, quelle dei blocchi che mostra dentro
  * di sé. `outer` sono la pagina e i gruppi che contengono l'elenco: un gruppo

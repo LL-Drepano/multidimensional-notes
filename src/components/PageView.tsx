@@ -215,7 +215,7 @@ export function PageView({ id }: { id: Id }) {
             <ul className="page__mentions-list">
               {mentions.map((b) => (
                 <li key={b.id}>
-                  <button type="button" className="link-chip" onClick={() => store.show(b.id)}>
+                  <button type="button" className="link-chip" onClick={() => store.open(b.id)}>
                     {blockLabel(b)}
                   </button>
                 </li>

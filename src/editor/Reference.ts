@@ -33,7 +33,7 @@ function openableMark(view: EditorView, pos: number): PmMark | undefined {
 export function openMark(mark: PmMark) {
   if (mark.type.name === 'reference') {
     const id = mark.attrs.id as string
-    if (exists(id)) useStore.getState().show(id)
+    if (exists(id)) useStore.getState().open(id)
   } else if (mark.type.name === 'link' && mark.attrs.href) {
     openUrl(mark.attrs.href as string).catch((e: unknown) => useStore.setState({ error: `cannot open the link: ${String(e)}` }))
   }

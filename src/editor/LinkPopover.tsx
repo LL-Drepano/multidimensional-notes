@@ -48,7 +48,7 @@ export function LinkPopover({ editor }: { editor: Editor }) {
           <span className={target ? 'link-popover__target' : 'link-popover__target link-popover__target--broken'}>
             {target ? `↗ ${blockLabel(target)}` : 'Deleted block'}
           </span>
-          {button('Open', () => state.reference && useStore.getState().show(state.reference), !target)}
+          {button('Open', () => state.reference && useStore.getState().open(state.reference), !target)}
           {button('Remove', () => editor.chain().focus().unsetReference().run())}
         </>
       ) : (

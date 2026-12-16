@@ -57,16 +57,9 @@ interface State extends Data {
    */
   open: (id: Id, focus?: Id) => void
   /**
-   * Mostra un blocco: se il blocco è dentro una pagina e non contiene altri
-   * blocchi (o è un gruppo), apre la pagina che lo contiene, con il blocco e i
-   * gruppi che lo contengono espansi e il blocco al centro dello schermo
-   * (vedi operations.blockPath); altrimenti lo apre come pagina.
-   */
-  show: (id: Id) => void
-  /**
-   * Apre la pagina in cui si vede l'argomento `topicId` (lui stesso, o la
-   * pagina che contiene il gruppo `topicId`), con il blocco `blockId` al
-   * centro dello schermo e i gruppi che lo contengono espansi.
+   * Apre come pagina l'argomento `topicId`, anche se è un gruppo, con il
+   * blocco `blockId` al centro dello schermo e i gruppi della pagina che lo
+   * contengono espansi.
    */
   reveal: (blockId: Id, topicId: Id) => void
   /** Blocco da mettere al centro dello schermo nella pagina aperta; null: la pagina si mostra dall'inizio. */
@@ -304,22 +297,12 @@ export const useStore = create<State>()((set, get) => {
         openCount: s.openCount + 1,
       })
     },
-    show: (id) => {
-      const s = get()
-      const path = ops.blockPath(data(s), id, s.view === 'page' ? s.currentId : null)
-      if (!path) return s.open(id)
-      s.setCollapsed(cardsAlong([...path, id]), false)
-      s.open(path[0], id)
-    },
     reveal: (blockId, topicId) => {
       const s = get()
-      // Se l'argomento mostra il blocco dentro un suo gruppo, si aprono anche i gruppi.
-      const path = [
-        ...ops.topicPath(data(s), topicId, s.view === 'page' ? s.currentId : null),
-        ...ops.groupsAround(data(s), topicId, blockId),
-      ]
-      s.setCollapsed(cardsAlong(path), false)
-      s.open(path[0], blockId)
+      // Si apre l'argomento stesso, non la pagina che contiene il gruppo (richiesta dell'utente del 16 dicembre
+      // 2026); se l'argomento mostra il blocco dentro un suo gruppo, si aprono anche i gruppi.
+      s.setCollapsed(cardsAlong([topicId, ...ops.groupsAround(data(s), topicId, blockId)]), false)
+      s.open(topicId, blockId)
     },
     undo: () => {
       const stack = get().undoStack

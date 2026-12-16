@@ -15,39 +15,13 @@ describe('dati mostrati dall\'interfaccia', () => {
     ])
   })
 
-  it('un blocco senza blocchi propri si mostra nella pagina che lo contiene', () => {
-    const data = demoData()
-    // Fra le pagine che contengono il blocco, la prima in ordine di titolo o quella preferita.
-    expect(ops.blockPath(data, 'transformer')).toEqual(['machine-learning'])
-    expect(ops.blockPath(data, 'transformer', 'python')).toEqual(['python'])
-    expect(ops.blockPath(data, 'transformer', 'altra')).toEqual(['machine-learning'])
-    // Si aprono come pagine a sé: una pagina con blocchi, un blocco che non è in
-    // nessuna pagina, una pagina fissata o dinamica.
-    expect(ops.blockPath(data, 'python')).toBeNull()
-    expect(ops.blockPath(withBlock(data, { id: 'solo' }), 'solo')).toBeNull()
-    let other = withLink(withBlock(data, { id: 'fissata', pinned: true }), 'fissata', 'python')
-    expect(ops.blockPath(other, 'fissata')).toBeNull()
-    other = withLink(withBlock(data, { id: 'dinamica', condition: { mode: 'all', rules: [] } }), 'dinamica', 'python')
-    expect(ops.blockPath(other, 'dinamica')).toBeNull()
-  })
-
-  it('un blocco dentro un gruppo si mostra nella pagina del gruppo', () => {
+  it('un gruppo mostra i suoi blocchi, anche dentro altri gruppi', () => {
     // Python contiene il gruppo «priorità», che contiene il gruppo «interno», che contiene «foglia».
     let data = withLink(withBlock(demoData(), { id: 'priorita', isGroup: true }), 'priorita', 'python')
     data = withLink(withBlock(data, { id: 'interno', isGroup: true }), 'interno', 'priorita')
     data = withLink(withBlock(data, { id: 'foglia' }), 'foglia', 'interno')
-    expect(ops.topicPath(data, 'interno')).toEqual(['python', 'priorita', 'interno'])
-    expect(ops.blockPath(data, 'foglia')).toEqual(['python', 'priorita', 'interno'])
-    // Un gruppo si mostra nella pagina che lo contiene anche se contiene altri blocchi.
-    expect(ops.blockPath(data, 'priorita')).toEqual(['python'])
-    // Con più pagine si sceglie quella preferita.
-    data = withLink(data, 'priorita', 'matematica')
-    expect(ops.blockPath(data, 'foglia')).toEqual(['matematica', 'priorita', 'interno'])
-    expect(ops.blockPath(data, 'foglia', 'python')).toEqual(['python', 'priorita', 'interno'])
-    // Un gruppo che contiene sé stesso non fa girare la ricerca all'infinito.
+    // «interno» contiene anche «priorità», cioè il gruppo che lo contiene.
     data = withLink(data, 'priorita', 'interno')
-    expect(ops.blockPath(data, 'foglia', 'python')).toEqual(['python', 'priorita', 'interno'])
-    expect(ops.blockPath(data, 'foglia')).toEqual(['matematica', 'priorita', 'interno'])
     expect(ops.showsInside(data, 'priorita', 'foglia')).toBe(true)
     expect(ops.showsInside(data, 'priorita', 'python')).toBe(false)
     // Un blocco normale non mostra niente dentro di sé.
@@ -93,8 +67,7 @@ describe('dati mostrati dall\'interfaccia', () => {
     const visible = (topic: string) => ops.visibleLinksOfTopic(data, topic).map((l) => l.blockId)
     expect(visible('hardware')).toEqual(['drive', 'cpu'])
     expect(visible('drive')).toEqual(['hdd', 'ssd'])
-    // Aperto dalla ricerca o dal grafo, l'HDD si mostra dentro il gruppo; anche dal collegamento a Hardware.
-    expect(ops.blockPath(data, 'hdd')).toEqual(['hardware', 'drive'])
+    // Dal collegamento a Hardware («Go to “Hardware”») l'HDD si mostra dentro il gruppo.
     expect(ops.groupsAround(data, 'hardware', 'hdd')).toEqual(['drive'])
     expect(ops.groupsAround(data, 'hardware', 'cpu')).toEqual([])
     // La posizione di un trascinamento conta anche i collegamenti che non si vedono: prima della CPU è la 3.
