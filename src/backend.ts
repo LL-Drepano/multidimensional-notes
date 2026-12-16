@@ -24,14 +24,20 @@ export interface Backend {
   createPage(title: string): Promise<{ data: Data; id: Id }>
   /**
    * Crea un blocco vuoto nella pagina: in fondo, oppure nella posizione
-   * indicata (contando da 0). Con `group` il blocco è un gruppo.
+   * indicata (contando da 0). Con `group` il blocco mostra i suoi blocchi in
+   * quella pagina («+ New group»).
    */
   createBlockIn(topicId: Id, position?: number, group?: boolean): Promise<{ data: Data; id: Id }>
   setContent(id: Id, content: JSONContent): Promise<void>
   /** Titolo con la sua formattazione; il testo semplice del titolo lo ricava il backend. */
   setTitleDoc(id: Id, doc: JSONContent): Promise<void>
-  /** Rende il blocco un gruppo o lo fa tornare un blocco normale. */
-  setGroup(id: Id, group: boolean): Promise<Data>
+  /**
+   * Interruttore «Show its blocks here» del blocco nella pagina dell'argomento
+   * del collegamento. Restituisce anche i collegamenti tolti spegnendolo (i
+   * blocchi che non si vedono più dentro un altro blocco), da rimettere con
+   * restoreLinks.
+   */
+  setShowBlocks(linkId: Id, show: boolean): Promise<{ data: Data; removed: Link[] }>
   setPinned(id: Id, pinned: boolean): Promise<Data>
   setShowText(id: Id, show: boolean): Promise<Data>
   setShowGraph(id: Id, show: boolean): Promise<Data>
@@ -51,9 +57,14 @@ export interface Backend {
   link(blockId: Id, topicId: Id): Promise<Data>
   /** Crea una pagina, non fissata, con il titolo indicato e vi collega il blocco. */
   linkToNewPage(blockId: Id, title: string): Promise<{ data: Data; id: Id }>
-  unlink(linkId: Id): Promise<Data>
-  /** Rimette un collegamento tolto, nella stessa posizione e con la stessa prospettiva. */
-  restoreLink(link: Link): Promise<Data>
+  /**
+   * Toglie il blocco dagli argomenti indicati (la pagina e i blocchi della
+   * pagina che lo contengono) e, dalle pagine, i blocchi che così non si
+   * vedono più dentro un altro blocco. Restituisce anche tutti i collegamenti tolti.
+   */
+  removeFromPage(blockId: Id, topicIds: Id[]): Promise<{ data: Data; removed: Link[] }>
+  /** Rimette dei collegamenti tolti, nella stessa posizione e con la stessa prospettiva. */
+  restoreLinks(links: Link[]): Promise<Data>
   setPerspective(linkId: Id, perspective: string): Promise<void>
   setLinkKind(linkId: Id, kind: string): Promise<Data>
   /** Rinomina un tipo di collegamento ovunque; se il nome nuovo c'è già, i due tipi diventano uno. */
@@ -98,7 +109,7 @@ export const backend: Backend = {
     invoke('create_block_in', { topicId, position: position ?? null, group: group ?? false }),
   setContent: (id, content) => invoke('set_content', { id, content }),
   setTitleDoc: (id, doc) => invoke('set_title_doc', { id, doc }),
-  setGroup: (id, group) => invoke('set_group', { id, group }),
+  setShowBlocks: (linkId, show) => invoke('set_show_blocks', { linkId, show }),
   setPinned: (id, pinned) => invoke('set_pinned', { id, pinned }),
   setShowText: (id, show) => invoke('set_show_text', { id, show }),
   setShowGraph: (id, show) => invoke('set_show_graph', { id, show }),
@@ -125,8 +136,8 @@ export const backend: Backend = {
   copyFile: async (path) => `files/${await invoke<string>('copy_file', { path })}`,
   link: (blockId, topicId) => invoke('link', { blockId, topicId }),
   linkToNewPage: (blockId, title) => invoke('link_to_new_page', { blockId, title }),
-  unlink: (linkId) => invoke('unlink', { linkId }),
-  restoreLink: (link) => invoke('restore_link', { link }),
+  removeFromPage: (blockId, topicIds) => invoke('remove_from_page', { blockId, topicIds }),
+  restoreLinks: (links) => invoke('restore_links', { links }),
   setPerspective: (linkId, perspective) => invoke('set_perspective', { linkId, perspective }),
   setLinkKind: (linkId, kind) => invoke('set_link_kind', { linkId, kind }),
   renameKind: (old, name) => invoke('rename_kind', { old, new: name }),

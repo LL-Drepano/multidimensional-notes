@@ -16,18 +16,24 @@ describe('dati mostrati dall\'interfaccia', () => {
   })
 
   it('un gruppo mostra i suoi blocchi, anche dentro altri gruppi', () => {
-    // Python contiene il gruppo «priorità», che contiene il gruppo «interno», che contiene «foglia».
-    let data = withLink(withBlock(demoData(), { id: 'priorita', isGroup: true }), 'priorita', 'python')
-    data = withLink(withBlock(data, { id: 'interno', isGroup: true }), 'interno', 'priorita')
+    // Python contiene il gruppo «priorità», che contiene il gruppo «interno», che contiene «foglia»; un gruppo è
+    // un blocco con l'interruttore «Show its blocks here» acceso nella pagina.
+    let data = withLink(withBlock(demoData(), { id: 'priorita' }), 'priorita', 'python', '', true)
+    data = withLink(withBlock(data, { id: 'interno' }), 'interno', 'priorita', '', true)
     data = withLink(withBlock(data, { id: 'foglia' }), 'foglia', 'interno')
+    // I collegamenti alla pagina e al gruppo esterno, come li aggiunge la libreria Rust.
+    data = withLink(data, 'interno', 'python', '', true)
+    data = withLink(data, 'foglia', 'priorita')
+    data = withLink(data, 'foglia', 'python')
     // «interno» contiene anche «priorità», cioè il gruppo che lo contiene.
     data = withLink(data, 'priorita', 'interno')
     expect(ops.showsInside(data, 'priorita', 'foglia')).toBe(true)
     expect(ops.showsInside(data, 'priorita', 'python')).toBe(false)
     // Un blocco normale non mostra niente dentro di sé.
     expect(ops.showsInside(data, 'python', 'transformer')).toBe(false)
+    expect([...ops.insideOf(data, 'python')].sort()).toEqual(['foglia', 'interno'])
     // Le schede della pagina comprendono quelle dentro i gruppi, senza ripetere un gruppo dentro sé stesso.
-    const blocks = ops.linksOfTopic(data, 'python').map((l) => l.blockId)
+    const blocks = ops.visibleLinksOfTopic(data, 'python').map((l) => l.blockId)
     expect(ops.cardsOf(data, 'python', blocks, ['python'])).toEqual([
       ['python', 'transformer'],
       ['python', 'priorita'],
@@ -37,8 +43,43 @@ describe('dati mostrati dall\'interfaccia', () => {
     ])
   })
 
+  it("l'interruttore «Show its blocks here» vale solo nella sua pagina", () => {
+    // RAM mostra i suoi blocchi in Hardware e solo titolo e testo in Informatica.
+    let data = withBlock(withBlock(demoData(), { id: 'hardware' }), { id: 'informatica' })
+    data = withLink(withBlock(data, { id: 'ram' }), 'ram', 'hardware', '', true)
+    data = withLink(data, 'ram', 'informatica')
+    data = withLink(withLink(withBlock(data, { id: 'ddr4' }), 'ddr4', 'ram'), 'ddr4', 'hardware')
+    expect(ops.showsBlocks(data, 'ram', 'hardware')).toBe(true)
+    expect(ops.showsBlocks(data, 'ram', 'informatica')).toBe(false)
+    expect(ops.showsBlocksSomewhere(data, 'ram')).toBe(true)
+    expect(ops.showsBlocksSomewhere(data, 'ddr4')).toBe(false)
+    expect(ops.visibleLinksOfTopic(data, 'hardware').map((l) => l.blockId)).toEqual(['ram'])
+    expect(ops.cardsOf(data, 'hardware', ['ram'], ['hardware'])).toEqual([
+      ['hardware', 'ram'],
+      ['ram', 'ddr4'],
+    ])
+    expect(ops.cardsOf(data, 'informatica', ['ram'], ['informatica'])).toEqual([['informatica', 'ram']])
+    const on = ops.setShowBlocks(data, 'ram-informatica', true)
+    expect(on.links['ram-informatica'].showBlocks).toBe(true)
+    expect(data.links['ram-informatica'].showBlocks).toBe(false)
+
+    // Memoria mostra RAM in Hardware, e RAM mostra la DDR4 nella pagina Memoria ma non in Hardware: in Hardware,
+    // dentro Memoria, c'è solo RAM, anche se la DDR4 è collegata anche a Memoria.
+    data = withLink(withBlock(data, { id: 'memoria' }), 'memoria', 'hardware', '', true)
+    data = withLink(data, 'ram', 'memoria', '', true)
+    data = withLink(data, 'ddr4', 'memoria')
+    data = ops.setShowBlocks(data, 'ram-hardware', false)
+    const visible = (topic: string) => ops.visibleLinksOfTopic(data, topic).map((l) => l.blockId)
+    expect(visible('memoria')).toEqual(['ram'])
+    expect(ops.cardsOf(data, 'hardware', ['memoria'], ['hardware'])).toEqual([
+      ['hardware', 'memoria'],
+      ['memoria', 'ram'],
+    ])
+    expect(ops.groupsAround(data, 'hardware', 'ram')).toEqual(['memoria'])
+  })
+
   it('un blocco si sposta in un gruppo e ne esce', () => {
-    let data = withLink(withBlock(demoData(), { id: 'gruppo', isGroup: true }), 'gruppo', 'python')
+    let data = withLink(withBlock(demoData(), { id: 'gruppo' }), 'gruppo', 'python', '', true)
     data = withLink(withBlock(data, { id: 'a' }), 'a', 'python')
     const order = (d: typeof data, topic: string) => ops.linksOfTopic(d, topic).map((l) => [l.blockId, l.order])
     const link = ops.linksOfTopic(data, 'python')[0]
@@ -61,7 +102,7 @@ describe('dati mostrati dall\'interfaccia', () => {
   it('un blocco dentro un gruppo è collegato anche alla pagina, dove si vede solo dentro il gruppo', () => {
     // Hardware contiene il gruppo Drive con HDD e SSD, collegati anche a Hardware come fa la libreria Rust.
     let data = withBlock(demoData(), { id: 'hardware', title: 'Hardware' })
-    data = withLink(withBlock(data, { id: 'drive', isGroup: true }), 'drive', 'hardware')
+    data = withLink(withBlock(data, { id: 'drive' }), 'drive', 'hardware', '', true)
     for (const id of ['hdd', 'ssd']) data = withLink(withLink(withBlock(data, { id }), id, 'drive'), id, 'hardware')
     data = withLink(withBlock(data, { id: 'cpu' }), 'cpu', 'hardware')
     const visible = (topic: string) => ops.visibleLinksOfTopic(data, topic).map((l) => l.blockId)
@@ -120,12 +161,6 @@ describe('dati mostrati dall\'interfaccia', () => {
     expect(order(ops.moveLinkTo(ops.moveLinkTo(data, link.id, 0), link.id, 99))).toEqual(['transformer', 'a', 'b'])
     // I dati ricevuti non cambiano.
     expect(order(data)).toEqual(['transformer', 'a', 'b'])
-  })
-
-  it('un blocco con il titolo nascosto che diventa un gruppo mostra di nuovo il titolo', () => {
-    const data = withBlock(demoData(), { id: 'nota', showTitle: false })
-    expect(ops.setGroup(data, 'nota', true).blocks.nota).toMatchObject({ isGroup: true, showTitle: true })
-    expect(ops.setGroup(data, 'nota', false).blocks.nota.showTitle).toBe(false)
   })
 
   it('i riferimenti nel testo si trovano e le pagine da citare si filtrano per titolo', () => {

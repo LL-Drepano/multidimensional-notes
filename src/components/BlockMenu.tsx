@@ -2,44 +2,58 @@ import { computePosition, flip, offset, shift } from '@floating-ui/dom'
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 import { askConfirmation } from '../confirm'
 import { blockLabel, type Block, type Id, type Link } from '../model'
+import { linksOfTopic, showsBlocksSomewhere } from '../operations'
 import { useStore } from '../store'
 import { Switch } from './Switch'
 
 /**
  * Menu di un blocco, aperto con un clic sulla maniglia «⠿» a sinistra del
  * titolo, come in Notion (richiesta dell'utente del 10 dicembre 2026): apre
- * il blocco come pagina, lo trasforma in gruppo o in blocco normale, lo toglie
- * dalla pagina, lo elimina. Si chiude con un clic fuori, con Esc o dopo una
- * scelta. «Remove from this page» toglie il blocco dalla pagina e dai gruppi
- * della pagina che lo contengono (`outer`), perché un blocco dentro un
- * gruppo è collegato anche alla pagina del gruppo. Gli interruttori «Has
- * title» e «Has page text» (richiesta dell'utente del 12 dicembre 2026)
- * nascondono il titolo o il testo del blocco; almeno uno dei due resta
- * acceso, e i gruppi mostrano sempre il titolo. «Add icon», o «Edit icon» se
- * il blocco ha già un'icona (richiesta dell'utente del 14 dicembre 2026), apre
- * la scelta dell'icona sotto il titolo; c'è solo se il titolo si vede (`onIcon`).
+ * il blocco come pagina, lo toglie dalla pagina, lo elimina. Si chiude con un
+ * clic fuori, con Esc o dopo una scelta. «Remove from this page» toglie il
+ * blocco dalla pagina e dai blocchi della pagina che lo contengono (`outer`),
+ * perché un blocco mostrato dentro un altro è collegato anche alla pagina;
+ * la libreria Rust toglie dalla pagina anche i blocchi che il blocco vi
+ * mostrava dentro di sé. «Delete» non si può premere se il blocco contiene
+ * altri blocchi (richiesta dell'utente del 16 dicembre 2026). Gli
+ * interruttori «Has title» e «Has page text» (richiesta dell'utente del 12
+ * dicembre 2026) nascondono il titolo o il testo del blocco; almeno uno dei
+ * due resta acceso, e un blocco che mostra i suoi blocchi in una pagina
+ * mostra sempre il titolo. L'interruttore «Show its blocks here» (richiesta
+ * dell'utente del 16 dicembre 2026, al posto di «Turn into group») vale solo
+ * nella pagina aperta: è quello del collegamento del blocco alla pagina
+ * (`placeLink`). «Add icon», o «Edit icon» se il blocco ha già un'icona
+ * (richiesta dell'utente del 14 dicembre 2026), apre la scelta dell'icona
+ * sotto il titolo; c'è solo se il titolo si vede (`onIcon`).
  */
 export function BlockMenu({
   anchor,
   block,
   pageLink,
+  placeLink,
   outer,
-  group,
   onIcon,
   onClose,
 }: {
   anchor: RefObject<HTMLElement | null>
   block: Block
   pageLink?: Link
-  /** Pagina e gruppi che contengono la scheda, dalla pagina al gruppo più interno. */
+  /** Collegamento del blocco alla pagina aperta, che contiene il suo interruttore «Show its blocks here». */
+  placeLink?: Link
+  /** Pagina e blocchi che contengono la scheda, dalla pagina al blocco più interno. */
   outer: Id[]
-  group: boolean
   /** Apre la scelta dell'icona del blocco. */
   onIcon?: () => void
   onClose: () => void
 }) {
   const menu = useRef<HTMLDivElement>(null)
   const store = useStore.getState()
+  const data = { blocks: store.blocks, links: store.links, kinds: store.kinds }
+  const showsBlocks = !!placeLink?.showBlocks
+  // Un blocco che mostra i suoi blocchi in una pagina mostra sempre il titolo.
+  const titleNeeded = showsBlocksSomewhere(data, block.id)
+  // Un blocco che contiene altri blocchi non si elimina (16 dicembre 2026).
+  const hasBlocks = linksOfTopic(data, block.id).length > 0
 
   // Il menu va sotto la maniglia, o sopra se sotto non c'è spazio nella finestra.
   useLayoutEffect(() => {
@@ -68,11 +82,12 @@ export function BlockMenu({
     }
   }, [anchor, onClose])
 
-  const item = (label: string, title: string, run: () => void, className = '') => (
+  const item = (label: string, title: string, run: () => void, className = '', note = '') => (
     <button
       type="button"
       role="menuitem"
       title={title}
+      disabled={!!note}
       className={`slash-menu__item ${className}`}
       onClick={() => {
         onClose()
@@ -80,19 +95,13 @@ export function BlockMenu({
       }}
     >
       {label}
+      {note && <span className="block-menu__note">{note}</span>}
     </button>
   )
 
   return (
     <div ref={menu} className="turn-into block-menu" role="menu">
       {item('Open as a page', 'Open the block as a page', () => store.open(block.id))}
-      {item(
-        group ? 'Turn into normal block' : 'Turn into group',
-        group
-          ? 'The blocks of the group stay linked to it and to this page, where they then appear one by one'
-          : 'The block becomes a group: it shows its blocks inside it and collapses to its title',
-        () => store.setGroup(block.id, !group),
-      )}
       {onIcon &&
         item(
           block.icon ? 'Edit icon' : 'Add icon',
@@ -100,19 +109,19 @@ export function BlockMenu({
           onIcon,
         )}
       <div className="block-menu__line" role="separator" />
-      {!group && (
-        <Switch
-          label="Has title"
-          title={
-            block.showTitle && !block.showText
+      <Switch
+        label="Has title"
+        title={
+          block.showTitle && titleNeeded
+            ? 'This block shows its blocks on a page, so its title must stay visible'
+            : block.showTitle && !block.showText
               ? 'The text of this block is hidden, so its title must stay visible'
               : 'When off, the block shows only its text, always open, like the text of a page; the title stays saved and is still the name of the block'
-          }
-          on={block.showTitle}
-          disabled={block.showTitle && !block.showText}
-          onChange={(on) => store.setShowTitle(block.id, on)}
-        />
-      )}
+        }
+        on={block.showTitle}
+        disabled={block.showTitle && (titleNeeded || !block.showText)}
+        onChange={(on) => store.setShowTitle(block.id, on)}
+      />
       <Switch
         label="Has page text"
         title={
@@ -121,24 +130,40 @@ export function BlockMenu({
             : 'Show the text of the block under its title; when hidden, the text stays saved'
         }
         on={block.showText}
-        disabled={block.showText && !block.showTitle && !group}
+        disabled={block.showText && !block.showTitle}
         onChange={(on) => store.setShowText(block.id, on)}
       />
+      {placeLink && (
+        <Switch
+          label="Show its blocks here"
+          title={
+            !block.showTitle && !showsBlocks
+              ? 'Turn on “Has title” first: a block that shows its blocks must show its title'
+              : showsBlocks
+                ? 'Only on this page: when off, the block shows only its title and text here, and the blocks it shows inside itself leave this page'
+                : 'Only on this page: show inside the block, indented, the blocks it contains, like a group'
+          }
+          on={showsBlocks}
+          disabled={!block.showTitle && !showsBlocks}
+          onChange={(on) => store.setShowBlocks(placeLink.id, on)}
+        />
+      )}
       <div className="block-menu__line" role="separator" />
       {pageLink &&
-        item('Remove from this page', 'The block stays on its other pages', () =>
-          store.removeFromPage(block.id, [...new Set([...outer, pageLink.topicId])]),
+        item(
+          'Remove from this page',
+          'The block stays on its other pages; the blocks it shows inside itself here leave this page too',
+          () => store.removeFromPage(block.id, [...new Set([...outer, pageLink.topicId])]),
         )}
       {item(
         'Delete',
-        'Delete the block from every page',
+        hasBlocks ? 'A block that contains other blocks cannot be deleted' : 'Delete the block from every page',
         async () => {
-          const inside = group ? ' The blocks of the group are not deleted: they stay on the pages of the group.' : ''
-          const message = `Delete “${blockLabel(block)}” from every page?${inside} You can undo with Ctrl+Z.`
-          if (await askConfirmation(group ? 'Delete the group?' : 'Delete the block?', message, 'Delete'))
-            store.deleteBlock(block.id)
+          const message = `Delete “${blockLabel(block)}” from every page? You can undo with Ctrl+Z.`
+          if (await askConfirmation('Delete the block?', message, 'Delete')) store.deleteBlock(block.id)
         },
         'block-menu__danger',
+        hasBlocks ? 'Remove the blocks it contains first' : '',
       )}
     </div>
   )

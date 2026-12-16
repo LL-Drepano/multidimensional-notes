@@ -18,41 +18,112 @@ export function linksOfTopic(data: Data, topicId: Id): Link[] {
     .sort((a, b) => a.order - b.order)
 }
 
+/** Collegamenti di ogni argomento e interruttori «Show its blocks here», calcolati una volta per dati. */
+interface Layout {
+  byTopic: Map<Id, Link[]>
+  /** Per ogni blocco, le pagine in cui mostra i suoi blocchi. */
+  expanded: Map<Id, Set<Id>>
+  /** Blocchi che ogni pagina mostra dentro altri blocchi, già calcolati. */
+  inside: Map<Id, Set<Id>>
+}
+
+const layouts = new WeakMap<Data['links'], WeakMap<Data['blocks'], Layout>>()
+
+function layoutOf(data: Data): Layout {
+  let byBlocks = layouts.get(data.links)
+  if (!byBlocks) {
+    byBlocks = new WeakMap()
+    layouts.set(data.links, byBlocks)
+  }
+  let layout = byBlocks.get(data.blocks)
+  if (!layout) {
+    const byTopic = new Map<Id, Link[]>()
+    const expanded = new Map<Id, Set<Id>>()
+    for (const l of Object.values(data.links)) {
+      if (!data.blocks[l.blockId] || !data.blocks[l.topicId]) continue
+      byTopic.set(l.topicId, [...(byTopic.get(l.topicId) ?? []), l])
+      if (l.showBlocks) expanded.set(l.blockId, new Set([...(expanded.get(l.blockId) ?? []), l.topicId]))
+    }
+    for (const links of byTopic.values()) links.sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
+    layout = { byTopic, expanded, inside: new Map() }
+    byBlocks.set(data.blocks, layout)
+  }
+  return layout
+}
+
+/** Vero se il blocco, nella pagina `pageId`, mostra dentro di sé i suoi blocchi (interruttore «Show its blocks here»). */
+export function showsBlocks(data: Data, blockId: Id, pageId: Id): boolean {
+  return !!layoutOf(data).expanded.get(blockId)?.has(pageId)
+}
+
+/** Vero se il blocco mostra i suoi blocchi in almeno una pagina: allora deve mostrare il titolo. */
+export function showsBlocksSomewhere(data: Data, blockId: Id): boolean {
+  return layoutOf(data).expanded.has(blockId)
+}
+
 /**
- * Collegamenti dei blocchi che si vedono nella pagina di un argomento, in
- * ordine: tutti tranne quelli dei blocchi che si vedono già dentro un gruppo
- * della stessa pagina. Un blocco entrato in un gruppo resta infatti
- * collegato anche alla pagina del gruppo, ma lì si vede solo dentro il
- * gruppo (come `visible_links` in Rust).
+ * Blocchi che la pagina `pageId` mostra dentro altri blocchi, a ogni livello.
+ * Un blocco con l'interruttore acceso nella pagina mostra dentro di sé i
+ * blocchi che si vedono nella sua pagina; ognuno di questi, se ha
+ * l'interruttore acceso nella stessa pagina, mostra a sua volta i suoi (come
+ * `Layout::inside` in Rust).
  */
-export function visibleLinksOfTopic(data: Data, topicId: Id): Link[] {
-  const links = linksOfTopic(data, topicId)
-  const isGroup = (id: Id) => !!data.blocks[id]?.isGroup
+export function insideOf(data: Data, pageId: Id): Set<Id> {
+  const cut = { value: false }
+  return insideWith(layoutOf(data), pageId, [], cut)
+}
+
+function insideWith(layout: Layout, page: Id, stack: Id[], cut: { value: boolean }): Set<Id> {
+  const known = layout.inside.get(page)
+  if (known) return known
+  // Una pagina che si vede dentro sé stessa (con collegamenti fatti a mano): il giro si interrompe.
+  if (stack.includes(page)) {
+    cut.value = true
+    return new Set()
+  }
+  const outerCut = cut.value
+  cut.value = false
+  const shows = (id: Id) => !!layout.expanded.get(id)?.has(page)
   const inside = new Set<Id>()
-  for (const link of links) {
+  for (const link of layout.byTopic.get(page) ?? []) {
     const root = link.blockId
-    if (inside.has(root) || !isGroup(root)) continue
+    if (inside.has(root) || !shows(root)) continue
     const seen = new Set<Id>([root])
     const queue = [root]
     while (queue.length > 0) {
-      const group = queue.pop() as Id
-      for (const child of linksOfTopic(data, group)) {
+      const container = queue.pop() as Id
+      const hidden = insideWith(layout, container, [...stack, page], cut)
+      for (const child of layout.byTopic.get(container) ?? []) {
         const id = child.blockId
-        // Un gruppo che si contiene (con collegamenti fatti a mano) non nasconde sé stesso.
-        if (id === root || id === topicId) continue
+        // Un blocco che si contiene (con collegamenti fatti a mano) non nasconde sé stesso.
+        if (hidden.has(id) || id === root || id === page) continue
         inside.add(id)
-        if (isGroup(id) && !seen.has(id)) {
+        if (shows(id) && !seen.has(id)) {
           seen.add(id)
           queue.push(id)
         }
       }
     }
   }
-  return links.filter((l) => !inside.has(l.blockId))
+  if (!cut.value) layout.inside.set(page, inside)
+  cut.value = outerCut || cut.value
+  return inside
 }
 
 /**
- * Gruppi, uno dentro l'altro, dentro cui la pagina di `topicId` mostra il
+ * Collegamenti dei blocchi che si vedono nella pagina di un argomento, in
+ * ordine: tutti tranne quelli dei blocchi che la pagina mostra dentro un altro
+ * blocco. Un blocco che ne mostra altri in una pagina li fa collegare anche a
+ * quella pagina, ma lì si vedono solo dentro di lui (come `visible_links` in
+ * Rust).
+ */
+export function visibleLinksOfTopic(data: Data, topicId: Id): Link[] {
+  const inside = insideOf(data, topicId)
+  return (layoutOf(data).byTopic.get(topicId) ?? []).filter((l) => !inside.has(l.blockId))
+}
+
+/**
+ * Blocchi, uno dentro l'altro, dentro cui la pagina di `topicId` mostra il
  * blocco `blockId`: vuoto se il blocco si vede direttamente nella pagina o
  * se non si vede.
  */
@@ -61,7 +132,7 @@ export function groupsAround(data: Data, topicId: Id, blockId: Id): Id[] {
     const links = visibleLinksOfTopic(data, topic)
     if (links.some((l) => l.blockId === blockId)) return []
     for (const l of links) {
-      if (!data.blocks[l.blockId]?.isGroup || outer.includes(l.blockId)) continue
+      if (!showsBlocks(data, l.blockId, topicId) || outer.includes(l.blockId)) continue
       const inner = visit(l.blockId, [...outer, l.blockId])
       if (inner) return [l.blockId, ...inner]
     }
@@ -105,30 +176,33 @@ export function linksOfBlock(data: Data, blockId: Id): Link[] {
 
 /**
  * Schede mostrate da un elenco di blocchi dentro l'argomento `topicId`: le
- * schede dei blocchi e, per ogni gruppo, quelle dei blocchi che mostra dentro
- * di sé. `outer` sono la pagina e i gruppi che contengono l'elenco: un gruppo
- * che è fra questi non mostra di nuovo i suoi blocchi.
+ * schede dei blocchi e, per ogni blocco che nella pagina mostra i suoi
+ * blocchi, quelle dei blocchi che mostra dentro di sé. `outer` sono la pagina
+ * (il primo) e i blocchi che contengono l'elenco: un blocco che è fra questi
+ * non mostra di nuovo i suoi blocchi.
  */
 export function cardsOf(data: Data, topicId: Id, blockIds: Id[], outer: Id[]): CardKey[] {
+  const page = outer[0] ?? topicId
   return blockIds.flatMap((id): CardKey[] => {
     const card: CardKey = [topicId, id]
-    if (!data.blocks[id]?.isGroup || outer.includes(id)) return [card]
+    if (!showsBlocks(data, id, page) || outer.includes(id)) return [card]
     const inner = visibleLinksOfTopic(data, id).map((l) => l.blockId)
     return [card, ...cardsOf(data, id, inner, [...outer, id])]
   })
 }
 
 /**
- * Vero se `group` è un gruppo che mostra dentro di sé `target`, fra i suoi
- * blocchi o dentro uno dei suoi gruppi: mettere `group` dentro `target` lo
- * farebbe comparire dentro sé stesso (come `Store::shows_inside` in Rust).
+ * Vero se `block` mostra dentro di sé `target`, fra i suoi blocchi o,
+ * scendendo, fra quelli dei blocchi che mostrano i loro blocchi in almeno una
+ * pagina: mettere `block` dentro `target` potrebbe farlo comparire dentro sé
+ * stesso (come `Layout::shows_inside` in Rust).
  */
-export function showsInside(data: Data, group: Id, target: Id): boolean {
+export function showsInside(data: Data, block: Id, target: Id): boolean {
   const seen = new Set<Id>()
-  const queue = [group]
+  const queue = [block]
   while (queue.length > 0) {
     const id = queue.pop() as Id
-    if (seen.has(id) || !data.blocks[id]?.isGroup) continue
+    if (seen.has(id) || !showsBlocksSomewhere(data, id)) continue
     seen.add(id)
     for (const l of linksOfTopic(data, id)) {
       if (l.blockId === target) return true
@@ -155,14 +229,15 @@ export function moveLinkTo(data: Data, linkId: Id, position: number): Data {
 }
 
 /**
- * Sposta un blocco nella pagina di un altro argomento (per esempio in un
- * gruppo), nella posizione indicata (contando da 0), e rinumera le due
- * pagine, come `Store::move_link_into`. Se il blocco è già collegato
- * all'argomento (succede quando esce da un gruppo verso la pagina del
- * gruppo), il collegamento di partenza si toglie e quello all'argomento si
- * sposta, prendendo la prospettiva, il tipo e il passaggio evidenziato che non
- * ha. I collegamenti alla pagina dei blocchi che entrano in un gruppo li
- * aggiunge la libreria Rust: qui non servono, perché non si vedono.
+ * Sposta un blocco nella pagina di un altro argomento (per esempio dentro un
+ * blocco che mostra i suoi blocchi), nella posizione indicata (contando da
+ * 0), e rinumera le due pagine, come `Store::move_link_into`. Se il blocco è
+ * già collegato all'argomento (succede quando esce da un blocco verso la
+ * pagina in cui quel blocco lo mostrava), il collegamento di partenza si
+ * toglie e quello all'argomento si sposta, prendendo la prospettiva, il tipo
+ * e il passaggio evidenziato che non ha. Gli altri collegamenti (quelli alla
+ * pagina dei blocchi che entrano in un altro blocco, e quelli che si tolgono)
+ * li cambia la libreria Rust: qui non servono, perché non si vedono.
  */
 export function moveLinkInto(data: Data, linkId: Id, topicId: Id, position: number): Data {
   const link = data.links[linkId]
@@ -301,9 +376,11 @@ export function setTitleDoc(data: Data, id: Id, titleDoc: JSONContent): Data {
   return patchBlock(data, id, { titleDoc, title: titleText(titleDoc) })
 }
 
-/** Un gruppo mostra sempre il titolo, con cui si comprime (come `Store::set_group` in Rust). */
-export function setGroup(data: Data, id: Id, isGroup: boolean): Data {
-  return patchBlock(data, id, isGroup ? { isGroup, showTitle: true } : { isGroup })
+/** Interruttore «Show its blocks here» del collegamento (il resto lo fa la libreria Rust). */
+export function setShowBlocks(data: Data, linkId: Id, showBlocks: boolean): Data {
+  const l = data.links[linkId]
+  if (!l) return data
+  return { ...data, links: { ...data.links, [linkId]: { ...l, showBlocks } } }
 }
 
 /** Rende il blocco una pagina dinamica; null lo fa tornare una pagina normale. */

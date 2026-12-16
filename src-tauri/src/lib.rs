@@ -78,7 +78,8 @@ fn create_page(state: State<AppState>, title: String) -> CmdResult<Created> {
 }
 
 /// Crea un blocco vuoto nella pagina dell'argomento: in fondo, oppure nella
-/// posizione indicata (contando da 0). Restituisce i dati e il nuovo blocco.
+/// posizione indicata (contando da 0). Con `group` il blocco mostra i suoi
+/// blocchi in quella pagina («+ New group»). Restituisce i dati e il nuovo blocco.
 #[tauri::command]
 fn create_block_in(
     state: State<AppState>,
@@ -89,7 +90,7 @@ fn create_block_in(
     modify(&state, |s| {
         let id = s.create_block_in(&topic_id)?;
         if group == Some(true) {
-            s.set_group(&id, true)?;
+            s.set_show_blocks_in(&id, &topic_id, true)?;
         }
         if let Some(position) = position {
             let link = s.link_between(&id, &topic_id)?;
@@ -109,9 +110,21 @@ fn set_title_doc(state: State<AppState>, id: String, doc: Value) -> CmdResult<()
     modify(&state, |s| s.set_title_doc(&id, &doc))
 }
 
+/// Dati dopo una modifica che ha tolto dei collegamenti, con i collegamenti
+/// tolti, che `restore_links` rimette.
+#[derive(Serialize)]
+struct Removed {
+    data: Data,
+    removed: Vec<Link>,
+}
+
+/// Interruttore «Show its blocks here» del blocco nella pagina dell'argomento del collegamento.
 #[tauri::command]
-fn set_group(state: State<AppState>, id: String, group: bool) -> CmdResult<Data> {
-    change(&state, |s| s.set_group(&id, group))
+fn set_show_blocks(state: State<AppState>, link_id: String, show: bool) -> CmdResult<Removed> {
+    modify(&state, |s| {
+        let removed = s.set_show_blocks(&link_id, show)?;
+        Ok(Removed { data: s.load()?, removed })
+    })
 }
 
 #[tauri::command]
@@ -216,9 +229,17 @@ fn link_to_new_page(state: State<AppState>, block_id: String, title: String) -> 
     })
 }
 
+/// Toglie il blocco dagli argomenti indicati (la pagina e i blocchi della
+/// pagina che lo contengono) e, dalle pagine, i blocchi che così non si vedono
+/// più dentro un altro blocco.
 #[tauri::command]
-fn unlink(state: State<AppState>, link_id: String) -> CmdResult<Data> {
-    change(&state, |s| s.unlink(&link_id))
+fn remove_from_page(state: State<AppState>, block_id: String, topic_ids: Vec<String>) -> CmdResult<Removed> {
+    modify(&state, |s| {
+        let links: Vec<Link> = topic_ids.iter().filter_map(|t| s.link_between(&block_id, t).ok()).collect();
+        let ids: Vec<&str> = links.iter().map(|l| l.id.as_str()).collect();
+        let removed = s.remove_links(&ids)?;
+        Ok(Removed { data: s.load()?, removed })
+    })
 }
 
 #[tauri::command]
@@ -329,8 +350,8 @@ fn restore_block(state: State<AppState>, deleted: DeletedBlock) -> CmdResult<Dat
 }
 
 #[tauri::command]
-fn restore_link(state: State<AppState>, link: Link) -> CmdResult<Data> {
-    change(&state, |s| s.restore_link(&link).map(|_| ()))
+fn restore_links(state: State<AppState>, links: Vec<Link>) -> CmdResult<Data> {
+    change(&state, |s| s.restore_links(&links))
 }
 
 #[tauri::command]
@@ -455,7 +476,7 @@ pub fn run() {
             create_block_in,
             set_content,
             set_title_doc,
-            set_group,
+            set_show_blocks,
             set_pinned,
             set_show_text,
             set_show_title,
@@ -467,7 +488,7 @@ pub fn run() {
             copy_file,
             link,
             link_to_new_page,
-            unlink,
+            remove_from_page,
             set_perspective,
             set_link_kind,
             set_highlight,
@@ -483,7 +504,7 @@ pub fn run() {
             delete_kind,
             restore_kind,
             restore_block,
-            restore_link,
+            restore_links,
             reset_demo,
         ])
         .run(tauri::generate_context!())

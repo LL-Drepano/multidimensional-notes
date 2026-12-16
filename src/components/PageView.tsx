@@ -198,7 +198,7 @@ export function PageView({ id }: { id: Id }) {
               <button
                 type="button"
                 className="page__new-block"
-                title="A group gathers blocks under a title and collapses to its title"
+                title="A group gathers blocks under a title and collapses to its title; it is a block with “Show its blocks here” on, on this page"
                 onClick={() => store.createBlockIn(id, undefined, true)}
               >
                 + New group

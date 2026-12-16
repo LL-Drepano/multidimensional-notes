@@ -88,7 +88,8 @@ interface State extends Data {
   createPage: (title: string) => void
   /**
    * Crea un blocco vuoto nella pagina indicata: in fondo, oppure nella
-   * posizione indicata (contando da 0). Con `group` il blocco è un gruppo.
+   * posizione indicata (contando da 0). Con `group` il blocco mostra i suoi
+   * blocchi in quella pagina («+ New group»).
    */
   createBlockIn: (topicId: Id, position?: number, group?: boolean) => void
   /**
@@ -102,8 +103,12 @@ interface State extends Data {
   setContent: (id: Id, content: JSONContent) => void
   /** Titolo con la sua formattazione (documento Tiptap di un solo elemento). */
   setTitleDoc: (id: Id, doc: JSONContent) => void
-  /** Rende il blocco un gruppo o lo fa tornare un blocco normale. */
-  setGroup: (id: Id, group: boolean) => void
+  /**
+   * Interruttore «Show its blocks here» del blocco nella pagina dell'argomento
+   * del collegamento. Spegnendolo, i blocchi che non si vedono più dentro un
+   * altro blocco lasciano la pagina; si annulla con Ctrl+Z.
+   */
+  setShowBlocks: (linkId: Id, show: boolean) => void
   setPinned: (id: Id, pinned: boolean) => void
   /** Impostazioni «Has page text» e «Show page graph» del menu «⋯» della pagina. */
   setShowText: (id: Id, show: boolean) => void
@@ -121,10 +126,11 @@ interface State extends Data {
   link: (blockId: Id, topicId: Id) => void
   /** Crea una pagina, non fissata, con il titolo indicato e vi collega il blocco («Create block» di «Add link»). */
   linkToNewPage: (blockId: Id, title: string) => void
-  unlink: (linkId: Id) => void
   /**
-   * Toglie il blocco dagli argomenti indicati (la pagina e i suoi gruppi che lo
-   * contengono); si annulla con Ctrl+Z.
+   * Toglie il blocco dagli argomenti indicati (la pagina e i suoi blocchi che
+   * lo contengono) e, dalle pagine, i blocchi che così non si vedono più dentro
+   * un altro blocco, per esempio quelli che il blocco mostrava dentro di sé;
+   * si annulla con Ctrl+Z.
    */
   removeFromPage: (blockId: Id, topicIds: Id[]) => void
   setPerspective: (linkId: Id, text: string) => void
@@ -359,9 +365,22 @@ export const useStore = create<State>()((set, get) => {
     },
     setContent: (id, content) => textEdit((d) => ops.setContent(d, id, content), backend.setContent(id, content)),
     setTitleDoc: (id, doc) => textEdit((d) => ops.setTitleDoc(d, id, doc), backend.setTitleDoc(id, doc)),
-    setGroup: (id, group) => {
-      set(ops.setGroup(data(get()), id, group))
-      structural(backend.setGroup(id, group))
+    setShowBlocks: (linkId, show) => {
+      const link = get().links[linkId]
+      if (!link) return
+      set(ops.setShowBlocks(data(get()), linkId, show))
+      backend
+        .setShowBlocks(linkId, show)
+        .then(({ data: d, removed }) => {
+          set({ blocks: d.blocks, links: d.links, kinds: d.kinds })
+          if (removed.length > 0)
+            remember({
+              label: `Hid the blocks of “${named(link.blockId)}” on the page “${named(link.topicId)}”`,
+              // Prima i collegamenti tolti, poi l'interruttore: riaccendendolo, la libreria Rust non deve ricrearli vuoti.
+              restore: () => backend.restoreLinks(removed).then(() => backend.setShowBlocks(linkId, true).then((r) => r.data)),
+            })
+        })
+        .catch(fail)
     },
     setPinned: (id, pinned) => structural(backend.setPinned(id, pinned)),
     setShowText: (id, show) => structural(backend.setShowText(id, show)),
@@ -397,32 +416,14 @@ export const useStore = create<State>()((set, get) => {
     },
     link: (blockId, topicId) => structural(backend.link(blockId, topicId)),
     linkToNewPage: (blockId, title) => structural(backend.linkToNewPage(blockId, title).then((r) => r.data)),
-    unlink: (linkId) => {
-      const link = get().links[linkId]
-      const label = link ? `Removed “${named(link.blockId)}” from the page “${named(link.topicId)}”` : ''
-      backend
-        .unlink(linkId)
-        .then((d) => {
-          set({ blocks: d.blocks, links: d.links, kinds: d.kinds })
-          if (link) remember({ label, restore: () => backend.restoreLink(link) })
-        })
-        .catch(fail)
-    },
     removeFromPage: (blockId, topicIds) => {
-      const removed = Object.values(get().links).filter((l) => l.blockId === blockId && topicIds.includes(l.topicId))
-      if (removed.length === 0) return
+      if (topicIds.length === 0) return
       const label = `Removed “${named(blockId)}” from the page “${named(topicIds[0])}”`
-      removed
-        .reduce<Promise<Data | null>>((done, l) => done.then(() => backend.unlink(l.id)), Promise.resolve(null))
-        .then((d) => {
-          if (d) set({ blocks: d.blocks, links: d.links, kinds: d.kinds })
-          remember({
-            label,
-            restore: () =>
-              removed
-                .reduce<Promise<unknown>>((done, l) => done.then(() => backend.restoreLink(l)), Promise.resolve())
-                .then(() => backend.load()),
-          })
+      backend
+        .removeFromPage(blockId, topicIds)
+        .then(({ data: d, removed }) => {
+          set({ blocks: d.blocks, links: d.links, kinds: d.kinds })
+          if (removed.length > 0) remember({ label, restore: () => backend.restoreLinks(removed) })
         })
         .catch(fail)
     },

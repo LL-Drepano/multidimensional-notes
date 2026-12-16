@@ -24,7 +24,6 @@ export function withBlock(data: Data, fields: Partial<Block> & { id: Id }): Data
     icon: '',
     cover: '',
     titleDoc: null,
-    isGroup: false,
     showText: true,
     showGraph: false,
     showTitle: true,
@@ -33,10 +32,13 @@ export function withBlock(data: Data, fields: Partial<Block> & { id: Id }): Data
   return { ...data, blocks: { ...data.blocks, [block.id]: block } }
 }
 
-/** Collega un blocco a un argomento, in fondo alla pagina dell'argomento. */
-export function withLink(data: Data, blockId: Id, topicId: Id, kind = ''): Data {
+/**
+ * Collega un blocco a un argomento, in fondo alla pagina dell'argomento; con
+ * `showBlocks` il blocco mostra i suoi blocchi nella pagina dell'argomento.
+ */
+export function withLink(data: Data, blockId: Id, topicId: Id, kind = '', showBlocks = false): Data {
   const order = Object.values(data.links).filter((l) => l.topicId === topicId).length
-  const link: Link = { id: `${blockId}-${topicId}`, blockId, topicId, perspective: '', order, kind, highlight: '' }
+  const link: Link = { id: `${blockId}-${topicId}`, blockId, topicId, perspective: '', order, kind, highlight: '', showBlocks }
   return { ...data, links: { ...data.links, [link.id]: link } }
 }
 

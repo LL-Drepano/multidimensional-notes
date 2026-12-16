@@ -1222,6 +1222,22 @@ body.dragging-block * {
   color: var(--danger);
 }
 
+/*
+ * Voce che non si può premere, con il motivo scritto sotto il nome: «Delete»
+ * di un blocco che contiene altri blocchi (16 dicembre 2026).
+ */
+.block-menu .slash-menu__item:has(.block-menu__note) {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+  opacity: 0.6;
+}
+
+.block-menu__note {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
 /* Linea sottile che separa gli interruttori dalle altre voci del menu del blocco. */
 .block-menu__line {
   flex: none;

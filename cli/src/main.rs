@@ -138,7 +138,9 @@ enum Command {
         #[arg(long)]
         kind: Option<String>,
     },
-    /// Removes a block from the page of a topic.
+    /// Removes a block from the page of a topic. The blocks that, after this,
+    /// are no longer shown inside another block of a page leave that page too:
+    /// for example the blocks that BLOCK showed inside itself in that page.
     Unlink { block: String, topic: String },
     /// Replaces the additional text of the perspective of a topic.
     Perspective { block: String, topic: String, text: String },
@@ -148,23 +150,27 @@ enum Command {
     Unpin { block: String },
     /// Moves a block by one place in the page of a topic.
     Move { block: String, topic: String, direction: Direction },
-    /// Turns a block into a group: in pages it shows inside itself the blocks
-    /// linked to it and, when collapsed, only its title. The blocks of a group
-    /// are also linked to the pages where the group appears.
-    Group { block: String },
-    /// Turns a group back into a normal block; its blocks stay linked to it.
-    Ungroup { block: String },
+    /// In the page of TOPIC, BLOCK shows inside itself, indented, the blocks
+    /// linked to it, like a group (the switch "Show its blocks here", which
+    /// holds only for that page). Those blocks are also linked to the page.
+    /// BLOCK must be linked to TOPIC and show its title.
+    ShowBlocks { block: String, topic: String },
+    /// In the page of TOPIC, BLOCK shows only its title and text. The blocks
+    /// it showed inside itself there leave that page; they stay linked to BLOCK.
+    HideBlocks { block: String, topic: String },
     /// Hides the title of a block in the pages where it appears: there it
     /// shows only its main text, always open, like the text of the page. The
-    /// title stays saved and is still the name of the block. Groups always
-    /// show their title.
+    /// title stays saved and is still the name of the block. A block that
+    /// shows its blocks in a page always shows its title.
     HideTitle { block: String },
     /// Shows again the title of a block in the pages where it appears.
     ShowTitle { block: String },
     /// Moves a block from the page of FROM to the page of TO (for example from
-    /// a page into one of its groups), keeping its perspective, link type and
-    /// highlighted passage. A block moved into a group stays linked to the
-    /// page of the group too.
+    /// a page into a block that shows its blocks there), keeping its
+    /// perspective, link type and highlighted passage. A block moved into
+    /// another block stays linked to the pages where that block shows its
+    /// blocks; it leaves the pages where it was shown only inside the block it
+    /// left.
     MoveInto {
         block: String,
         from: String,
@@ -188,7 +194,8 @@ enum Command {
     /// receives the new blocks; importing the same folder again creates no
     /// duplicates.
     Import { dir: PathBuf },
-    /// Deletes a block from every page.
+    /// Deletes a block from every page. A block that contains other blocks
+    /// (blocks linked to it) cannot be deleted: remove them from it first.
     Delete {
         block: String,
         /// Confirms the deletion.
@@ -363,7 +370,7 @@ fn run(cli: Cli) -> AnyResult<()> {
                     })
                 })
                 .collect();
-            // I blocchi che la pagina mostra dentro un suo gruppo sono collegati anche alla pagina.
+            // I blocchi che la pagina mostra dentro un altro blocco sono collegati anche alla pagina.
             let data = store.load()?;
             let visible: HashSet<&str> = visible_links(&data, &b.id).iter().map(|l| l.block_id.as_str()).collect();
             let children: Vec<Value> = store
@@ -372,7 +379,7 @@ fn run(cli: Cli) -> AnyResult<()> {
                 .map(|l| {
                     json!({
                         "blockId": l.block_id, "block": title_of(&l.block_id), "perspective": l.perspective,
-                        "insideGroup": !visible.contains(l.block_id.as_str()),
+                        "shownInside": !visible.contains(l.block_id.as_str()), "showsBlocks": l.show_blocks,
                     })
                 })
                 .collect();
@@ -389,18 +396,17 @@ fn run(cli: Cli) -> AnyResult<()> {
                 .collect();
             let condition_text = b.condition.as_ref().map(|c| describe(&store, c));
             let value = json!({
-                "id": b.id, "title": b.title, "pinned": b.pinned, "group": b.is_group, "showTitle": b.show_title,
+                "id": b.id, "title": b.title, "pinned": b.pinned, "showTitle": b.show_title,
                 "text": text,
                 "perspectives": perspectives, "blocks": children,
                 "condition": b.condition, "conditionText": condition_text, "found": found, "mentionedIn": mentions,
             });
             out.print(value, || {
                 let mut s = format!(
-                    "{}  [{}]{}{}{}\n",
+                    "{}  [{}]{}{}\n",
                     label(&b),
                     b.id,
                     if b.pinned { "  (pinned)" } else { "" },
-                    if b.is_group { "  (group)" } else { "" },
                     if b.show_title { "" } else { "  (title hidden in pages)" }
                 );
                 if let Some(condition) = &condition_text {
@@ -447,9 +453,10 @@ fn run(cli: Cli) -> AnyResult<()> {
                     s += "  none\n";
                 }
                 for (i, c) in children.iter().enumerate() {
-                    let inside = if c["insideGroup"].as_bool() == Some(true) { "  (shown inside one of its groups)" } else { "" };
+                    let inside = if c["shownInside"].as_bool() == Some(true) { "  (shown inside another block)" } else { "" };
+                    let shows = if c["showsBlocks"].as_bool() == Some(true) { "  (shows its blocks here)" } else { "" };
                     s += &format!(
-                        "  {}. {} [{}]{inside}\n",
+                        "  {}. {} [{}]{inside}{shows}\n",
                         i + 1,
                         c["block"].as_str().unwrap_or(""),
                         c["blockId"].as_str().unwrap_or("")
@@ -615,8 +622,14 @@ fn run(cli: Cli) -> AnyResult<()> {
             let b = store.resolve(&block)?;
             let t = store.resolve(&topic)?;
             let link = linked(&store, &b, &t)?;
-            store.unlink(&link.id)?;
-            out.done(&format!("“{}” removed from the page “{}”.", label(&b), label(&t)), Value::Null);
+            let removed = store.unlink(&link.id)?;
+            let others = removed.len().saturating_sub(1);
+            let also = match others {
+                0 => String::new(),
+                1 => " One more link was removed: a block no longer shown inside another block.".to_string(),
+                n => format!(" {n} more links were removed: blocks no longer shown inside another block."),
+            };
+            out.done(&format!("“{}” removed from the page “{}”.{also}", label(&b), label(&t)), json!({ "removedLinks": removed.len() }));
         }
         Command::Perspective { block, topic, text } => {
             let b = store.resolve(&block)?;
@@ -635,15 +648,27 @@ fn run(cli: Cli) -> AnyResult<()> {
             store.set_pinned(&b.id, false)?;
             out.done(&format!("“{}” unpinned from the sidebar.", label(&b)), Value::Null);
         }
-        Command::Group { block } => {
+        Command::ShowBlocks { block, topic } => {
             let b = store.resolve(&block)?;
-            store.set_group(&b.id, true)?;
-            out.done(&format!("“{}” is now a group.", label(&b)), Value::Null);
+            let t = store.resolve(&topic)?;
+            linked(&store, &b, &t)?;
+            store.set_show_blocks_in(&b.id, &t.id, true)?;
+            out.done(&format!("“{}” now shows its blocks in the page “{}”.", label(&b), label(&t)), Value::Null);
         }
-        Command::Ungroup { block } => {
+        Command::HideBlocks { block, topic } => {
             let b = store.resolve(&block)?;
-            store.set_group(&b.id, false)?;
-            out.done(&format!("“{}” is now a normal block.", label(&b)), Value::Null);
+            let t = store.resolve(&topic)?;
+            linked(&store, &b, &t)?;
+            let removed = store.set_show_blocks_in(&b.id, &t.id, false)?;
+            out.done(
+                &format!(
+                    "“{}” now shows only its title and text in the page “{}”; {} links to the page removed.",
+                    label(&b),
+                    label(&t),
+                    removed.len()
+                ),
+                json!({ "removedLinks": removed.len() }),
+            );
         }
         Command::HideTitle { block } => {
             let b = store.resolve(&block)?;

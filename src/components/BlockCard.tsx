@@ -5,7 +5,7 @@ import { collapseKey } from '../collapsed'
 import type { HighlightSpec } from '../highlights'
 import { keepInPlace } from '../keepInPlace'
 import { blockLabel, highlightNeedsReview, titleLevel, type Id, type Link } from '../model'
-import { linksOfBlock, linksOfTopic, positionBefore, showsInside, visibleLinksOfTopic } from '../operations'
+import { linksOfBlock, linksOfTopic, positionBefore, showsBlocks, showsInside, visibleLinksOfTopic } from '../operations'
 import { useStore } from '../store'
 import { RichEditor, type SelectionInfo } from './RichEditor'
 import { AddLink } from './AddLink'
@@ -30,7 +30,7 @@ function isEmptyDoc(doc: JSONContent): boolean {
 interface Props {
   blockId: Id
   /**
-   * Argomento in cui compare la scheda: la pagina, oppure il gruppo che
+   * Argomento in cui compare la scheda: la pagina, oppure il blocco che
    * contiene il blocco. Serve a ricordare se il blocco vi è compresso.
    */
   pageId: Id
@@ -48,8 +48,9 @@ interface Props {
   /** Argomenti di cui mostrare per prima la prospettiva, se il blocco è collegato a uno di loro. */
   preferredTopics?: Id[]
   /**
-   * Pagina e gruppi che contengono la scheda: un gruppo che è fra questi non
-   * mostra di nuovo i suoi blocchi, altrimenti comparirebbe dentro sé stesso.
+   * Pagina (il primo) e blocchi che contengono la scheda: un blocco che è fra
+   * questi non mostra di nuovo i suoi blocchi, altrimenti comparirebbe dentro
+   * sé stesso.
    */
   outer?: Id[]
 }
@@ -59,8 +60,11 @@ interface Props {
  * le prospettive del blocco. Le etichette delle prospettive sono una riga
  * compatta; un clic su un'etichetta apre i dettagli di quella prospettiva
  * (tipo del collegamento, passaggio evidenziato, testo aggiuntivo).
- * Un gruppo mostra, prima delle prospettive, i blocchi che contiene; il suo
- * testo principale si vede solo se non è vuoto.
+ * Un blocco con l'interruttore «Show its blocks here» acceso nella pagina
+ * aperta (`outer[0]`) è un gruppo: mostra, rientrati, i blocchi che contiene
+ * (richiesta dell'utente del 16 dicembre 2026: l'interruttore vale per una
+ * pagina, prima un gruppo lo era in tutte); il suo testo principale si vede
+ * solo se non è vuoto.
  * Un blocco compresso mostra solo la riga del titolo. Un blocco che non è un
  * gruppo e ha spento «Has page text» non si comprime: non ha il triangolo e
  * sotto il titolo mostra solo le prospettive (richiesta dell'utente dell'11
@@ -125,7 +129,10 @@ export function BlockCard({
   const focused = useCallback(() => useStore.setState({ freshId: null }), [])
 
   if (!block) return null
-  const group = block.isGroup
+  // Pagina aperta: l'interruttore «Show its blocks here» del blocco vale per lei.
+  const page = outer[0] ?? pageId
+  const placeLink = blockLinks.find((l) => l.topicId === page)
+  const group = showsBlocks({ blocks, links, kinds }, block.id, page)
   const level = titleLevel(block)
   // Un blocco con il titolo nascosto mostra solo il testo, come il testo della pagina (12 dicembre 2026).
   const titled = group || block.showTitle
@@ -368,8 +375,8 @@ export function BlockCard({
             anchor={handle}
             block={block}
             pageLink={pageLink}
+            placeLink={placeLink}
             outer={outer}
-            group={group}
             onIcon={titled ? () => setIconOpen(true) : undefined}
             onClose={closeMenu}
           />
@@ -388,9 +395,9 @@ export function BlockCard({
                   outer={[...outer, block.id]}
                   empty={
                     <p className="block-list__empty">
-                      Empty group: drag a block here with “⠿”, or{' '}
+                      No blocks inside: drag a block here with “⠿”, or{' '}
                       <button type="button" className="block-list__new" onClick={() => store.createBlockIn(block.id)}>
-                        + create a block in the group
+                        + create a block inside
                       </button>
                     </p>
                   }
@@ -411,7 +418,9 @@ export function BlockCard({
 }
 
 /**
- * Blocchi collegati a un argomento (una pagina o un gruppo), nel loro ordine.
+ * Blocchi collegati a un argomento (una pagina o un blocco che vi mostra i
+ * suoi blocchi), nel loro ordine, tranne quelli che si vedono dentro un altro
+ * blocco dell'elenco.
  * L'elemento ha l'attributo `data-topic`, con cui il trascinamento trova gli
  * elenchi in cui si può lasciare un blocco. `empty` si mostra se l'elenco è vuoto.
  */
@@ -419,7 +428,7 @@ export function BlockList({ topicId, outer, empty }: { topicId: Id; outer: Id[];
   const blocks = useStore((s) => s.blocks)
   const links = useStore((s) => s.links)
   const kinds = useStore((s) => s.kinds)
-  // I blocchi che si vedono dentro un gruppo dell'elenco non si ripetono fuori dal gruppo.
+  // I blocchi che si vedono dentro un altro blocco dell'elenco non si ripetono fuori da quel blocco.
   const all = useMemo(() => linksOfTopic({ blocks, links, kinds }, topicId), [blocks, links, kinds, topicId])
   const children = useMemo(() => visibleLinksOfTopic({ blocks, links, kinds }, topicId), [blocks, links, kinds, topicId])
   return (

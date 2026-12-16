@@ -33,8 +33,6 @@ export interface Block {
    * semplice. null per i titoli mai formattati (vedi titleDocOf).
    */
   titleDoc: JSONContent | null
-  /** Un gruppo mostra dentro di sé i blocchi collegati a lui; compresso, mostra solo il titolo. */
-  isGroup: boolean
   /** Falso se la pagina non mostra il suo testo principale («Has page text» nel menu «⋯»). */
   showText: boolean
   /** Vero se la pagina mostra il suo grafo («Show page graph» nel menu «⋯»). */
@@ -42,8 +40,8 @@ export interface Block {
   /**
    * Falso se il blocco, nelle pagine in cui compare, mostra solo il suo testo,
    * senza titolo, triangolo ed etichette («Has title» nel menu del blocco).
-   * Il titolo resta salvato e resta il nome del blocco. I gruppi mostrano
-   * sempre il titolo.
+   * Il titolo resta salvato e resta il nome del blocco. Un blocco che mostra
+   * i suoi blocchi in una pagina (Link.showBlocks) mostra sempre il titolo.
    */
   showTitle: boolean
 }
@@ -133,6 +131,14 @@ export interface Link {
    * com'era quando è stato scelto; vuoto se non c'è.
    */
   highlight: string
+  /**
+   * Vero se il blocco, nella pagina dell'argomento, mostra dentro di sé,
+   * rientrati, i blocchi collegati a lui, come un gruppo (interruttore «Show
+   * its blocks here», richiesta dell'utente del 16 dicembre 2026). Vale in
+   * tutta la pagina, anche per il blocco che vi compare dentro un altro
+   * blocco (come `Link::show_blocks` in Rust).
+   */
+  showBlocks: boolean
 }
 
 /** Blocco eliminato, con i collegamenti in cui compariva: serve per ripristinarlo. */

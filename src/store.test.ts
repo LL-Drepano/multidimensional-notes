@@ -9,7 +9,7 @@ describe('apertura delle pagine', () => {
     vi.stubGlobal('window', { scrollY: 0 })
     // Hardware contiene il gruppo Drive, che contiene l'HDD (collegato anche a Hardware, come fa la libreria Rust).
     let data = withLink(withBlock(demoData(), { id: 'hardware' }), 'hardware', 'python')
-    data = withLink(withBlock(data, { id: 'drive', isGroup: true }), 'drive', 'hardware')
+    data = withLink(withBlock(data, { id: 'drive' }), 'drive', 'hardware', '', true)
     data = withLink(withLink(withBlock(data, { id: 'hdd' }), 'hdd', 'drive'), 'hdd', 'hardware')
     useStore.setState({ blocks: data.blocks, links: data.links, view: 'page', currentId: 'python', collapsed: [] })
     useStore.getState().setCollapsed([['hardware', 'drive']], true)

@@ -380,7 +380,7 @@ pub fn export(data: &Data, dir: &Path, files_dir: Option<&Path>) -> Result<usize
         if !own.trim().is_empty() {
             md += &format!("\n{own}\n");
         }
-        // I blocchi che si vedono dentro un gruppo della pagina non si ripetono fuori dal gruppo.
+        // I blocchi che la pagina mostra dentro un altro blocco non si ripetono fuori da quel blocco.
         let contained = crate::visible_links(data, &page.id);
         // Una pagina dinamica mostra prima i blocchi trovati dalla condizione,
         // tranne quelli collegati a mano, che seguono come nelle altre pagine.
@@ -453,9 +453,10 @@ fn copy_files(data: &Data, from: &Path, to: &Path) -> Result<()> {
 /// livello `level` (`##` per i blocchi della pagina). `link` è il collegamento
 /// del blocco alla pagina, con la pagina; manca per i blocchi trovati dalla
 /// condizione di una pagina dinamica, che quindi non hanno una prospettiva.
-/// Un gruppo contiene le sezioni dei suoi blocchi, un livello più in basso;
-/// `outer` sono la pagina e i gruppi che contengono la sezione, perché un
-/// gruppo non si ripeta dentro sé stesso.
+/// Un blocco che nella pagina mostra i suoi blocchi (interruttore «Show its
+/// blocks here») contiene le loro sezioni, un livello più in basso; `outer`
+/// sono la pagina e i blocchi che contengono la sezione, perché un blocco non
+/// si ripeta dentro sé stesso.
 fn block_section(
     data: &Data,
     block: &Block,
@@ -464,9 +465,10 @@ fn block_section(
     level: usize,
     outer: &[&str],
 ) -> String {
+    let expands = outer.first().is_some_and(|page| crate::shows_blocks(data, &block.id, page)) && !outer.contains(&block.id.as_str());
     // Un blocco con il titolo nascosto si vede nella pagina come testo della
     // pagina: si esporta solo il testo, senza titolo né prospettiva.
-    if !block.show_title && !block.is_group {
+    if !block.show_title && !expands {
         let text = doc_to_markdown(&block.content);
         return if text.trim().is_empty() { String::new() } else { format!("\n{text}\n") };
     }
@@ -496,7 +498,7 @@ fn block_section(
     if !others.is_empty() {
         md += &format!("\n{}: {}\n", if page_id.is_some() { "Also in" } else { "In" }, others.join(", "));
     }
-    if block.is_group && !outer.contains(&block.id.as_str()) {
+    if expands {
         let inner = crate::visible_links(data, &block.id);
         let outer: Vec<&str> = outer.iter().copied().chain([block.id.as_str()]).collect();
         for l in inner {
@@ -557,18 +559,18 @@ mod tests {
     }
 
     #[test]
-    fn un_gruppo_esporta_i_suoi_blocchi_un_livello_piu_in_basso() {
+    fn un_blocco_esporta_i_blocchi_che_mostra_un_livello_piu_in_basso() {
         let dir = tempfile::tempdir().unwrap();
         let mut s = Store::open_in_memory().unwrap();
         let group = s.create_block_in("python").unwrap();
         s.set_title(&group, "Argomenti prioritari").unwrap();
-        s.set_group(&group, true).unwrap();
+        s.set_show_blocks_in(&group, "python", true).unwrap();
         let link = s.link_between("transformer", "python").unwrap();
         s.move_link_into(&link.id, &group, 0).unwrap();
         // Un gruppo dentro sé stesso (fatto con un collegamento a mano) non si ripete all'infinito.
         let inner = s.create_block_in(&group).unwrap();
         s.set_title(&inner, "Interno").unwrap();
-        s.set_group(&inner, true).unwrap();
+        s.set_show_blocks_in(&inner, "python", true).unwrap();
         s.link(&group, &inner, "").unwrap();
         export(&s.load().unwrap(), dir.path(), None).unwrap();
         let python = std::fs::read_to_string(dir.path().join("Python.md")).unwrap();

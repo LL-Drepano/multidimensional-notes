@@ -4,8 +4,10 @@
 //! [`Store`], che applica gli stessi controlli per l'app desktop e per gli
 //! strumenti a riga di comando.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OptionalExtension, params};
@@ -53,10 +55,6 @@ pub struct Block {
     /// [`title_doc_of`]).
     #[serde(default)]
     pub title_doc: Option<Value>,
-    /// Un gruppo mostra dentro di sé, nelle pagine in cui compare, i blocchi
-    /// collegati a lui; compresso, mostra solo il titolo.
-    #[serde(default)]
-    pub is_group: bool,
     /// Falso se la pagina non mostra il suo testo principale (impostazione
     /// «Has page text» del menu «⋯» della pagina, 10 dicembre 2026).
     #[serde(default = "default_true")]
@@ -68,7 +66,8 @@ pub struct Block {
     /// Falso se il blocco, nelle pagine in cui compare, mostra solo il suo
     /// testo, senza titolo, triangolo ed etichette (interruttore «Has title»
     /// del menu del blocco, 12 dicembre 2026). Il titolo resta salvato e resta
-    /// il nome del blocco. I gruppi mostrano sempre il titolo.
+    /// il nome del blocco. Un blocco che mostra i suoi blocchi in una pagina
+    /// (vedi [`Link::show_blocks`]) mostra sempre il titolo.
     #[serde(default = "default_true")]
     pub show_title: bool,
 }
@@ -261,6 +260,16 @@ pub struct Link {
     /// copiato com'era quando è stato scelto; vuoto se non c'è. Se il testo
     /// principale non lo contiene più, l'evidenziazione è «da rivedere».
     pub highlight: String,
+    /// Vero se il blocco, nella pagina dell'argomento, mostra dentro di sé,
+    /// rientrati, i blocchi collegati a lui, come un gruppo; falso se mostra
+    /// solo il titolo e il testo (interruttore «Show its blocks here» del menu
+    /// del blocco, richiesta dell'utente del 16 dicembre 2026, che sostituisce
+    /// i gruppi). Vale in tutta la pagina dell'argomento, anche per il blocco
+    /// che vi compare dentro un altro blocco: per questo, quando un blocco
+    /// mostra i suoi blocchi in una pagina, quei blocchi sono collegati anche a
+    /// quella pagina (vedi [`Store::link_contents`]).
+    #[serde(default)]
+    pub show_blocks: bool,
 }
 
 impl Link {
@@ -348,36 +357,175 @@ pub fn links_of_topic<'a>(data: &'a Data, topic_id: &str) -> Vec<&'a Link> {
 }
 
 /// Collegamenti dei blocchi che si vedono nella pagina di un argomento, in
-/// ordine: tutti tranne quelli dei blocchi che si vedono già dentro un gruppo
-/// della stessa pagina. Un blocco entrato in un gruppo resta infatti
-/// collegato anche alla pagina del gruppo (vedi `Store::link_group_contents`),
-/// ma lì si vede solo dentro il gruppo. Come `visibleLinksOfTopic` in TypeScript.
+/// ordine: tutti tranne quelli dei blocchi che la pagina mostra dentro un
+/// altro blocco (vedi [`Layout::inside`]). Come `visibleLinksOfTopic` in
+/// TypeScript.
 pub fn visible_links<'a>(data: &'a Data, topic_id: &str) -> Vec<&'a Link> {
-    let links = links_of_topic(data, topic_id);
-    let is_group = |id: &str| data.blocks.get(id).is_some_and(|b| b.is_group);
-    let mut inside: HashSet<&str> = HashSet::new();
-    for link in &links {
-        let root = link.block_id.as_str();
-        if inside.contains(root) || !is_group(root) {
-            continue;
+    Layout::new(data).visible(topic_id)
+}
+
+/// Vero se il blocco, nella pagina `page`, mostra dentro di sé i suoi blocchi
+/// (vedi [`Link::show_blocks`]).
+pub fn shows_blocks(data: &Data, block: &str, page: &str) -> bool {
+    data.links.values().any(|l| l.show_blocks && l.block_id == block && l.topic_id == page)
+}
+
+/// Come le pagine mostrano i blocchi gli uni dentro gli altri. Nella pagina di
+/// un argomento, un blocco con l'interruttore «Show its blocks here» acceso
+/// (vedi [`Link::show_blocks`]) mostra dentro di sé i blocchi che si vedono
+/// nella sua pagina; ognuno di questi, se ha l'interruttore acceso nella
+/// stessa pagina, mostra a sua volta i suoi, e così via. Come le funzioni
+/// `insideOf` e `visibleLinksOfTopic` in TypeScript.
+pub struct Layout<'a> {
+    /// Collegamenti di ogni argomento, nel loro ordine.
+    by_topic: HashMap<&'a str, Vec<&'a Link>>,
+    /// Per ogni blocco, le pagine in cui mostra i suoi blocchi.
+    expanded: HashMap<&'a str, HashSet<&'a str>>,
+    /// Blocchi già calcolati con [`inside`](Layout::inside), per pagina.
+    memo: RefCell<HashMap<String, Rc<Inside>>>,
+    /// Diventa vero quando il calcolo incontra un giro (una pagina che si
+    /// vede dentro sé stessa, con collegamenti fatti a mano): i risultati
+    /// calcolati durante il giro non si ricordano.
+    cut: Cell<bool>,
+}
+
+/// Blocchi che una pagina mostra dentro altri blocchi, nell'ordine in cui
+/// compaiono.
+#[derive(Debug, Default)]
+pub struct Inside {
+    pub order: Vec<Id>,
+    pub set: HashSet<Id>,
+}
+
+impl Inside {
+    fn add(&mut self, id: &str) {
+        if self.set.insert(id.to_string()) {
+            self.order.push(id.to_string());
         }
-        let mut seen: HashSet<&str> = HashSet::from([root]);
-        let mut queue = vec![root];
-        while let Some(group) = queue.pop() {
-            for child in links_of_topic(data, group) {
-                let id = child.block_id.as_str();
-                // Un gruppo che si contiene (con collegamenti fatti a mano) non nasconde sé stesso.
-                if id == root || id == topic_id {
-                    continue;
+    }
+}
+
+impl<'a> Layout<'a> {
+    pub fn new(data: &'a Data) -> Self {
+        let mut by_topic: HashMap<&str, Vec<&Link>> = HashMap::new();
+        let mut expanded: HashMap<&str, HashSet<&str>> = HashMap::new();
+        for link in data.links.values() {
+            if !data.blocks.contains_key(&link.block_id) || !data.blocks.contains_key(&link.topic_id) {
+                continue;
+            }
+            by_topic.entry(&link.topic_id).or_default().push(link);
+            if link.show_blocks {
+                expanded.entry(&link.block_id).or_default().insert(&link.topic_id);
+            }
+        }
+        for links in by_topic.values_mut() {
+            links.sort_by(|a, b| a.order.cmp(&b.order).then(a.id.cmp(&b.id)));
+        }
+        Layout { by_topic, expanded, memo: RefCell::new(HashMap::new()), cut: Cell::new(false) }
+    }
+
+    /// Collegamenti dell'argomento, nel loro ordine.
+    pub fn links(&self, topic: &str) -> &[&'a Link] {
+        self.by_topic.get(topic).map(|v| v.as_slice()).unwrap_or(&[])
+    }
+
+    /// Argomenti a cui sono collegati dei blocchi.
+    pub fn topics(&self) -> Vec<&'a str> {
+        let mut topics: Vec<&str> = self.by_topic.keys().copied().collect();
+        topics.sort();
+        topics
+    }
+
+    /// Vero se il blocco mostra i suoi blocchi nella pagina `page`.
+    pub fn shows(&self, block: &str, page: &str) -> bool {
+        self.expanded.get(block).is_some_and(|pages| pages.contains(page))
+    }
+
+    /// Vero se il blocco mostra i suoi blocchi in almeno una pagina.
+    pub fn is_container(&self, block: &str) -> bool {
+        self.expanded.contains_key(block)
+    }
+
+    /// Vero se `block` mostra dentro di sé `target`, fra i suoi blocchi o,
+    /// scendendo, fra quelli dei blocchi che mostrano i loro blocchi in
+    /// almeno una pagina: mettere `block` dentro `target` potrebbe farlo
+    /// comparire dentro sé stesso.
+    pub fn shows_inside(&self, block: &str, target: &str) -> bool {
+        let mut seen = HashSet::new();
+        let mut queue = vec![block];
+        while let Some(id) = queue.pop() {
+            if !seen.insert(id) || !self.is_container(id) {
+                continue;
+            }
+            for link in self.links(id) {
+                if link.block_id == target {
+                    return true;
                 }
-                inside.insert(id);
-                if is_group(id) && seen.insert(id) {
-                    queue.push(id);
+                queue.push(&link.block_id);
+            }
+        }
+        false
+    }
+
+    /// Collegamenti dei blocchi che si vedono nella pagina dell'argomento:
+    /// tutti tranne quelli dei blocchi che la pagina mostra dentro un altro blocco.
+    pub fn visible(&self, topic: &str) -> Vec<&'a Link> {
+        self.visible_with(topic, &mut Vec::new())
+    }
+
+    /// Blocchi che la pagina `page` mostra dentro altri blocchi, a ogni
+    /// livello. Un blocco mostra dentro di sé i blocchi che si vedono nella sua
+    /// pagina, non tutti quelli collegati a lui: i blocchi che la sua pagina
+    /// mostra dentro un altro blocco restano dentro quel blocco.
+    pub fn inside(&self, page: &str) -> Rc<Inside> {
+        self.inside_with(page, &mut Vec::new())
+    }
+
+    fn visible_with(&self, topic: &str, stack: &mut Vec<String>) -> Vec<&'a Link> {
+        let inside = self.inside_with(topic, stack);
+        self.links(topic).iter().copied().filter(|l| !inside.set.contains(&l.block_id)).collect()
+    }
+
+    fn inside_with(&self, page: &str, stack: &mut Vec<String>) -> Rc<Inside> {
+        if let Some(found) = self.memo.borrow().get(page) {
+            return found.clone();
+        }
+        if stack.iter().any(|p| p == page) {
+            self.cut.set(true);
+            return Rc::new(Inside::default());
+        }
+        let outer_cut = self.cut.replace(false);
+        stack.push(page.to_string());
+        let mut inside = Inside::default();
+        for link in self.links(page) {
+            let root = link.block_id.as_str();
+            if inside.set.contains(root) || !self.shows(root, page) {
+                continue;
+            }
+            let mut seen: HashSet<String> = HashSet::from([root.to_string()]);
+            let mut queue = vec![root.to_string()];
+            while let Some(container) = queue.pop() {
+                for child in self.visible_with(&container, stack) {
+                    let id = child.block_id.as_str();
+                    // Un blocco che si contiene (con collegamenti fatti a mano) non nasconde sé stesso.
+                    if id == root || id == page {
+                        continue;
+                    }
+                    inside.add(id);
+                    if self.shows(id, page) && seen.insert(id.to_string()) {
+                        queue.push(id.to_string());
+                    }
                 }
             }
         }
+        stack.pop();
+        let inside = Rc::new(inside);
+        if !self.cut.get() {
+            self.memo.borrow_mut().insert(page.to_string(), inside.clone());
+        }
+        self.cut.set(outer_cut || self.cut.get());
+        inside
     }
-    links.into_iter().filter(|l| !inside.contains(l.block_id.as_str())).collect()
 }
 
 /// Risultato di una ricerca: il blocco e un estratto del testo trovato, con
@@ -427,10 +575,12 @@ pub enum Error {
     NotLinked { block: String, topic: String },
     #[error("“{block}” is already linked to “{topic}”")]
     AlreadyLinked { block: String, topic: String },
-    #[error("a group cannot be put inside itself or inside one of the groups it contains")]
+    #[error("a block cannot be put inside itself or inside one of the blocks it shows inside itself")]
     GroupCycle,
-    #[error("a group always shows its title")]
+    #[error("a block that shows its blocks on a page must show its title")]
     GroupWithoutTitle,
+    #[error("“{0}” contains other blocks: remove them from it first")]
+    HasBlocks(String),
     #[error("a block must show its title or its text")]
     NothingToShow,
     #[error("the main text of the block does not contain “{0}”")]
@@ -599,9 +749,9 @@ CREATE VIRTUAL TABLE search_index USING fts5(
 );
 ";
 
-const LINK_COLUMNS: &str = "id, block_id, topic_id, perspective, ord, kind, highlight";
+const LINK_COLUMNS: &str = "id, block_id, topic_id, perspective, ord, kind, highlight, show_blocks";
 const BLOCK_COLUMNS: &str = "id, title, content, pinned, created_at, updated_at, condition, font, icon, cover, \
-                             title_doc, is_group, show_text, show_graph, show_title";
+                             title_doc, show_text, show_graph, show_title";
 
 /// Accesso ai dati salvati in un database SQLite.
 pub struct Store {
@@ -719,15 +869,34 @@ impl Store {
         if version < 13 && !self.has_column("blocks", "show_title")? {
             self.conn.execute_batch("ALTER TABLE blocks ADD COLUMN show_title INTEGER NOT NULL DEFAULT 1;")?;
         }
+        // Versione 14: l'interruttore «Show its blocks here», che vale per una
+        // pagina, sostituisce i gruppi (16 dicembre 2026). Un gruppo mostra i
+        // suoi blocchi in tutte le pagine in cui compare, quindi i suoi
+        // collegamenti hanno l'interruttore acceso. La colonna si aggiunge
+        // prima della versione 11, che collega alle pagine i blocchi mostrati
+        // dentro altri blocchi; la colonna `is_group` si toglie alla fine.
+        let has_groups = version < 14 && self.has_column("blocks", "is_group")?;
+        let groups_show_blocks = "UPDATE links SET show_blocks = 1 WHERE block_id IN (SELECT id FROM blocks WHERE is_group = 1);";
+        if version < 14 && !self.has_column("links", "show_blocks")? {
+            self.conn.execute_batch("ALTER TABLE links ADD COLUMN show_blocks INTEGER NOT NULL DEFAULT 0;")?;
+            if has_groups {
+                self.conn.execute_batch(groups_show_blocks)?;
+            }
+        }
         if version < 11 {
-            // I blocchi dei gruppi si collegano anche alle pagine dei gruppi (11 dicembre 2026).
-            let groups: Vec<String> = {
-                let mut stmt = self.conn.prepare("SELECT id FROM blocks WHERE is_group = 1")?;
-                stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
-            };
+            // I blocchi dei gruppi si collegano anche alle pagine dei gruppi (11 dicembre 2026). I gruppi
+            // collegati così a una pagina mostrano anche lì i loro blocchi, che a loro volta vanno collegati.
             self.atomically(|s| {
-                for group in &groups {
-                    s.link_group_contents(group)?;
+                loop {
+                    let count = |s: &Self| s.conn.query_row("SELECT COUNT(*) FROM links", [], |r| r.get::<_, i64>(0));
+                    let before = count(s)?;
+                    s.link_contents()?;
+                    if has_groups {
+                        s.conn.execute_batch(groups_show_blocks)?;
+                    }
+                    if count(s)? == before {
+                        break;
+                    }
                 }
                 s.conn.execute_batch("PRAGMA user_version = 11;")?;
                 Ok(())
@@ -743,6 +912,12 @@ impl Store {
         }
         if version < 13 {
             self.conn.execute_batch("PRAGMA user_version = 13;")?;
+        }
+        if version < 14 {
+            if has_groups {
+                self.conn.execute_batch("ALTER TABLE blocks DROP COLUMN is_group;")?;
+            }
+            self.conn.execute_batch("PRAGMA user_version = 14;")?;
         }
         // L'indice si costruisce quando lo schema è completo. Dalla versione 6 il
         // testo indicizzato separa gli elementi con un a capo: l'indice va rifatto.
@@ -801,7 +976,7 @@ impl Store {
     /// Collegamenti di un blocco verso gli argomenti, in ordine di titolo dell'argomento.
     pub fn links_of_block(&self, block_id: &str) -> Result<Vec<Link>> {
         self.query_links(
-            "SELECT l.id, l.block_id, l.topic_id, l.perspective, l.ord, l.kind, l.highlight
+            "SELECT l.id, l.block_id, l.topic_id, l.perspective, l.ord, l.kind, l.highlight, l.show_blocks
              FROM links l JOIN blocks t ON t.id = l.topic_id
              WHERE l.block_id = ?1 ORDER BY t.title, l.id",
             [block_id],
@@ -970,7 +1145,6 @@ impl Store {
                 r.get::<_, bool>(11)?,
                 r.get::<_, bool>(12)?,
                 r.get::<_, bool>(13)?,
-                r.get::<_, bool>(14)?,
             ))
         })?;
         let mut blocks = Vec::new();
@@ -987,7 +1161,6 @@ impl Store {
                 icon,
                 cover,
                 title_doc,
-                is_group,
                 show_text,
                 show_graph,
                 show_title,
@@ -1004,7 +1177,6 @@ impl Store {
                 icon,
                 cover,
                 title_doc: if title_doc.is_empty() { None } else { Some(serde_json::from_str(&title_doc)?) },
-                is_group,
                 show_text,
                 show_graph,
                 show_title,
@@ -1024,6 +1196,7 @@ impl Store {
                 order: r.get(4)?,
                 kind: r.get(5)?,
                 highlight: r.get(6)?,
+                show_blocks: r.get(7)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -1092,20 +1265,35 @@ impl Store {
         self.reindex_block(id)
     }
 
-    /// Rende il blocco un gruppo (vedi [`Block::is_group`]) o lo fa tornare un
-    /// blocco normale. I blocchi collegati a lui restano collegati; quando
-    /// diventa un gruppo, si collegano anche agli argomenti in cui il gruppo
-    /// si vede (vedi [`link_group_contents`](Store::link_group_contents)).
-    pub fn set_group(&self, id: &str, is_group: bool) -> Result<()> {
+    /// Accende o spegne l'interruttore «Show its blocks here» del blocco
+    /// nella pagina dell'argomento del collegamento (vedi
+    /// [`Link::show_blocks`]). Acceso, i blocchi che il blocco mostra dentro di
+    /// sé si collegano anche alla pagina ([`link_contents`](Store::link_contents));
+    /// spento, i blocchi che così non si vedono più dentro un altro blocco si
+    /// tolgono dalla pagina ([`tidy`](Store::tidy)). Restituisce i collegamenti
+    /// tolti, che [`restore_links`](Store::restore_links) rimette. Un blocco
+    /// che mostra i suoi blocchi deve mostrare il titolo, con cui si comprime.
+    pub fn set_show_blocks(&self, link_id: &str, show: bool) -> Result<Vec<Link>> {
+        let link = self.link_by_id(link_id)?;
+        if show && !self.block(&link.block_id)?.show_title {
+            return Err(Error::GroupWithoutTitle);
+        }
         self.atomically(|s| {
-            s.update_block(id, "is_group", &is_group)?;
-            if !is_group {
-                return Ok(());
+            let before = s.inside_all()?;
+            s.conn.execute("UPDATE links SET show_blocks = ?1 WHERE id = ?2", params![show, link_id])?;
+            if show {
+                s.link_contents()?;
+                Ok(Vec::new())
+            } else {
+                s.tidy(&before, None)
             }
-            // Un gruppo mostra sempre il titolo, con cui si comprime.
-            s.update_block(id, "show_title", &true)?;
-            s.link_group_contents(id)
         })
+    }
+
+    /// Come [`set_show_blocks`](Store::set_show_blocks), per il blocco nella pagina dell'argomento indicato.
+    pub fn set_show_blocks_in(&self, block_id: &str, topic_id: &str, show: bool) -> Result<Vec<Link>> {
+        let link = self.link_between(block_id, topic_id)?;
+        self.set_show_blocks(&link.id, show)
     }
 
     pub fn set_pinned(&self, id: &str, pinned: bool) -> Result<()> {
@@ -1122,12 +1310,12 @@ impl Store {
     }
 
     /// Mostra o nasconde il titolo del blocco nelle pagine in cui compare
-    /// (vedi [`Block::show_title`]); il titolo resta salvato. Un gruppo mostra
-    /// sempre il titolo, e un blocco che non mostra il testo deve mostrare il
-    /// titolo.
+    /// (vedi [`Block::show_title`]); il titolo resta salvato. Un blocco che
+    /// mostra i suoi blocchi in una pagina deve mostrare il titolo, e un
+    /// blocco che non mostra il testo deve mostrare il titolo.
     pub fn set_show_title(&self, id: &str, show: bool) -> Result<()> {
         let block = self.block(id)?;
-        if !show && block.is_group {
+        if !show && self.is_container(id)? {
             return Err(Error::GroupWithoutTitle);
         }
         if !show && !block.show_text {
@@ -1187,8 +1375,15 @@ impl Store {
 
     /// Elimina un blocco e tutti i collegamenti in cui compare. Restituisce
     /// quello che serve per ripristinarlo con [`restore_block`](Store::restore_block).
+    /// Un blocco a cui sono collegati altri blocchi non si elimina: prima
+    /// vanno tolti i blocchi che contiene (richiesta dell'utente del 16
+    /// dicembre 2026).
     pub fn delete_block(&self, id: &str) -> Result<DeletedBlock> {
         let block = self.block(id)?;
+        if !self.links_of_topic(id)?.is_empty() {
+            let name = if block.title.trim().is_empty() { id.to_string() } else { block.title.trim().to_string() };
+            return Err(Error::HasBlocks(name));
+        }
         let links =
             self.query_links(&format!("SELECT {LINK_COLUMNS} FROM links WHERE block_id = ?1 OR topic_id = ?1"), [id])?;
         self.conn.execute("DELETE FROM blocks WHERE id = ?1", [id])?;
@@ -1230,7 +1425,7 @@ impl Store {
         };
         self.conn.execute(
             &format!(
-                "INSERT INTO blocks ({BLOCK_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"
+                "INSERT INTO blocks ({BLOCK_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"
             ),
             params![
                 b.id,
@@ -1244,7 +1439,6 @@ impl Store {
                 b.icon,
                 b.cover,
                 title_doc,
-                b.is_group,
                 b.show_text,
                 b.show_graph,
                 b.show_title
@@ -1258,18 +1452,16 @@ impl Store {
 
     // ---- Collegamenti --------------------------------------------------
 
-    /// Collega un blocco a un argomento, in fondo alla pagina dell'argomento.
-    /// Restituisce `None` se il collegamento esiste già. Un blocco che entra
-    /// in un gruppo si collega anche agli argomenti in cui il gruppo si vede,
-    /// e i blocchi di un gruppo collegato a un argomento si collegano anche
-    /// a quell'argomento (vedi [`link_group_contents`](Store::link_group_contents)).
+    /// Collega un blocco a un argomento, in fondo alla pagina dell'argomento,
+    /// con l'interruttore «Show its blocks here» spento. Restituisce `None` se
+    /// il collegamento esiste già. Un blocco che entra in un blocco che
+    /// mostra i suoi blocchi in altre pagine si collega anche a quelle pagine
+    /// (vedi [`link_contents`](Store::link_contents)).
     pub fn link(&mut self, block_id: &str, topic_id: &str, perspective: &str) -> Result<Option<Id>> {
         self.atomically(|s| {
             let id = s.insert_link(block_id, topic_id, perspective)?;
-            if s.block(topic_id)?.is_group {
-                s.link_group_contents(topic_id)?;
-            } else if s.block(block_id)?.is_group {
-                s.link_group_contents(block_id)?;
+            if s.is_container(topic_id)? {
+                s.link_contents()?;
             }
             Ok(id)
         })
@@ -1288,9 +1480,6 @@ impl Store {
         self.atomically(|s| {
             let page = s.create_block(title, None, false)?;
             s.insert_link(block_id, &page, "")?;
-            if s.block(block_id)?.is_group {
-                s.link_group_contents(block_id)?;
-            }
             Ok(page)
         })
     }
@@ -1324,10 +1513,41 @@ impl Store {
         Ok(Some(id))
     }
 
-    pub fn unlink(&self, link_id: &str) -> Result<()> {
-        let link = self.link_by_id(link_id)?;
-        self.conn.execute("DELETE FROM links WHERE id = ?1", [link_id])?;
-        self.reindex_block(&link.block_id)
+    /// Toglie un blocco dalla pagina di un argomento (vedi [`remove_links`](Store::remove_links)).
+    pub fn unlink(&self, link_id: &str) -> Result<Vec<Link>> {
+        self.remove_links(&[link_id])
+    }
+
+    /// Toglie i collegamenti indicati e poi, dalle pagine, i blocchi che così
+    /// non si vedono più dentro un altro blocco (vedi [`tidy`](Store::tidy)):
+    /// per esempio, togliendo un blocco da una pagina, si tolgono anche i
+    /// blocchi che mostrava dentro di sé (richiesta dell'utente del 16
+    /// dicembre 2026). Restituisce tutti i collegamenti tolti, che
+    /// [`restore_links`](Store::restore_links) rimette.
+    pub fn remove_links(&self, link_ids: &[&str]) -> Result<Vec<Link>> {
+        let links = link_ids.iter().map(|id| self.link_by_id(id)).collect::<Result<Vec<_>>>()?;
+        self.atomically(|s| {
+            let before = s.inside_all()?;
+            for link in &links {
+                s.conn.execute("DELETE FROM links WHERE id = ?1", [&link.id])?;
+                s.reindex_block(&link.block_id)?;
+            }
+            let mut removed = links.clone();
+            removed.extend(s.tidy(&before, None)?);
+            Ok(removed)
+        })
+    }
+
+    /// Rimette i collegamenti tolti con [`remove_links`](Store::remove_links)
+    /// o con [`set_show_blocks`](Store::set_show_blocks), ognuno con il suo
+    /// identificativo, la sua posizione e la sua prospettiva.
+    pub fn restore_links(&self, links: &[Link]) -> Result<()> {
+        self.atomically(|s| {
+            for link in links {
+                s.restore_link(link)?;
+            }
+            s.link_contents()
+        })
     }
 
     /// Ripristina un collegamento tolto con [`unlink`](Store::unlink), con lo
@@ -1339,9 +1559,18 @@ impl Store {
             return Ok(false);
         }
         let inserted = self.conn.execute(
-            "INSERT OR IGNORE INTO links (id, block_id, topic_id, perspective, ord, kind, highlight)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![link.id, link.block_id, link.topic_id, link.perspective, link.order, link.kind, link.highlight],
+            "INSERT OR IGNORE INTO links (id, block_id, topic_id, perspective, ord, kind, highlight, show_blocks)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                link.id,
+                link.block_id,
+                link.topic_id,
+                link.perspective,
+                link.order,
+                link.kind,
+                link.highlight,
+                link.show_blocks
+            ],
         )?;
         if inserted == 0 {
             return Ok(false);
@@ -1487,18 +1716,23 @@ impl Store {
 
     /// Sposta un blocco dalla pagina del suo argomento a quella di un altro
     /// argomento, nella posizione indicata (contando da 0): per esempio da
-    /// una pagina a un gruppo della pagina, o viceversa. Il collegamento
-    /// mantiene prospettiva, tipo e passaggio evidenziato. Se l'argomento è
-    /// lo stesso, è come [`move_link_to`](Store::move_link_to).
+    /// una pagina a un blocco che nella pagina mostra i suoi blocchi, o
+    /// viceversa. Il collegamento mantiene prospettiva, tipo, passaggio
+    /// evidenziato e interruttore «Show its blocks here». Se l'argomento è lo
+    /// stesso, è come [`move_link_to`](Store::move_link_to).
     ///
-    /// Un blocco che entra in un gruppo resta collegato anche alla pagina (e
-    /// ai gruppi) in cui il gruppo si vede: là il collegamento c'è ma il
-    /// blocco si vede solo dentro il gruppo (vedi
-    /// [`link_group_contents`](Store::link_group_contents)). Quando il blocco
-    /// esce dal gruppo verso uno di questi argomenti, il collegamento al gruppo
-    /// si toglie e quello all'argomento si sposta nella posizione indicata,
-    /// prendendo dal collegamento tolto la prospettiva, il tipo e il passaggio
-    /// evidenziato che non ha.
+    /// Un blocco che entra in un blocco che mostra i suoi blocchi resta
+    /// collegato anche alle pagine in cui quel blocco li mostra: là il
+    /// collegamento c'è ma il blocco si vede solo dentro l'altro (vedi
+    /// [`link_contents`](Store::link_contents)). Se il collegamento spostato
+    /// era quello alla pagina, il nuovo collegamento alla pagina riprende
+    /// l'interruttore, così nella pagina il blocco resta come era. Quando il
+    /// blocco esce verso un argomento che lo mostrava dentro un altro blocco,
+    /// il collegamento di partenza si toglie e quello all'argomento si sposta
+    /// nella posizione indicata, prendendo dal collegamento tolto la
+    /// prospettiva, il tipo e il passaggio evidenziato che non ha. Dalle
+    /// pagine in cui il blocco, uscito, non si vede più dentro un altro
+    /// blocco, il blocco si toglie (vedi [`tidy`](Store::tidy)).
     pub fn move_link_into(&mut self, link_id: &str, topic_id: &str, position: usize) -> Result<()> {
         let link = self.link_by_id(link_id)?;
         if link.topic_id == topic_id {
@@ -1509,9 +1743,9 @@ impl Store {
         }
         let topic = self.block(topic_id)?;
         let existing = self.link_between(&link.block_id, topic_id).ok();
-        let leaves_group = self.block(&link.topic_id)?.is_group
-            && self.places_of_group(&link.topic_id)?.iter().any(|p| p == topic_id);
-        if existing.is_some() && !leaves_group {
+        let before = self.inside_all()?;
+        let leaves = before.get(topic_id).is_some_and(|inside| inside.contains(&link.block_id));
+        if existing.is_some() && !leaves {
             let block = self.block(&link.block_id)?;
             return Err(Error::AlreadyLinked { block: block.title, topic: topic.title });
         }
@@ -1519,7 +1753,7 @@ impl Store {
             return Err(Error::GroupCycle);
         }
         self.atomically(|s| {
-            let moved = match existing {
+            let moved = match &existing {
                 Some(kept) => {
                     let pick = |own: &str, other: &str| if own.trim().is_empty() { other.to_string() } else { own.to_string() };
                     s.conn.execute(
@@ -1532,7 +1766,7 @@ impl Store {
                         ],
                     )?;
                     s.conn.execute("DELETE FROM links WHERE id = ?1", [link_id])?;
-                    kept
+                    kept.clone()
                 }
                 None => {
                     s.conn.execute("UPDATE links SET topic_id = ?1 WHERE id = ?2", params![topic_id, link_id])?;
@@ -1544,65 +1778,123 @@ impl Store {
             let mut new: Vec<Link> = s.links_of_topic(topic_id)?.into_iter().filter(|l| l.id != moved.id).collect();
             new.insert(position.min(new.len()), moved);
             s.write_order(&new)?;
-            if topic.is_group {
-                s.link_group_contents(topic_id)?;
-            } else if s.block(&link.block_id)?.is_group {
-                s.link_group_contents(&link.block_id)?;
+            s.link_contents()?;
+            if existing.is_none()
+                && link.show_blocks
+                && let Ok(again) = s.link_between(&link.block_id, &link.topic_id)
+            {
+                s.conn.execute("UPDATE links SET show_blocks = 1 WHERE id = ?1", [&again.id])?;
+                s.link_contents()?;
             }
+            s.tidy(&before, Some((&link.block_id, topic_id)))?;
             s.reindex_block(&link.block_id)
         })
     }
 
-    /// Argomenti in cui si vede un gruppo: quelli a cui è collegato e, per
-    /// quelli che sono a loro volta gruppi, gli argomenti in cui si vedono
-    /// loro, e così via fino alle pagine. Non ci sono i gruppi che il gruppo
-    /// mostra dentro di sé (in un gruppo che contiene sé stesso, fatto con
-    /// collegamenti a mano).
-    pub fn places_of_group(&self, group: &str) -> Result<Vec<Id>> {
-        let mut places = Vec::new();
-        let mut seen = HashSet::from([group.to_string()]);
-        let mut queue = vec![group.to_string()];
-        while let Some(id) = queue.pop() {
-            for link in self.query_links(&format!("SELECT {LINK_COLUMNS} FROM links WHERE block_id = ?1"), [&id])? {
-                if !seen.insert(link.topic_id.clone()) || self.shows_inside(group, &link.topic_id)? {
-                    continue;
-                }
-                if self.block(&link.topic_id)?.is_group {
-                    queue.push(link.topic_id.clone());
-                }
-                places.push(link.topic_id);
-            }
+    /// Dati per calcolare come le pagine mostrano i blocchi: i blocchi e i
+    /// collegamenti, senza i blocchi trovati dalle pagine dinamiche.
+    fn structure(&self) -> Result<Data> {
+        let mut data = Data::default();
+        for block in self.query_blocks(&format!("SELECT {BLOCK_COLUMNS} FROM blocks"), [])? {
+            data.blocks.insert(block.id.clone(), block);
         }
-        Ok(places)
+        for link in self.query_links(&format!("SELECT {LINK_COLUMNS} FROM links"), [])? {
+            data.links.insert(link.id.clone(), link);
+        }
+        Ok(data)
     }
 
-    /// Collega i blocchi che un gruppo mostra dentro di sé, anche quelli dei
-    /// gruppi che contiene, agli argomenti in cui il gruppo si vede (richiesta
-    /// dell'utente dell'11 dicembre 2026: i blocchi del gruppo «Drive» della
-    /// pagina Hardware fanno parte sia di Drive sia di Hardware). I nuovi
-    /// collegamenti vanno in fondo alla pagina dell'argomento, con la
-    /// prospettiva vuota; là i blocchi si vedono solo dentro il gruppo (vedi
-    /// [`visible_links_of_topic`](Store::visible_links_of_topic)). Non fa
-    /// nulla se `group` non è un gruppo.
-    fn link_group_contents(&self, group: &str) -> Result<()> {
-        let mut seen = HashSet::new();
-        let mut queue = vec![group.to_string()];
-        while let Some(id) = queue.pop() {
-            if !seen.insert(id.clone()) || !self.block(&id)?.is_group {
-                continue;
-            }
-            let places = self.places_of_group(&id)?;
-            for child in self.links_of_topic(&id)? {
-                for place in &places {
-                    // Un gruppo non si collega a un argomento che mostra dentro di sé.
-                    if *place != child.block_id && !self.shows_inside(&child.block_id, place)? {
-                        self.insert_link(&child.block_id, place, "")?;
+    /// Vero se il blocco mostra i suoi blocchi in almeno una pagina.
+    fn is_container(&self, id: &str) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM links WHERE block_id = ?1 AND show_blocks = 1)",
+            [id],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Vero se `block` mostra dentro di sé `target` (vedi [`Layout::shows_inside`]).
+    fn shows_inside(&self, block: &str, target: &str) -> Result<bool> {
+        let data = self.structure()?;
+        Ok(Layout::new(&data).shows_inside(block, target))
+    }
+
+    /// Per ogni argomento, i blocchi che la sua pagina mostra dentro altri
+    /// blocchi (vedi [`Layout::inside`]): serve a [`tidy`](Store::tidy) per
+    /// sapere quali blocchi, dopo una modifica, non vi si vedono più.
+    fn inside_all(&self) -> Result<BTreeMap<Id, HashSet<Id>>> {
+        let data = self.structure()?;
+        let layout = Layout::new(&data);
+        Ok(layout.topics().into_iter().map(|t| (t.to_string(), layout.inside(t).set.clone())).collect())
+    }
+
+    /// Collega a ogni pagina i blocchi che la pagina mostra dentro altri
+    /// blocchi, anche quelli più interni (richiesta dell'utente dell'11
+    /// dicembre 2026: i blocchi del gruppo «Drive» della pagina Hardware fanno
+    /// parte sia di Drive sia di Hardware). I nuovi collegamenti vanno in fondo
+    /// alla pagina, con la prospettiva vuota e l'interruttore spento; là i
+    /// blocchi si vedono solo dentro l'altro blocco (vedi [`visible_links`]).
+    /// Un blocco non si collega a una pagina che mostra dentro di sé.
+    fn link_contents(&self) -> Result<()> {
+        loop {
+            let data = self.structure()?;
+            let layout = Layout::new(&data);
+            let linked: HashSet<(&str, &str)> =
+                data.links.values().map(|l| (l.block_id.as_str(), l.topic_id.as_str())).collect();
+            let mut missing = Vec::new();
+            for page in layout.topics() {
+                for id in &layout.inside(page).order {
+                    if id != page
+                        && data.blocks.contains_key(id)
+                        && !linked.contains(&(id.as_str(), page))
+                        && !layout.shows_inside(id, page)
+                    {
+                        missing.push((id.clone(), page.to_string()));
                     }
                 }
-                queue.push(child.block_id);
+            }
+            if missing.is_empty() {
+                return Ok(());
+            }
+            for (block, page) in missing {
+                self.insert_link(&block, &page, "")?;
             }
         }
-        Ok(())
+    }
+
+    /// Toglie da ogni pagina i blocchi che, dopo una modifica, non vi si vedono
+    /// più dentro un altro blocco (richiesta dell'utente del 16 dicembre 2026),
+    /// invece di lasciarli nella pagina da soli: per esempio, tolto un blocco
+    /// da una pagina, i blocchi che mostrava dentro di sé. Vale anche per un
+    /// blocco aggiunto a mano alla pagina prima di comparire dentro l'altro
+    /// blocco. `before` sono i blocchi che le pagine mostravano dentro altri
+    /// blocchi prima della modifica ([`inside_all`](Store::inside_all));
+    /// `keep` è il blocco spostato nella pagina di un argomento, che resta.
+    /// Restituisce i collegamenti tolti.
+    fn tidy(&self, before: &BTreeMap<Id, HashSet<Id>>, keep: Option<(&str, &str)>) -> Result<Vec<Link>> {
+        let mut removed = Vec::new();
+        loop {
+            let data = self.structure()?;
+            let layout = Layout::new(&data);
+            let mut gone: Vec<Link> = Vec::new();
+            for (page, was_inside) in before {
+                let now = layout.inside(page);
+                for link in layout.links(page) {
+                    let id = link.block_id.as_str();
+                    if was_inside.contains(id) && !now.set.contains(id) && keep != Some((id, page.as_str())) {
+                        gone.push((*link).clone());
+                    }
+                }
+            }
+            if gone.is_empty() {
+                return Ok(removed);
+            }
+            for link in gone {
+                self.conn.execute("DELETE FROM links WHERE id = ?1", [&link.id])?;
+                self.reindex_block(&link.block_id)?;
+                removed.push(link);
+            }
+        }
     }
 
     /// Pagina con il titolo indicato, senza distinguere maiuscole e minuscole
@@ -1703,26 +1995,6 @@ impl Store {
             "ROLLBACK TO atomically; RELEASE atomically"
         })?;
         result
-    }
-
-    /// Vero se `group` è un gruppo che mostra dentro di sé `target`, fra i
-    /// suoi blocchi o dentro uno dei suoi gruppi: mettere `group` dentro
-    /// `target` lo farebbe comparire dentro sé stesso.
-    fn shows_inside(&self, group: &str, target: &str) -> Result<bool> {
-        let mut seen = HashSet::new();
-        let mut queue = vec![group.to_string()];
-        while let Some(id) = queue.pop() {
-            if !seen.insert(id.clone()) || !self.block(&id)?.is_group {
-                continue;
-            }
-            for link in self.links_of_topic(&id)? {
-                if link.block_id == target {
-                    return Ok(true);
-                }
-                queue.push(link.block_id);
-            }
-        }
-        Ok(false)
     }
 
     /// Salva l'ordine dei collegamenti di una pagina: 0, 1, 2… nell'ordine dato.
@@ -1899,18 +2171,20 @@ mod tests {
     }
 
     #[test]
-    fn un_gruppo_collegato_a_una_pagina_nuova_porta_con_se_i_suoi_blocchi() {
+    fn un_blocco_collegato_a_una_pagina_nuova_non_porta_con_se_i_suoi_blocchi() {
         let mut s = store();
         let group = s.create_block_in("python").unwrap();
         s.set_title(&group, "Architetture").unwrap();
-        s.set_group(&group, true).unwrap();
+        s.set_show_blocks_in(&group, "python", true).unwrap();
         s.link("transformer", &group, "").unwrap();
+        // Nella pagina creata con «Create block» l'interruttore del blocco è spento: i suoi blocchi non vi entrano.
         let page = s.link_to_new_page(&group, "Modelli").unwrap();
-        let mut linked: Vec<Id> = s.links_of_topic(&page).unwrap().into_iter().map(|l| l.block_id).collect();
-        linked.sort();
-        let mut expected = vec![group.clone(), "transformer".to_string()];
-        expected.sort();
-        assert_eq!(linked, expected);
+        assert_eq!(blocks_in(&s, &page), [group.clone()]);
+        assert!(!s.link_between(&group, &page).unwrap().show_blocks);
+        // Accendendolo, entrano, e nella pagina si vedono solo dentro il blocco.
+        s.set_show_blocks_in(&group, &page, true).unwrap();
+        assert_eq!(blocks_in(&s, &page), [group.clone(), "transformer".to_string()]);
+        assert_eq!(visible_in(&s, &page), [group.clone()]);
     }
 
     #[test]
@@ -1986,8 +2260,8 @@ mod tests {
     fn un_blocco_si_sposta_in_un_gruppo_e_ne_esce() {
         let mut s = store();
         let group = s.create_block_in("python").unwrap();
-        s.set_group(&group, true).unwrap();
-        assert!(s.block(&group).unwrap().is_group);
+        s.set_show_blocks_in(&group, "python", true).unwrap();
+        assert!(s.link_between(&group, "python").unwrap().show_blocks);
         let a = s.create_block_in("python").unwrap();
         let b = s.create_block_in("python").unwrap();
         let link = s.link_between("transformer", "python").unwrap();
@@ -2019,7 +2293,7 @@ mod tests {
 
         // Un gruppo non va dentro sé stesso né dentro un gruppo che contiene; un blocco non si collega due volte.
         let inner = s.create_block_in(&group).unwrap();
-        s.set_group(&inner, true).unwrap();
+        s.set_show_blocks_in(&inner, &group, true).unwrap();
         let group_link = s.link_between(&group, "python").unwrap();
         assert!(matches!(s.move_link_into(&group_link.id, &group, 0), Err(Error::SelfLink)));
         assert!(matches!(s.move_link_into(&group_link.id, &inner, 0), Err(Error::GroupCycle)));
@@ -2027,10 +2301,35 @@ mod tests {
         let a_link = s.link_between(&a, "python").unwrap();
         assert!(matches!(s.move_link_into(&a_link.id, &group, 0), Err(Error::AlreadyLinked { .. })));
         assert_eq!(visible_in(&s, "python"), [group.clone(), "transformer".to_string()]);
-        // Un gruppo che torna un blocco normale mantiene i suoi blocchi, che si vedono anche nella pagina.
-        s.set_group(&group, false).unwrap();
+
+        // Spento l'interruttore, i blocchi del gruppo non restano nella pagina da soli: si tolgono, anche quello
+        // che era nella pagina prima di entrare nel gruppo (richiesta dell'utente del 16 dicembre 2026).
+        let before = s.load().unwrap();
+        let removed = s.set_show_blocks_in(&group, "python", false).unwrap();
+        assert_eq!(removed.len(), 3);
         assert_eq!(blocks_in(&s, &group).len(), 3);
-        assert_eq!(visible_in(&s, "python").len(), 5);
+        assert_eq!(visible_in(&s, "python"), [group.clone(), "transformer".to_string()]);
+        // Ripristinati i collegamenti e riacceso l'interruttore, tutto torna com'era.
+        s.restore_links(&removed).unwrap();
+        s.set_show_blocks_in(&group, "python", true).unwrap();
+        assert_eq!(s.load().unwrap(), before);
+    }
+
+    #[test]
+    fn un_blocco_spostato_mantiene_l_interruttore_nella_pagina() {
+        let mut s = store();
+        let group = s.create_block_in("python").unwrap();
+        s.set_show_blocks_in(&group, "python", true).unwrap();
+        let other = s.create_block_in("python").unwrap();
+        s.link("transformer", &other, "").unwrap();
+        s.set_show_blocks_in(&other, "python", true).unwrap();
+        assert_eq!(visible_in(&s, "python"), [group.clone(), other.clone()]);
+        let link = s.link_between(&other, "python").unwrap();
+        s.move_link_into(&link.id, &group, 0).unwrap();
+        // Dentro il gruppo il blocco mostra ancora i suoi blocchi nella pagina.
+        assert!(s.link_between(&other, "python").unwrap().show_blocks);
+        assert!(s.link_between("transformer", "python").is_ok());
+        assert_eq!(visible_in(&s, "python"), [group.clone()]);
     }
 
     #[test]
@@ -2039,7 +2338,7 @@ mod tests {
         let hardware = s.create_block("Hardware", None, true).unwrap();
         let drive = s.create_block_in(&hardware).unwrap();
         s.set_title(&drive, "Drive").unwrap();
-        s.set_group(&drive, true).unwrap();
+        s.set_show_blocks_in(&drive, &hardware, true).unwrap();
         // Un blocco creato nel gruppo, uno trascinato dalla pagina, uno aggiunto da un'altra pagina.
         let hdd = s.create_block_in(&drive).unwrap();
         let ssd = s.create_block_in(&hardware).unwrap();
@@ -2055,72 +2354,154 @@ mod tests {
 
         // Gruppi uno dentro l'altro: i blocchi del gruppo interno sono collegati a tutti e due e alla pagina.
         let nvme = s.create_block_in(&drive).unwrap();
-        s.set_group(&nvme, true).unwrap();
+        s.set_show_blocks_in(&nvme, &drive, true).unwrap();
+        s.set_show_blocks_in(&nvme, &hardware, true).unwrap();
         let disk = s.create_block_in(&nvme).unwrap();
         for topic in [&nvme, &drive, &hardware] {
             assert!(s.link_between(&disk, topic).is_ok());
         }
         assert!(!visible_in(&s, &drive).contains(&disk));
         assert_eq!(visible_in(&s, &nvme), [disk.clone()]);
+        // L'interruttore vale per una pagina: spento in Hardware, i blocchi del gruppo interno lasciano solo Hardware.
+        s.set_show_blocks_in(&nvme, &hardware, false).unwrap();
+        assert!(s.link_between(&disk, &hardware).is_err());
+        assert!(s.link_between(&disk, &drive).is_ok());
+        s.set_show_blocks_in(&nvme, &hardware, true).unwrap();
+        assert!(s.link_between(&disk, &hardware).is_ok());
 
-        // Un gruppo che entra in un'altra pagina porta con sé i suoi blocchi.
+        // Un gruppo aggiunto a un'altra pagina vi mostra solo titolo e testo, finché non si accende l'interruttore.
         s.link(&drive, "python", "").unwrap();
+        assert!(s.link_between(&hdd, "python").is_err());
+        s.set_show_blocks_in(&drive, "python", true).unwrap();
         assert!(s.link_between(&hdd, "python").is_ok());
-        assert!(s.link_between(&disk, "python").is_ok());
-        assert_eq!(visible_in(&s, "python").iter().filter(|id| **id == hdd).count(), 0);
+        assert!(s.link_between(&nvme, "python").is_ok());
+        assert!(s.link_between(&disk, "python").is_err());
+        assert!(!visible_in(&s, "python").contains(&hdd));
 
-        // Un blocco normale che diventa un gruppo: i suoi blocchi si collegano alla pagina.
+        // Tolto il gruppo dalla pagina, se ne vanno anche i blocchi che mostrava, compreso il Transformer, che era
+        // nella pagina prima di entrare nel gruppo (richiesta dell'utente del 16 dicembre 2026); Ctrl+Z li rimette.
+        let before = s.load().unwrap();
+        let drive_link = s.link_between(&drive, "python").unwrap();
+        let removed = s.unlink(&drive_link.id).unwrap();
+        for block in [&drive, &hdd, &ssd, &nvme, &"transformer".to_string()] {
+            assert!(s.link_between(block, "python").is_err());
+            assert!(s.link_between(block, &hardware).is_ok());
+        }
+        s.restore_links(&removed).unwrap();
+        assert_eq!(s.load().unwrap(), before);
+
+        // Un blocco tolto dal gruppo lascia anche le pagine in cui si vedeva solo dentro il gruppo.
+        let ssd_in_drive = s.link_between(&ssd, &drive).unwrap();
+        let removed = s.unlink(&ssd_in_drive.id).unwrap();
+        assert_eq!(removed.len(), 3);
+        assert!(s.links_of_block(&ssd).unwrap().is_empty());
+
+        // Un blocco normale che mostra i suoi blocchi: i suoi blocchi si collegano alla pagina.
         let storage = s.create_block_in(&hardware).unwrap();
         let tape = s.create_block_in(&storage).unwrap();
         assert!(s.link_between(&tape, &hardware).is_err());
-        s.set_group(&storage, true).unwrap();
+        s.set_show_blocks_in(&storage, &hardware, true).unwrap();
         assert!(s.link_between(&tape, &hardware).is_ok());
 
-        // Eliminato il gruppo, i suoi blocchi restano nella pagina; con il ripristino tornano dentro il gruppo.
+        // Un blocco che contiene altri blocchi non si elimina; svuotato, si elimina e si ripristina.
+        assert!(matches!(s.delete_block(&storage), Err(Error::HasBlocks(_))));
+        let tape_link = s.link_between(&tape, &storage).unwrap();
+        s.unlink(&tape_link.id).unwrap();
+        assert!(s.link_between(&tape, &hardware).is_err());
         let before = s.load().unwrap();
-        let deleted = s.delete_block(&drive).unwrap();
-        assert!(visible_in(&s, &hardware).contains(&hdd));
+        let deleted = s.delete_block(&storage).unwrap();
+        assert!(!visible_in(&s, &hardware).contains(&storage));
         s.restore_block(&deleted).unwrap();
         assert_eq!(s.load().unwrap(), before);
-        assert!(!visible_in(&s, &hardware).contains(&hdd));
     }
 
     #[test]
     fn la_versione_11_collega_i_blocchi_dei_gruppi_alle_pagine() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("notes.db");
-        let (group, child) = {
-            let mut s = Store::open(&path).unwrap();
-            let group = s.create_block_in("python").unwrap();
-            s.set_group(&group, true).unwrap();
-            let child = s.create_block_in(&group).unwrap();
-            // Come in un database della versione 10: il blocco è collegato solo al gruppo.
-            let page_link = s.link_between(&child, "python").unwrap();
-            s.unlink(&page_link.id).unwrap();
-            s.conn.execute_batch("ALTER TABLE blocks DROP COLUMN show_title; PRAGMA user_version = 10;").unwrap();
-            (group, child)
+        let (group, child, inner, deep) = {
+            let s = Store::open(&path).unwrap();
+            let group = s.create_block("Gruppo", None, false).unwrap();
+            let child = s.create_block("", None, false).unwrap();
+            let inner = s.create_block("Interno", None, false).unwrap();
+            let deep = s.create_block("", None, false).unwrap();
+            // Come in un database della versione 10: i gruppi hanno `is_group`, non c'è l'interruttore e i
+            // blocchi sono collegati solo al loro gruppo.
+            s.insert_link(&group, "python", "").unwrap();
+            s.insert_link(&child, &group, "").unwrap();
+            s.insert_link(&inner, &group, "").unwrap();
+            s.insert_link(&deep, &inner, "").unwrap();
+            s.conn
+                .execute_batch(&format!(
+                    "ALTER TABLE blocks ADD COLUMN is_group INTEGER NOT NULL DEFAULT 0;
+                     UPDATE blocks SET is_group = 1 WHERE id IN ('{group}', '{inner}');
+                     ALTER TABLE links DROP COLUMN show_blocks;
+                     ALTER TABLE blocks DROP COLUMN show_title;
+                     PRAGMA user_version = 10;"
+                ))
+                .unwrap();
+            (group, child, inner, deep)
         };
         let s = Store::open(&path).unwrap();
         let version: i64 = s.conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 13);
-        assert!(s.link_between(&child, &group).is_ok());
-        assert!(s.link_between(&child, "python").is_ok());
-        assert!(!visible_in(&s, "python").contains(&child));
+        assert_eq!(version, 14);
+        assert!(!s.has_column("blocks", "is_group").unwrap());
+        // I gruppi mostrano i loro blocchi in tutte le pagine in cui compaiono.
+        assert!(s.link_between(&group, "python").unwrap().show_blocks);
+        assert!(s.link_between(&inner, &group).unwrap().show_blocks);
+        assert!(s.link_between(&inner, "python").unwrap().show_blocks);
+        assert!(!s.link_between(&child, "python").unwrap().show_blocks);
+        for (block, topic) in [(&child, "python"), (&deep, &group), (&deep, "python")] {
+            assert!(s.link_between(block, topic).is_ok());
+        }
+        assert_eq!(visible_in(&s, "python"), ["transformer".to_string(), group.clone()]);
+    }
+
+    #[test]
+    fn la_versione_14_mantiene_i_gruppi_della_versione_13() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.db");
+        let (group, child) = {
+            let mut s = Store::open(&path).unwrap();
+            let group = s.create_block_in("python").unwrap();
+            s.set_show_blocks_in(&group, "python", true).unwrap();
+            let child = s.create_block_in(&group).unwrap();
+            // Come nella versione 13: `is_group` al posto dell'interruttore, con i collegamenti già fatti.
+            s.conn
+                .execute_batch(&format!(
+                    "ALTER TABLE blocks ADD COLUMN is_group INTEGER NOT NULL DEFAULT 0;
+                     UPDATE blocks SET is_group = 1 WHERE id = '{group}';
+                     ALTER TABLE links DROP COLUMN show_blocks;
+                     PRAGMA user_version = 13;"
+                ))
+                .unwrap();
+            (group, child)
+        };
+        let s = Store::open(&path).unwrap();
+        assert!(s.link_between(&group, "python").unwrap().show_blocks);
+        assert!(!s.link_between(&child, "python").unwrap().show_blocks);
+        assert!(!s.link_between(&child, &group).unwrap().show_blocks);
+        assert_eq!(visible_in(&s, "python"), ["transformer".to_string(), group.clone()]);
     }
 
     #[test]
     fn un_gruppo_eliminato_si_ripristina_con_titolo_formattato() {
         let mut s = store();
         let group = s.create_block_in("python").unwrap();
-        s.set_group(&group, true).unwrap();
+        s.set_show_blocks_in(&group, "python", true).unwrap();
         s.set_title_doc(&group, &json!({ "type": "doc", "content": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Gruppo" }] }] }))
             .unwrap();
         let link = s.link_between("transformer", "python").unwrap();
         s.move_link_into(&link.id, &group, 0).unwrap();
+        // Un gruppo che contiene blocchi non si elimina (richiesta dell'utente del 16 dicembre 2026).
+        assert!(matches!(s.delete_block(&group), Err(Error::HasBlocks(name)) if name == "Gruppo"));
+        let inside = s.link_between("transformer", &group).unwrap();
+        s.move_link_into(&inside.id, "python", 0).unwrap();
         let before = s.load().unwrap();
         let deleted = s.delete_block(&group).unwrap();
         s.restore_block(&deleted).unwrap();
         assert_eq!(s.load().unwrap(), before);
+        assert!(s.link_between(&group, "python").unwrap().show_blocks);
     }
 
     /// Testo con la parola «formattato» che rimanda al blocco `id`.
@@ -2200,14 +2581,9 @@ mod tests {
         assert_eq!(s.load().unwrap(), before);
         assert_eq!(s.search("pytorch").unwrap()[0].block.id, "transformer");
 
-        // Una pagina eliminata ritrova i blocchi che conteneva, nella stessa posizione.
-        let id = s.create_block("", None, false).unwrap();
-        s.link(&id, "python", "").unwrap();
-        let before = s.load().unwrap();
-        let deleted = s.delete_block("python").unwrap();
-        s.restore_block(&deleted).unwrap();
+        // Una pagina che contiene blocchi non si elimina (richiesta dell'utente del 16 dicembre 2026).
+        assert!(matches!(s.delete_block("python"), Err(Error::HasBlocks(name)) if name == "Python"));
         assert_eq!(s.load().unwrap(), before);
-        assert_eq!(blocks_in(&s, "python"), ["transformer".to_string(), id]);
 
         // Un blocco che esiste già non si ripristina una seconda volta.
         assert!(matches!(s.restore_block(&deleted), Err(Error::BlockExists(_))));
@@ -2301,7 +2677,8 @@ mod tests {
         assert!(found(&s, "perche").is_empty());
         s.link(&id, "python", "prospettiva speciale").unwrap();
         assert_eq!(found(&s, "speciale"), [id.clone()]);
-        s.delete_block("python").unwrap();
+        let link = s.link_between(&id, "python").unwrap();
+        s.unlink(&link.id).unwrap();
         assert!(found(&s, "speciale").is_empty());
         s.delete_block(&id).unwrap();
         assert!(found(&s, "attivita").is_empty());
@@ -2309,7 +2686,7 @@ mod tests {
 
     #[test]
     fn la_ricerca_trova_le_didascalie_delle_immagini() {
-        let mut s = store();
+        let s = store();
         let doc = json!({ "type": "doc", "content": [
             { "type": "paragraph", "content": [{ "type": "text", "text": "Prima" }] },
             { "type": "image", "attrs": { "src": "files/schema.png", "align": "center", "caption": "Schema del codificatore" } },
@@ -2362,13 +2739,13 @@ mod tests {
         assert_eq!(found(&s, "prospettiva"), ["b"]);
         assert_eq!(s.kinds().unwrap(), DEFAULT_KINDS);
         let version: i64 = s.conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 13);
+        assert_eq!(version, 14);
         // Le pagine dei database vecchi mostrano il testo e non il grafo, come prima.
         assert!(s.block("a").unwrap().show_text);
         assert!(!s.block("a").unwrap().show_graph);
         assert!(s.block("b").unwrap().show_title);
         assert_eq!(s.block("a").unwrap().title_doc, None);
-        assert!(!s.block("a").unwrap().is_group);
+        assert!(!s.link_by_id("l").unwrap().show_blocks);
         assert_eq!(s.block("a").unwrap().font, "");
         assert_eq!(s.block("a").unwrap().icon, "");
         assert_eq!(s.block("a").unwrap().cover, "");
@@ -2586,7 +2963,7 @@ mod tests {
         };
         let s = Store::open(&path).unwrap();
         let version: i64 = s.conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 13);
+        assert_eq!(version, 14);
         let table: Option<String> =
             s.conn.query_row("SELECT name FROM sqlite_master WHERE name = 'block_tags'", [], |r| r.get(0)).optional().unwrap();
         assert_eq!(table, None);
@@ -2675,7 +3052,9 @@ mod tests {
         // Il testo nascosto resta salvato.
         assert_eq!(page.content, s.block("python").unwrap().content);
         assert!(matches!(s.set_show_text("nessuno", true), Err(Error::BlockNotFound(_))));
-        // Le impostazioni tornano con il blocco eliminato e ripristinato.
+        // Le impostazioni tornano con il blocco eliminato e ripristinato (una pagina si elimina solo se è vuota).
+        let link = s.link_between("transformer", "python").unwrap();
+        s.unlink(&link.id).unwrap();
         let deleted = s.delete_block("python").unwrap();
         s.restore_block(&deleted).unwrap();
         let page = s.block("python").unwrap();
@@ -2703,9 +3082,10 @@ mod tests {
         let deleted = s.delete_block("transformer").unwrap();
         s.restore_block(&deleted).unwrap();
         assert!(!s.block("transformer").unwrap().show_title);
-        // Un gruppo mostra sempre il titolo: diventando un gruppo, il blocco lo mostra di nuovo.
-        s.set_group("transformer", true).unwrap();
-        assert!(s.block("transformer").unwrap().show_title);
+        // Un blocco che mostra i suoi blocchi in una pagina deve mostrare il titolo.
+        assert!(matches!(s.set_show_blocks_in("transformer", "python", true), Err(Error::GroupWithoutTitle)));
+        s.set_show_title("transformer", true).unwrap();
+        s.set_show_blocks_in("transformer", "python", true).unwrap();
         assert!(matches!(s.set_show_title("transformer", false), Err(Error::GroupWithoutTitle)));
         assert!(matches!(s.set_show_title("nessuno", false), Err(Error::BlockNotFound(_))));
     }
