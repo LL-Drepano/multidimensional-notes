@@ -217,7 +217,7 @@ export function BlockCard({
       type="button"
       className={linksOpen ? 'block__links block__links--open' : 'block__links'}
       aria-expanded={linksOpen}
-      title={linksOpen ? 'Hide the links' : 'Show the pages and groups this block is linked to, with its perspectives'}
+      title={linksOpen ? 'Hide the links' : 'Show the pages and blocks this block is linked to, with its perspectives'}
       onClick={() => {
         if (linksOpen) setExpanded(false)
         setLinksOpen(!linksOpen)
@@ -293,7 +293,7 @@ export function BlockCard({
             ref={handle}
             type="button"
             className="block__drag"
-            title={pageLink ? 'Click for the block options; drag to move the block, also into or out of a group' : 'Block options'}
+            title={pageLink ? 'Click for the block options; drag to move the block, also into or out of another block' : 'Block options'}
             aria-label="Block options"
             aria-haspopup="menu"
             aria-expanded={menuOpen}
@@ -331,8 +331,8 @@ export function BlockCard({
             title={
               group
                 ? collapsed
-                  ? 'Show the blocks of the group'
-                  : 'Show only the title of the group'
+                  ? 'Show the blocks inside'
+                  : 'Show only the title'
                 : collapsed
                   ? 'Show the whole block'
                   : 'Show only the title'
@@ -363,7 +363,7 @@ export function BlockCard({
           <TitleEditor
             block={block}
             className="block__title"
-            placeholder={group ? 'Group title' : 'Block title'}
+            placeholder="Block title"
             levels
             focusNow={fresh}
             onFocused={focused}

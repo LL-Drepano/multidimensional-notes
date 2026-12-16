@@ -88,10 +88,9 @@ interface State extends Data {
   createPage: (title: string) => void
   /**
    * Crea un blocco vuoto nella pagina indicata: in fondo, oppure nella
-   * posizione indicata (contando da 0). Con `group` il blocco mostra i suoi
-   * blocchi in quella pagina («+ New group»).
+   * posizione indicata (contando da 0).
    */
-  createBlockIn: (topicId: Id, position?: number, group?: boolean) => void
+  createBlockIn: (topicId: Id, position?: number) => void
   /**
    * Crea un blocco di immagine per ogni immagine, uno dopo l'altro dalla
    * posizione indicata: il titolo, nascosto, è `title` e il testo è solo
@@ -345,9 +344,9 @@ export const useStore = create<State>()((set, get) => {
           get().open(id)
         })
         .catch(fail),
-    createBlockIn: (topicId, position, group) =>
+    createBlockIn: (topicId, position) =>
       backend
-        .createBlockIn(topicId, position, group)
+        .createBlockIn(topicId, position)
         .then(({ data: d, id }) => set({ blocks: d.blocks, links: d.links, kinds: d.kinds, freshId: id }))
         .catch(fail),
     createImageBlocks: (topicId, position, images) => {

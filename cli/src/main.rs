@@ -151,8 +151,8 @@ enum Command {
     /// Moves a block by one place in the page of a topic.
     Move { block: String, topic: String, direction: Direction },
     /// In the page of TOPIC, BLOCK shows inside itself, indented, the blocks
-    /// linked to it, like a group (the switch "Show its blocks here", which
-    /// holds only for that page). Those blocks are also linked to the page.
+    /// linked to it (the switch "Show its blocks here", which holds only for
+    /// that page). Those blocks are also linked to the page.
     /// BLOCK must be linked to TOPIC and show its title.
     ShowBlocks { block: String, topic: String },
     /// In the page of TOPIC, BLOCK shows only its title and text. The blocks
@@ -166,7 +166,7 @@ enum Command {
     /// Shows again the title of a block in the pages where it appears.
     ShowTitle { block: String },
     /// Moves a block from the page of FROM to the page of TO (for example from
-    /// a page into a block that shows its blocks there), keeping its
+    /// a page into a block that shows its blocks there, or out of it), keeping its
     /// perspective, link type and highlighted passage. A block moved into
     /// another block stays linked to the pages where that block shows its
     /// blocks; it leaves the pages where it was shown only inside the block it

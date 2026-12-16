@@ -24,10 +24,9 @@ export interface Backend {
   createPage(title: string): Promise<{ data: Data; id: Id }>
   /**
    * Crea un blocco vuoto nella pagina: in fondo, oppure nella posizione
-   * indicata (contando da 0). Con `group` il blocco mostra i suoi blocchi in
-   * quella pagina («+ New group»).
+   * indicata (contando da 0).
    */
-  createBlockIn(topicId: Id, position?: number, group?: boolean): Promise<{ data: Data; id: Id }>
+  createBlockIn(topicId: Id, position?: number): Promise<{ data: Data; id: Id }>
   setContent(id: Id, content: JSONContent): Promise<void>
   /** Titolo con la sua formattazione; il testo semplice del titolo lo ricava il backend. */
   setTitleDoc(id: Id, doc: JSONContent): Promise<void>
@@ -105,8 +104,7 @@ export const backend: Backend = {
   onExport: (callback) => void listen<string | null>('export-done', (e) => callback(e.payload)),
   load: () => invoke('load'),
   createPage: (title) => invoke('create_page', { title }),
-  createBlockIn: (topicId, position, group) =>
-    invoke('create_block_in', { topicId, position: position ?? null, group: group ?? false }),
+  createBlockIn: (topicId, position) => invoke('create_block_in', { topicId, position: position ?? null }),
   setContent: (id, content) => invoke('set_content', { id, content }),
   setTitleDoc: (id, doc) => invoke('set_title_doc', { id, doc }),
   setShowBlocks: (linkId, show) => invoke('set_show_blocks', { linkId, show }),

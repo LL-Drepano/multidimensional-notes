@@ -141,7 +141,7 @@ export function BlockMenu({
               ? 'Turn on “Has title” first: a block that shows its blocks must show its title'
               : showsBlocks
                 ? 'Only on this page: when off, the block shows only its title and text here, and the blocks it shows inside itself leave this page'
-                : 'Only on this page: show inside the block, indented, the blocks it contains, like a group'
+                : 'Only on this page: show inside the block, indented, the blocks it contains'
           }
           on={showsBlocks}
           disabled={!block.showTitle && !showsBlocks}

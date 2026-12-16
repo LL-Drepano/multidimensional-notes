@@ -78,20 +78,11 @@ fn create_page(state: State<AppState>, title: String) -> CmdResult<Created> {
 }
 
 /// Crea un blocco vuoto nella pagina dell'argomento: in fondo, oppure nella
-/// posizione indicata (contando da 0). Con `group` il blocco mostra i suoi
-/// blocchi in quella pagina («+ New group»). Restituisce i dati e il nuovo blocco.
+/// posizione indicata (contando da 0). Restituisce i dati e il nuovo blocco.
 #[tauri::command]
-fn create_block_in(
-    state: State<AppState>,
-    topic_id: String,
-    position: Option<usize>,
-    group: Option<bool>,
-) -> CmdResult<Created> {
+fn create_block_in(state: State<AppState>, topic_id: String, position: Option<usize>) -> CmdResult<Created> {
     modify(&state, |s| {
         let id = s.create_block_in(&topic_id)?;
-        if group == Some(true) {
-            s.set_show_blocks_in(&id, &topic_id, true)?;
-        }
         if let Some(position) = position {
             let link = s.link_between(&id, &topic_id)?;
             s.move_link_to(&link.id, position)?;
