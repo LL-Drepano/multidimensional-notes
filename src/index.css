@@ -2265,12 +2265,6 @@ body.dragging-block * {
   padding: 0 0.1em;
 }
 
-/* Grandezza delle formule (1.21em in KaTeX) arrotondata al passo di src/mathGrid.ts: così le due linee
-   di «=» (e di «≡», «⇒», …) distano un numero intero di pixel dello schermo e si vedono uguali. */
-.rich-editor .tiptap .katex {
-  font-size: round(nearest, 1.21em, var(--math-step, 0.01px));
-}
-
 .rich-editor .tiptap div.tiptap-mathematics-render {
   display: block;
   text-align: center;
