@@ -1,6 +1,6 @@
 [package]
 name = "multidimensional-notes"
-version = "0.2.0"
+version = "0.2.1"
 description = "App desktop di Multidimensional Notes"
 authors = ["Lorenzo Leoni"]
 license = "MIT"
