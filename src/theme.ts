@@ -1,8 +1,8 @@
-/** Tema dell'interfaccia: «system» segue l'impostazione chiaro/scuro di Windows. */
+/** Tema dell'interfaccia: «system» segue l'impostazione chiaro/scuro del sistema operativo. */
 export type Theme = 'system' | 'light' | 'dark' | 'paper'
 
 export const THEMES: { value: Theme; label: string }[] = [
-  { value: 'system', label: 'Like Windows' },
+  { value: 'system', label: 'System-like' },
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' },
   { value: 'paper', label: 'Paper' },
