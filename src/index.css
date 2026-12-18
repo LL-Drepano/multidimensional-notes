@@ -1,6 +1,6 @@
 /*
  * Temi. L'attributo data-theme sulla radice della pagina sceglie il tema
- * (vedi theme.ts); con «system» il tema segue l'impostazione di Windows.
+ * (vedi theme.ts); con «system» il tema segue l'impostazione chiaro/scuro del sistema operativo.
  */
 
 :root,
@@ -549,13 +549,6 @@ select:focus {
   margin-top: 1.5rem;
 }
 
-.page__blocks h2 {
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--muted);
-  margin: 2.5rem 0 0.5rem;
-}
-
 .page__blocks-head {
   display: flex;
   align-items: baseline;
@@ -564,7 +557,11 @@ select:focus {
   margin: 2.5rem 0 0.5rem;
 }
 
+/* Solo l'intestazione della sezione: con «.page__blocks h2» anche i titoli H2 dei blocchi erano grigi. */
 .page__blocks-head h2 {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
   margin: 0;
 }
 
