@@ -1,8 +1,13 @@
+import { getBundleType } from '@tauri-apps/api/app'
+import { openUrl } from '@tauri-apps/plugin-opener'
 import { check, type Update } from '@tauri-apps/plugin-updater'
 import { useEffect, useState } from 'react'
 
+/** Pagina dell'ultima release su GitHub, da cui si scarica la versione nuova. */
+const RELEASES_PAGE = 'https://github.com/LL-Drepano/multidimensional-notes/releases/latest'
+
 type State =
-  | { kind: 'available'; update: Update }
+  | { kind: 'available'; update: Update; compiled: boolean }
   | { kind: 'downloading'; update: Update; percent: number | null }
   | { kind: 'installed'; update: Update }
   | { kind: 'failed'; message: string }
@@ -17,6 +22,14 @@ type State =
  * si fa solo nell'app compilata per l'uso, non con `npm run desktop`; se non
  * riesce (niente rete, nessuna release, plugin non configurato) non si mostra
  * niente.
+ *
+ * Una copia compilata da chi la usa, senza programma di installazione (per
+ * esempio `target/release/multidimensional-notes`), non ha un tipo di
+ * pacchetto (`getBundleType` dà null): «Install» non la aggiornerebbe (su
+ * Linux metterebbe l'AppImage al posto del programma compilato, su Windows
+ * installerebbe una seconda copia), quindi il messaggio ha «Download page»,
+ * che apre la pagina della release su GitHub (19 dicembre 2026, dopo la
+ * segnalazione di un utente di Linux che compila l'app da sé).
  */
 export function UpdateNotice() {
   const [state, setState] = useState<State | null>(null)
@@ -24,9 +37,9 @@ export function UpdateNotice() {
   useEffect(() => {
     if (!import.meta.env.PROD) return
     let cancelled = false
-    check()
-      .then((update) => {
-        if (update && !cancelled) setState({ kind: 'available', update })
+    Promise.all([check(), getBundleType().catch(() => null)])
+      .then(([update, bundle]) => {
+        if (update && !cancelled) setState({ kind: 'available', update, compiled: !bundle })
       })
       .catch((e: unknown) => console.warn('update check failed:', e))
     return () => {
@@ -68,14 +81,25 @@ export function UpdateNotice() {
           <span>
             Version {state.update.version} is available (you have {state.update.currentVersion}).
           </span>
-          <button
-            type="button"
-            className="toast__undo"
-            title="Download and install the new version: the app closes during the installation"
-            onClick={() => void install(state.update)}
-          >
-            Install
-          </button>
+          {state.compiled ? (
+            <button
+              type="button"
+              className="toast__undo"
+              title="This copy was compiled from the source code: open the page of the new version on GitHub"
+              onClick={() => void openUrl(RELEASES_PAGE).catch((e: unknown) => setState({ kind: 'failed', message: String(e) }))}
+            >
+              Download page
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="toast__undo"
+              title="Download and install the new version: the app closes during the installation"
+              onClick={() => void install(state.update)}
+            >
+              Install
+            </button>
+          )}
           <button type="button" className="update-notice__later" onClick={() => setState(null)}>
             Later
           </button>

@@ -1,8 +1,8 @@
-# Pubblicazione di una versione dell'app (14 dicembre 2026; Linux aggiunto lo stesso giorno).
+# Pubblicazione di una versione dell'app (14 dicembre 2026; Linux aggiunto lo stesso giorno, il pacchetto .rpm il 19 dicembre 2026).
 #
 # Si avvia a mano, dalla scheda «Actions» di GitHub o con `gh workflow run release.yml`,
 # dopo aver alzato il numero di versione in `src-tauri/tauri.conf.json`. Compila il
-# programma di installazione per Windows e, per Linux, l'AppImage e il pacchetto .deb;
+# programma di installazione per Windows e, per Linux, l'AppImage e i pacchetti .deb e .rpm;
 # li firma per l'aggiornamento automatico con la chiave privata dei secrets del
 # repository e crea una release in bozza, con i file compilati e `latest.json`. La
 # release diventa visibile a tutti, e l'app installata la propone come aggiornamento,
@@ -32,8 +32,9 @@ jobs:
           - platform: windows-latest
             bundles: nsis
           # Compilato su Ubuntu 22.04, il programma funziona anche sulle distribuzioni Linux meno recenti.
+          # Il pacchetto .rpm è per Fedora e le distribuzioni simili (richiesta dell'utente del 19 dicembre 2026).
           - platform: ubuntu-22.04
-            bundles: appimage,deb
+            bundles: appimage,deb,rpm
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
@@ -66,7 +67,7 @@ jobs:
           # Senza tagName l'azione compila soltanto.
           tagName: ${{ inputs.release && 'v__VERSION__' || '' }}
           releaseName: Multidimensional Notes __VERSION__
-          releaseBody: 'Windows: download the file ending in `-setup.exe` and open it. Linux: download the `.AppImage` file, make it executable and open it, or install the `.deb` package. Installed copies update themselves.'
+          releaseBody: 'Windows: download the file ending in `-setup.exe` and open it. Linux: download the `.AppImage` file, make it executable and open it, or install the `.deb` package (Debian, Ubuntu) or the `.rpm` package (Fedora). Installed copies update themselves.'
           releaseDraft: true
           prerelease: false
           # Solo qui si creano i file per l'aggiornamento automatico, che richiedono la chiave privata.

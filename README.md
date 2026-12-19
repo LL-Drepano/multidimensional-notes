@@ -32,18 +32,18 @@ After every change, the app and `mdnotes_for_AI` update the folder `Documents\Mu
 The installers are on the [Releases](https://github.com/LL-Drepano/multidimensional-notes/releases) page.
 
 - Windows: download the file ending in `-setup.exe` and open it. The installer is not signed with a code signing certificate, so Windows may show “Windows protected your PC”: choose “More info”, then “Run anyway”.
-- Linux: download the file ending in `.AppImage`, make it executable (`chmod +x`) and open it; on Debian, Ubuntu and similar distributions you can install the `.deb` package instead.
+- Linux: download the file ending in `.AppImage`, make it executable (`chmod +x`) and open it; on Debian, Ubuntu and similar distributions you can install the `.deb` package instead, and on Fedora and similar distributions the `.rpm` package (from the first release after 0.3.2).
 
 The installed app updates itself (see “Updates” below).
 
 ## Updates
 
-An installed copy of the app checks the latest release of this repository at every start (file `latest.json`). When a newer version exists, it shows “Version … is available” with “Install” and “Later”; “Install” downloads the installer, checks its signature with the public key in `src-tauri/tauri.conf.json` and runs it. The app closes during the installation; the notes stay where they are.
+An installed copy of the app checks the latest release of this repository at every start (file `latest.json`). When a newer version exists, it shows “Version … is available” with “Install” and “Later”; “Install” downloads the installer, checks its signature with the public key in `src-tauri/tauri.conf.json` and runs it. The app closes during the installation; the notes stay where they are. A copy compiled from the source code (for example `target/release/multidimensional-notes`) shows “Download page” instead of “Install”, which opens the page of the latest release: such a copy is updated by compiling the new code.
 
 To publish a version:
 
 1. raise `version` in `src-tauri/tauri.conf.json`;
-2. run the workflow `.github/workflows/release.yml` (`gh workflow run release.yml`, or “Run workflow” in the Actions tab): it builds the Windows installer, the Linux AppImage and the `.deb` package, and creates a draft release with them and `latest.json`. With `gh workflow run release.yml -f release=false` it only builds them, without a release, and keeps them among the artifacts of the run;
+2. run the workflow `.github/workflows/release.yml` (`gh workflow run release.yml`, or “Run workflow” in the Actions tab): it builds the Windows installer, the Linux AppImage and the `.deb` and `.rpm` packages, and creates a draft release with them and `latest.json`. With `gh workflow run release.yml -f release=false` it only builds them, without a release, and keeps them among the artifacts of the run;
 3. check the draft and publish it. Installed copies only see published releases.
 
 The workflow signs the update with the private key in the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. The installer is not signed with a Windows code signing certificate, so Windows may show “Windows protected your PC” when it is downloaded with a browser: choose “More info”, then “Run anyway”.
