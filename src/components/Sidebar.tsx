@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react'
+import { applyCaretBlink, savedCaretBlink } from '../caretBlink'
 import { askConfirmation } from '../confirm'
 import { blockLabel } from '../model'
 import { useStore } from '../store'
 import { THEMES, type Theme } from '../theme'
 import { BlockIcon } from './BlockIcon'
 import { Search } from './Search'
+import { Switch } from './Switch'
 
 export function Sidebar() {
   const blocks = useStore((s) => s.blocks)
@@ -15,6 +17,7 @@ export function Sidebar() {
   const theme = useStore((s) => s.theme)
   const store = useStore.getState()
   const [newTitle, setNewTitle] = useState('')
+  const [caretBlink, setCaretBlink] = useState(savedCaretBlink)
 
   const all = useMemo(
     () => Object.values(blocks).sort((a, b) => blockLabel(a).localeCompare(blockLabel(b))),
@@ -90,6 +93,19 @@ export function Sidebar() {
             ))}
           </select>
         </label>
+        <details className="sidebar__settings">
+          <summary>Settings</summary>
+          <p className="sidebar__group">Autistic settings</p>
+          <Switch
+            label="Blinking cursor"
+            title="The text cursor blinks while it waits for you to write"
+            on={caretBlink}
+            onChange={(on) => {
+              setCaretBlink(on)
+              applyCaretBlink(on)
+            }}
+          />
+        </details>
         <details className="sidebar__data">
           <summary>Data</summary>
           <p className="sidebar__location" title={location}>

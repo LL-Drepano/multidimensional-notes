@@ -3,7 +3,8 @@ import { EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state'
 import { describe, expect, it } from 'vitest'
 import { MIN_IMAGE_WIDTH, resizedWidth, selectsImage } from './editor/Image'
 import { extensionFor, hasTemporarySrc } from './editor/persistImages'
-import { atomsInSelection } from './editor/SelectedAtoms'
+import { atomsInSelection, selectionThrough } from './editor/SelectedAtoms'
+import { imagesIn, withImageData } from './editor/clipboardImages'
 import { editorExtensions } from './editorExtensions'
 import { fileTitle, isImagePath } from './files'
 import { imageBlockContent, plainTitleDoc } from './operations'
@@ -65,6 +66,44 @@ describe('immagini e formule dentro una selezione', () => {
     expect(at(TextSelection.create(doc, 3, 5))).toEqual([])
     expect(at(TextSelection.create(doc, 3))).toEqual([])
     expect(at(NodeSelection.create(doc, 7))).toEqual([])
+  })
+})
+
+describe('selezione trascinata sopra un\'immagine', () => {
+  it('arriva al primo punto di testo dopo l\'immagine, o prima se si trascina verso l\'alto', () => {
+    const doc = schema.nodeFromJSON({
+      type: 'doc',
+      content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'testo' }] },
+        { type: 'image', attrs: { src: 'files/a.png' } },
+        { type: 'paragraph', content: [{ type: 'text', text: 'altro' }] },
+      ],
+    })
+    const image = doc.child(1)
+    // Dal paragrafo sopra: fino all'inizio del paragrafo sotto (posizione 9), così l'immagine in 7 è compresa.
+    expect([selectionThrough(doc, 3, 7, image)!.anchor, selectionThrough(doc, 3, 7, image)!.head]).toEqual([3, 9])
+    // Dal paragrafo sotto: fino alla fine del paragrafo sopra (posizione 6).
+    expect(selectionThrough(doc, 11, 7, image)!.head).toBe(6)
+  })
+})
+
+describe('immagini copiate negli appunti', () => {
+  it('le immagini dei file si trovano nel testo copiato, una volta sola', () => {
+    const doc = schema.nodeFromJSON({
+      type: 'doc',
+      content: [
+        { type: 'image', attrs: { src: 'files/a.png' } },
+        { type: 'image', attrs: { src: 'files/a.png' } },
+        { type: 'image', attrs: { src: 'https://esempio.it/b.png' } },
+      ],
+    })
+    expect(imagesIn(doc.content)).toEqual(['files/a.png'])
+  })
+
+  it('gli indirizzi delle immagini già lette diventano indirizzi data:, gli altri restano', () => {
+    const urls = new Map([['https://esempio.it/a.png', 'data:image/png;base64,AAA']])
+    const html = '<p>x</p><img src="https://esempio.it/a.png" alt="a"><img src="https://esempio.it/b.png">'
+    expect(withImageData(html, (src) => urls.get(src))).toBe('<p>x</p><img src="data:image/png;base64,AAA" alt="a"><img src="https://esempio.it/b.png">')
   })
 })
 

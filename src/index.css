@@ -277,6 +277,16 @@ select:focus {
   overflow-y: auto;
 }
 
+/*
+ * Gli elementi della barra laterale non si stringono: quando il contenuto è più alto della finestra, per esempio con
+ * «All blocks» aperto, la barra scorre. Prima «Graph of all blocks» e «Import from Markdown…», che hanno `overflow:
+ * hidden` e quindi nessuna altezza minima, si stringevano fino a 7 pixel e l'elenco li copriva (segnalazione
+ * dell'utente del 19 dicembre 2026, su Debian; succedeva anche su Windows).
+ */
+.sidebar > * {
+  flex-shrink: 0;
+}
+
 .sidebar__brand {
   font-size: 0.95rem;
   font-weight: 600;
@@ -358,10 +368,35 @@ select:focus {
   padding: 0 0.5rem;
 }
 
-.sidebar__data[open] {
+.sidebar__data[open],
+.sidebar__settings[open] {
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
+}
+
+.sidebar__settings summary {
+  cursor: pointer;
+  color: var(--muted);
+  padding: 0.2rem 0.5rem;
+}
+
+/* Gruppo di impostazioni, come «Autistic settings». */
+.sidebar__group {
+  margin: 0.2rem 0.5rem 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+/* Cursore che non lampeggia (impostazione «Blinking cursor» spenta, src/caretBlink.ts): anche il cursore fra due
+   elementi dell'editor, che ProseMirror fa lampeggiare con un'animazione. */
+html.no-caret-blink,
+html.no-caret-blink * {
+  caret-animation: manual;
+}
+
+html.no-caret-blink .ProseMirror-gapcursor:after {
+  animation: none;
 }
 
 .sidebar__location {

@@ -345,6 +345,24 @@ fn restore_links(state: State<AppState>, links: Vec<Link>) -> CmdResult<Data> {
     change(&state, |s| s.restore_links(&links))
 }
 
+/// Lampeggio del cursore di testo (impostazione «Blinking cursor» dell'interfaccia, src/caretBlink.ts). Su Linux
+/// WebKitGTK segue l'impostazione `gtk-cursor-blink` di GTK, che qui cambia solo per questa app; su Windows basta il
+/// CSS `caret-animation`, e il comando non fa niente.
+#[tauri::command]
+fn set_caret_blink(app: tauri::AppHandle, blink: bool) {
+    #[cfg(target_os = "linux")]
+    {
+        use gtk::prelude::ObjectExt;
+        let _ = app.run_on_main_thread(move || {
+            if let Some(settings) = gtk::Settings::default() {
+                settings.set_property("gtk-cursor-blink", blink);
+            }
+        });
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = (app, blink);
+}
+
 #[tauri::command]
 fn reset_demo(state: State<AppState>) -> CmdResult<Data> {
     change(&state, |s| s.reset_demo())
@@ -497,6 +515,7 @@ pub fn run() {
             restore_block,
             restore_links,
             reset_demo,
+            set_caret_blink,
         ])
         .run(tauri::generate_context!())
         .expect("error while starting the app");

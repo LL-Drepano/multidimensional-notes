@@ -1,17 +1,29 @@
 import { Extension } from '@tiptap/core'
-import { NodeSelection, Plugin, PluginKey, type EditorState } from '@tiptap/pm/state'
-import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import type { Node as PmNode, ResolvedPos } from '@tiptap/pm/model'
+import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type EditorState } from '@tiptap/pm/state'
+import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 
 /**
- * Elementi senza testo dentro una selezione (segnalazione dell'utente del 19
- * dicembre 2026): selezionando con il mouse dal testo fino a un'immagine, il
- * testo diventava blu ma l'immagine restava uguale, anche se veniva copiata.
- * Il browser non colora gli elementi che l'editor disegna da sé (immagini,
- * formule, linee di separazione), quindi qui gli elementi «atomici» tutti
- * dentro la selezione ricevono la classe `in-selection`, che index.css
- * colora. Un elemento selezionato da solo, con un clic, ha già il suo
- * contorno (`image--selected` e `ProseMirror-selectednode`).
+ * Elementi senza testo dentro una selezione (segnalazioni dell'utente del 19
+ * dicembre 2026).
+ *
+ * 1. Selezionando dal testo fino a un'immagine, il testo diventava blu ma
+ *    l'immagine restava uguale: il browser non colora gli elementi che non
+ *    sono testo (immagini, formule, linee di separazione). Qui gli elementi
+ *    «atomici» tutti dentro la selezione ricevono la classe `in-selection`,
+ *    che index.css colora. Un elemento selezionato da solo, con un clic, ha
+ *    già il suo contorno (`image--selected` e `ProseMirror-selectednode`).
+ * 2. Trascinando il puntatore dal testo sopra un'immagine, il browser non
+ *    porta la selezione dentro l'immagine, che non è modificabile: la
+ *    selezione si fermava alla fine del testo, e l'immagine non era né
+ *    colorata né copiata. Qui, mentre il tasto del mouse è premuto sopra un
+ *    elemento atomico su una riga propria, la selezione arriva fino al primo
+ *    punto in cui si può scrivere dopo l'elemento (prima, se si trascina verso
+ *    l'alto): così comprende l'elemento. In una colonna, se dopo l'immagine
+ *    non c'è testo, il primo punto è dopo le colonne, e la selezione comprende
+ *    anche le colonne seguenti.
  */
+
 /** Posizioni degli elementi «atomici» tutti dentro la selezione; nessuna per una selezione vuota o di un elemento solo. */
 export function atomsInSelection({ doc, selection }: EditorState): number[] {
   if (selection.empty || selection instanceof NodeSelection) return []
@@ -23,10 +35,45 @@ export function atomsInSelection({ doc, selection }: EditorState): number[] {
   return found
 }
 
+/**
+ * Selezione da `anchor` che comprende l'elemento atomico su una riga propria
+ * `node`, in `pos`: arriva al primo punto di testo dopo l'elemento, o prima
+ * se l'elemento sta prima di `anchor`. Null se non c'è un punto di testo.
+ */
+export function selectionThrough(doc: PmNode, anchor: number, pos: number, node: PmNode): TextSelection | null {
+  const forward = pos >= anchor
+  const edge: ResolvedPos = doc.resolve(forward ? pos + node.nodeSize : pos)
+  const near = Selection.findFrom(edge, forward ? 1 : -1, true)
+  return near ? TextSelection.create(doc, anchor, near.head) : null
+}
+
+/** Puntatore del mouse, mentre il tasto è premuto in un testo. */
+interface Pointer {
+  x: number
+  y: number
+}
+
+/** Elemento atomico su una riga propria (immagine, formula, linea di separazione) sotto il puntatore. */
+function atomAt(view: EditorView, { x, y }: Pointer): { pos: number; node: PmNode } | null {
+  const hit = view.posAtCoords({ left: x, top: y })
+  if (!hit || hit.inside < 0) return null
+  const node = view.state.doc.nodeAt(hit.inside)
+  return node && node.isAtom && node.isBlock ? { pos: hit.inside, node } : null
+}
+
 export const SelectedAtoms = Extension.create({
   name: 'selectedAtoms',
 
   addProseMirrorPlugins() {
+    let pointer: Pointer | null = null
+
+    // Con il tasto premuto sopra un elemento atomico, la selezione lo comprende (vedi sopra).
+    const through = (view: EditorView, anchor: number): TextSelection | null => {
+      if (!pointer) return null
+      const atom = atomAt(view, pointer)
+      return atom ? selectionThrough(view.state.doc, anchor, atom.pos, atom.node) : null
+    }
+
     return [
       new Plugin({
         key: new PluginKey('selectedAtoms'),
@@ -37,6 +84,40 @@ export const SelectedAtoms = Extension.create({
             )
             return found.length > 0 ? DecorationSet.create(state.doc, found) : null
           },
+          // La selezione letta dal browser durante il trascinamento: con il puntatore sopra un'immagine, comprende l'immagine.
+          createSelectionBetween: (view, $anchor) => through(view, $anchor.pos),
+          handleDOMEvents: {
+            mousedown: (_view, event) => {
+              // Non dai comandi delle immagini o delle colonne (barrette, menu), che non sono testo.
+              const onControl = event.target instanceof Element && !!event.target.closest('[contenteditable="false"]')
+              pointer = event.button === 0 && !onControl ? { x: event.clientX, y: event.clientY } : null
+              return false
+            },
+          },
+        },
+        view: (view) => {
+          const move = (event: MouseEvent) => {
+            if (!pointer) return
+            if (!(event.buttons & 1)) {
+              pointer = null
+              return
+            }
+            pointer = { x: event.clientX, y: event.clientY }
+            const { selection } = view.state
+            if (selection instanceof NodeSelection) return
+            const next = through(view, selection.anchor)
+            if (next && !next.eq(selection)) view.dispatch(view.state.tr.setSelection(next))
+          }
+          // Il rilascio chiude il trascinamento dopo che l'editor ha letto l'ultima selezione.
+          const up = () => setTimeout(() => (pointer = null), 0)
+          window.addEventListener('mousemove', move)
+          window.addEventListener('mouseup', up)
+          return {
+            destroy: () => {
+              window.removeEventListener('mousemove', move)
+              window.removeEventListener('mouseup', up)
+            },
+          }
         },
       }),
     ]
