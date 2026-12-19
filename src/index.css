@@ -1838,12 +1838,25 @@ body.dragging-block * {
 }
 
 /*
- * Il suggerimento di una riga vuota in un testo non vuoto si vede solo mentre
- * si scrive in quel testo: altrimenti restava sotto un callout o una tabella
- * alla fine del testo, nella riga vuota che l'editor aggiunge dopo di loro
- * (12 dicembre 2026).
+ * Il suggerimento di una riga vuota si vede solo mentre si scrive in quel
+ * testo: altrimenti restava sotto un callout o una tabella alla fine del testo,
+ * nella riga vuota che l'editor aggiunge dopo di loro (12 dicembre 2026). Fa
+ * eccezione un testo vuoto, che lo mostra una volta, nella prima riga: con
+ * colonne vuote l'editor considera vuote tutte le righe (`is-editor-empty`), e
+ * il suggerimento compariva in ogni colonna anche senza il cursore.
  */
-.rich-editor .tiptap:not(.ProseMirror-focused) p.is-empty:not(.is-editor-empty)::before {
+.rich-editor .tiptap:not(.ProseMirror-focused) p.is-empty::before {
+  content: none;
+}
+
+.rich-editor .tiptap:not(.ProseMirror-focused) > p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+}
+
+/* Mentre si scrive, il suggerimento compare in tutte le righe vuote del testo (editorExtensions.ts), ma nelle celle delle
+   tabelle solo nella riga con il cursore: altrimenti ogni cella vuota lo ripeterebbe. */
+.rich-editor .tiptap td p.is-empty:not(.is-current)::before,
+.rich-editor .tiptap th p.is-empty:not(.is-current)::before {
   content: none;
 }
 
@@ -2552,6 +2565,61 @@ body.resizing-columns {
   border-radius: 2px;
   background: var(--accent);
   pointer-events: none;
+}
+
+/* Ai lati: il riquadro della colonna che nascerà, con la scritta «New column» (editor/elementDrag.ts). */
+.element-drop--column {
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 0.3rem;
+  overflow: hidden;
+  border: 1.5px solid var(--accent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+/* La scritta ha uno sfondo pieno: il riquadro sta sopra il testo e le immagini, e senza sfondo si leggeva male. */
+.element-drop__label {
+  padding: 0.05rem 0.45rem;
+  border-radius: 3px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Durante il trascinamento di un elemento i comandi delle immagini e la linea fra le colonne non compaiono al passaggio
+   del puntatore: coprivano il riquadro «New column». */
+body.dragging-element .rich-editor .tiptap .image__toolbar,
+body.dragging-element .rich-editor .tiptap .image__handle,
+body.dragging-element .rich-editor .tiptap .column__resize {
+  visibility: hidden;
+}
+
+/* Copia rimpicciolita dell'elemento trascinato, che segue il puntatore. */
+.element-ghost {
+  position: fixed;
+  z-index: 71;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0.65;
+  border-radius: 4px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+}
+
+/*
+ * Contorni delle colonne (richiesta dell'utente del 19 dicembre 2026: senza bordi non si capiva quante colonne c'erano
+ * né quali erano vuote): con il puntatore sopra le colonne, con il cursore in una colonna (classe `columns--active`,
+ * editor/Columns.ts) e durante il trascinamento di un elemento. Il contorno sta fuori dalla colonna e non la sposta.
+ */
+.rich-editor .tiptap .columns:hover > .column,
+.rich-editor .tiptap.ProseMirror-focused .columns--active > .column,
+body.dragging-element .rich-editor .tiptap .column {
+  outline: 1px dashed var(--faint);
+  outline-offset: 5px;
+  border-radius: 3px;
 }
 
 .element--dragging {

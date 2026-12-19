@@ -53,11 +53,28 @@ export interface Dragged {
 
 export type DropKind = 'before' | 'after' | 'left' | 'right'
 
-/** Dove lasciare l'elemento: rispetto all'elemento in `pos`; `line` è la linea che lo mostra. */
+/**
+ * Dove lasciare l'elemento: rispetto all'elemento in `pos`. `mark` è ciò che
+ * lo mostra sullo schermo: sopra e sotto una linea; ai lati il riquadro della
+ * colonna nuova, nel posto e con la larghezza che avrà (richiesta dell'utente
+ * del 19 dicembre 2026: le linee verticali, al bordo dell'elemento o della
+ * colonna, non facevano capire che cosa sarebbe successo, e fra due colonne
+ * due linee diverse portavano alla stessa colonna nuova).
+ */
 export interface ElementDrop {
   kind: DropKind
   pos: number
-  line: Box
+  mark: Box
+}
+
+/** Spazio fra due colonne, in pixel (`gap` di `.columns` in index.css), quando non si può misurare. */
+const COLUMN_GAP = 38.4
+
+/** Riquadro della colonna numero `index` (da 0) quando `area` contiene `count` colonne uguali. */
+function columnBox(area: Box, count: number, index: number, gap: number): Box {
+  const width = (area.right - area.left - gap * (count - 1)) / count
+  const left = area.left + index * (width + gap)
+  return { left, right: left + width, top: area.top, bottom: area.bottom }
 }
 
 /** Larghezza, in pixel, della zona ai lati di un elemento in cui il rilascio crea una colonna. */
@@ -90,43 +107,51 @@ export function chooseDrop(rows: Row[], x: number, y: number, dragged: Dragged):
     (b) => verticalDistance(b, y),
   )
   if (!row) return null
-  const above = (box: Box): ElementDrop['kind'] => (y < (box.top + box.bottom) / 2 ? 'before' : 'after')
-  const line = (box: Box, kind: DropKind): Box => {
-    if (kind === 'before') return { left: box.left, right: box.right, top: box.top - 2, bottom: box.top }
-    if (kind === 'after') return { left: box.left, right: box.right, top: box.bottom, bottom: box.bottom + 2 }
-    if (kind === 'left') return { left: box.left - 6, right: box.left - 3, top: box.top, bottom: box.bottom }
-    return { left: box.right + 3, right: box.right + 6, top: box.top, bottom: box.bottom }
+  // Sopra o sotto un elemento: una linea sopra o sotto il suo contorno.
+  const vertical = (pos: number, box: Box, kind: 'before' | 'after' = y < (box.top + box.bottom) / 2 ? 'before' : 'after') => {
+    const at = kind === 'before' ? box.top - 2 : box.bottom
+    return { kind, pos, mark: { left: box.left, right: box.right, top: at, bottom: at + 2 } }
   }
-  const drop = (kind: DropKind, pos: number, box: Box): ElementDrop => ({ kind, pos, line: line(box, kind) })
 
   // Le colonne intere vanno solo sopra o sotto gli elementi del testo.
   if (dragged.isColumns || !row.columns) {
     if (!dragged.isColumns && row.pos !== dragged.pos) {
+      // Accanto a un elemento del testo nascono due colonne, ognuna larga metà del testo.
       const zone = sideZone(row.box)
-      if (x < row.box.left + zone) return drop('left', row.pos, row.box)
-      if (x > row.box.right - zone) return drop('right', row.pos, row.box)
+      if (x < row.box.left + zone) return { kind: 'left', pos: row.pos, mark: columnBox(row.box, 2, 0, COLUMN_GAP) }
+      if (x > row.box.right - zone) return { kind: 'right', pos: row.pos, mark: columnBox(row.box, 2, 1, COLUMN_GAP) }
     }
-    return drop(above(row.box), row.pos, row.box)
+    return vertical(row.pos, row.box)
   }
 
   // Sopra o sotto le colonne, fuori dal loro contorno: l'elemento va sopra o sotto le colonne intere.
-  if (y < row.box.top) return drop('before', row.pos, row.box)
-  if (y > row.box.bottom) return drop('after', row.pos, row.box)
+  if (y < row.box.top) return vertical(row.pos, row.box, 'before')
+  if (y > row.box.bottom) return vertical(row.pos, row.box, 'after')
   const column = nearest(
     row.columns.filter((c) => visible(c.box)),
     (b) => horizontalDistance(b, x),
   )
   const child = column && nearest(column.children.filter((c) => visible(c.box)), (b) => verticalDistance(b, y))
-  if (!column || !child) return drop(above(row.box), row.pos, row.box)
+  if (!column || !child) return vertical(row.pos, row.box)
   // Una colonna in più solo se le colonne non sono già MAX_COLUMNS, o se l'elemento lascia vuota una colonna delle stesse colonne.
   const sameColumns = dragged.columnsPos === row.pos && dragged.aloneInColumn
   const canAddColumn = sameColumns || row.columns.length < MAX_COLUMNS
   if (canAddColumn && child.pos !== dragged.pos) {
     const zone = sideZone(column.box)
-    if (x < column.box.left + zone) return drop('left', child.pos, column.box)
-    if (x > column.box.right - zone) return drop('right', child.pos, column.box)
+    const side = x < column.box.left + zone ? 'left' : x > column.box.right - zone ? 'right' : null
+    if (side) {
+      // La colonna nuova, nel posto che avrà fra le colonne, tutte larghe uguali dopo il rilascio: a destra della prima
+      // colonna e a sinistra della seconda il riquadro è lo stesso.
+      const columns = row.columns
+      const gap = columns.length > 1 ? columns[1].box.left - columns[0].box.right : COLUMN_GAP
+      const from = sameColumns ? columns.findIndex((c) => c.children.some((ch) => ch.pos === dragged.pos)) : -1
+      let index = columns.indexOf(column) + (side === 'right' ? 1 : 0)
+      if (from >= 0 && from < index) index -= 1
+      const count = sameColumns ? columns.length : columns.length + 1
+      return { kind: side, pos: child.pos, mark: columnBox(row.box, count, index, gap) }
+    }
   }
-  return drop(above(child.box), child.pos, child.box)
+  return vertical(child.pos, child.box)
 }
 
 /** Toglie la larghezza scelta dalle colonne dell'elemento di colonne in `pos`: tornano tutte uguali. */
@@ -320,12 +345,52 @@ const SPEED = 14
  * sopra o sotto un elemento, verticale ai lati); al rilascio l'elemento si
  * sposta. Esc annulla. `done` si chiama alla fine, spostato o no.
  */
+/** Grandezza massima, in pixel, della copia dell'elemento che segue il puntatore. */
+const GHOST_WIDTH = 240
+const GHOST_HEIGHT = 160
+
+/**
+ * Copia rimpicciolita e trasparente dell'elemento trascinato, che segue il
+ * puntatore (richiesta dell'utente del 19 dicembre 2026, come in Notion):
+ * ricorda che cosa si sta spostando anche quando l'elemento è uscito dalla
+ * finestra. Di un'immagine si copia solo l'immagine, senza lo spazio intorno.
+ * La copia sta dentro due contenitori con le classi dell'editor, perché le
+ * regole di index.css valgono solo dentro `.rich-editor .tiptap`.
+ */
+function ghostOf(view: EditorView, dom: Node | null): HTMLElement | null {
+  if (!(dom instanceof HTMLElement)) return null
+  const source = dom.querySelector<HTMLElement>('.image__frame') ?? dom
+  const { width, height } = source.getBoundingClientRect()
+  if (width === 0 || height === 0) return null
+  const scale = Math.min(1, GHOST_WIDTH / width, GHOST_HEIGHT / height)
+  const copy = source.cloneNode(true) as HTMLElement
+  copy.classList.remove('element--dragging', 'ProseMirror-selectednode')
+  const editor = document.createElement('div')
+  editor.className = view.dom.closest('.rich-editor')?.className ?? 'rich-editor'
+  Object.assign(editor.style, { width: `${width}px`, transform: `scale(${scale})`, transformOrigin: 'top left', margin: '0' })
+  const text = document.createElement('div')
+  text.className = 'tiptap'
+  text.append(copy)
+  editor.append(text)
+  const ghost = document.createElement('div')
+  ghost.className = 'element-ghost'
+  Object.assign(ghost.style, { width: `${width * scale}px`, height: `${height * scale}px` })
+  ghost.append(editor)
+  document.body.append(ghost)
+  return ghost
+}
+
 export function startElementDrag(view: EditorView, from: number, start: { x: number; y: number }, done: () => void) {
   const dragged = draggedAt(view.state, from)
   if (!dragged) return done()
   const draggedDom = view.nodeDOM(from)
+  const ghost = ghostOf(view, draggedDom)
   const line = document.createElement('div')
   line.className = 'element-drop'
+  const label = document.createElement('span')
+  label.className = 'element-drop__label'
+  label.textContent = 'New column'
+  line.append(label)
   document.body.append(line)
   document.body.classList.add('dragging-element')
   if (draggedDom instanceof HTMLElement) draggedDom.classList.add('element--dragging')
@@ -333,15 +398,24 @@ export function startElementDrag(view: EditorView, from: number, start: { x: num
   let { x, y } = start
   let drop: ElementDrop | null = null
   const place = () => {
+    if (ghost) {
+      // La copia sta in basso a destra del puntatore, o dall'altra parte se lì uscirebbe dalla finestra.
+      const { width, height } = ghost.getBoundingClientRect()
+      const left = x + 14 + width > window.innerWidth ? x - 14 - width : x + 14
+      const top = y + 14 + height > window.innerHeight ? y - 14 - height : y + 14
+      Object.assign(ghost.style, { left: `${left}px`, top: `${top}px` })
+    }
     drop = chooseDrop(rowsOf(view), x, y, dragged)
-    line.classList.toggle('element-drop--vertical', drop?.kind === 'left' || drop?.kind === 'right')
+    const side = drop?.kind === 'left' || drop?.kind === 'right'
+    line.classList.toggle('element-drop--column', side)
+    label.hidden = !side
     if (!drop) {
       line.style.display = 'none'
       return
     }
-    const { left, right, top, bottom } = drop.line
+    const { left, right, top, bottom } = drop.mark
     Object.assign(line.style, {
-      display: 'block',
+      display: side ? 'flex' : 'block',
       left: `${left}px`,
       top: `${top}px`,
       width: `${right - left}px`,
@@ -366,6 +440,7 @@ export function startElementDrag(view: EditorView, from: number, start: { x: num
     window.removeEventListener('pointerup', up)
     window.removeEventListener('keydown', key, true)
     line.remove()
+    ghost?.remove()
     document.body.classList.remove('dragging-element')
     if (draggedDom instanceof HTMLElement) draggedDom.classList.remove('element--dragging')
     const chosen = drop as ElementDrop | null

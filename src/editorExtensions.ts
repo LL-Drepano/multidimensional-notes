@@ -72,9 +72,14 @@ export function editorExtensions(placeholder: string) {
     // Riferimenti a pagine e blocchi dentro il testo: «↗ Page» nel menu sulla selezione o «[[».
     Reference,
     ReferenceSuggestion,
+    // Il suggerimento compare in tutte le righe vuote del testo con il cursore, non solo in quella del cursore (richiesta
+    // dell'utente del 19 dicembre 2026: le righe e le colonne vuote non si vedevano). `is-current` segna la riga del
+    // cursore: nelle celle delle tabelle il suggerimento compare solo lì (index.css).
     Placeholder.configure({
       placeholder: ({ node }) => (node.type.name === 'detailsSummary' ? 'Toggle title' : placeholder),
       includeChildren: true,
+      showOnlyCurrent: false,
+      emptyNodeClass: ({ hasAnchor }) => (hasAnchor ? 'is-empty is-current' : 'is-empty'),
     }),
     PerspectiveHighlights,
   ]

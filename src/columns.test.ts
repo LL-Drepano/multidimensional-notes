@@ -261,4 +261,27 @@ describe('dove si lascia l\'elemento trascinato', () => {
       pos: 32,
     })
   })
+
+  it('ai lati il riquadro della colonna nuova, nel posto e con la larghezza che avrà', () => {
+    const round = (b: Box) => [b.left, b.right, b.top, b.bottom].map((n) => Math.round(n))
+    // Accanto a un elemento del testo: metà della larghezza, meno metà dello spazio fra le colonne.
+    expect(round(chooseDrop(rows, 690, 60, dragged(0))!.mark)).toEqual([419, 700, 50, 90])
+    expect(round(chooseDrop(rows, 120, 60, dragged(0))!.mark)).toEqual([100, 381, 50, 90])
+    // Due colonne larghe 280 con 20 pixel in mezzo: a destra della prima e a sinistra della seconda, lo stesso riquadro.
+    const two: Row = {
+      pos: 30,
+      box: box(100, 0, 680, 100),
+      columns: [
+        { pos: 31, box: box(100, 0, 380, 100), children: [{ pos: 32, box: box(100, 0, 380, 40) }] },
+        { pos: 41, box: box(400, 0, 680, 100), children: [{ pos: 42, box: box(400, 0, 680, 40) }] },
+      ],
+    }
+    const between = round(chooseDrop([two], 370, 20, dragged(0))!.mark)
+    expect(between).toEqual([300, 480, 0, 100])
+    expect(round(chooseDrop([two], 410, 20, dragged(0))!.mark)).toEqual(between)
+    // L'unico elemento della seconda colonna, spostato a sinistra della prima: le colonne restano due.
+    const moved = chooseDrop([two], 110, 20, dragged(42, { columnsPos: 30, aloneInColumn: true }))!
+    expect(moved.kind).toBe('left')
+    expect(round(moved.mark)).toEqual([100, 380, 0, 100])
+  })
 })

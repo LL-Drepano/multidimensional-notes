@@ -1,7 +1,7 @@
 import { Extension, Node, mergeAttributes } from '@tiptap/core'
 import type { Node as PmNode, NodeType, Schema } from '@tiptap/pm/model'
 import { Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
-import type { EditorView, NodeView } from '@tiptap/pm/view'
+import { Decoration, DecorationSet, type EditorView, type NodeView } from '@tiptap/pm/view'
 
 /**
  * Colonne, come in Notion (richiesta dell'utente del 19 dicembre 2026, per
@@ -322,6 +322,22 @@ export const Columns = Node.create({
 
   addProseMirrorPlugins() {
     return [
+      // Le colonne con il cursore hanno la classe `columns--active`: index.css mostra i contorni delle loro colonne.
+      new Plugin({
+        key: new PluginKey('activeColumns'),
+        props: {
+          decorations: ({ doc, selection }) => {
+            const { $from } = selection
+            for (let depth = $from.depth; depth > 0; depth--) {
+              const node = $from.node(depth)
+              if (node.type.name !== 'columns') continue
+              const pos = $from.before(depth)
+              return DecorationSet.create(doc, [Decoration.node(pos, pos + node.nodeSize, { class: 'columns--active' })])
+            }
+            return null
+          },
+        },
+      }),
       new Plugin({
         key: new PluginKey('normalizeColumns'),
         appendTransaction: (transactions, _old, state) => {
