@@ -63,9 +63,24 @@ export function emptyColumns(schema: Schema, count: number): PmNode {
 }
 
 /**
+ * Un'immagine che entra in una colonna perde la larghezza e l'allineamento
+ * scelti fuori dalle colonne: occupa la larghezza della colonna, al massimo
+ * la sua grandezza naturale (richiesta dell'utente del 19 dicembre 2026: due
+ * immagini allineate una a sinistra e una a destra restavano lontane, ai due
+ * bordi delle colonne). Gli altri elementi restano uguali.
+ */
+export function fitIntoColumn(node: PmNode): PmNode {
+  if (node.type.name !== 'image') return node
+  return node.type.create({ ...node.attrs, align: 'center', width: null, height: null }, node.content, node.marks)
+}
+
+/**
  * Sistema le colonne dopo una modifica, aggiungendo i passi a `tr`: un
  * elemento `columns` con una sola colonna diventa il contenuto di quella
- * colonna, uno senza colonne si toglie. Restituisce vero se ha cambiato qualcosa.
+ * colonna, uno senza colonne si toglie. Un'immagine di una colonna allineata a
+ * sinistra o a destra è entrata nella colonna prima di `fitIntoColumn` (o vi è
+ * stata incollata) e riceve la stessa correzione. Restituisce vero se ha
+ * cambiato qualcosa.
  */
 export function normalizeColumns(tr: Transaction): boolean {
   const type = tr.doc.type.schema.nodes.columns as NodeType | undefined
@@ -79,7 +94,15 @@ export function normalizeColumns(tr: Transaction): boolean {
     if (content && content.size > 0) tr.replaceWith(pos, pos + node.nodeSize, content)
     else tr.delete(pos, pos + node.nodeSize)
   }
-  return found.length > 0
+  const images: { pos: number; node: PmNode }[] = []
+  tr.doc.descendants((node, pos, parent) => {
+    if (node.type.name === 'image' && parent?.type.name === 'column' && ['left', 'right'].includes(node.attrs.align)) {
+      images.push({ pos, node })
+    }
+    return node.type === type || node.type.name === 'column'
+  })
+  for (const { pos, node } of images) tr.setNodeMarkup(pos, undefined, fitIntoColumn(node).attrs)
+  return found.length > 0 || images.length > 0
 }
 
 /** Posizione dell'elemento del documento che contiene `pos` (il figlio diretto del documento). */
@@ -289,6 +312,12 @@ export const Columns = Node.create({
       ArrowDown: ({ editor }) => leaveColumns(editor.view, 'down'),
       ArrowUp: ({ editor }) => leaveColumns(editor.view, 'up'),
     }
+  },
+
+  // Un testo salvato con immagini da sistemare (normalizeColumns) si sistema appena si apre, non alla prima modifica.
+  onCreate() {
+    const tr = this.editor.state.tr
+    if (normalizeColumns(tr)) this.editor.view.dispatch(tr.setMeta('addToHistory', false))
   },
 
   addProseMirrorPlugins() {

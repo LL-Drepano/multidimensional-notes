@@ -134,9 +134,11 @@ export function BlockHandle({ editor }: { editor: Editor }) {
         if (open) return
         position.current = pos
         turnable.current = !NOT_TURNABLE.includes(node?.type.name ?? '')
-        // Dentro una colonna la maniglia sta nello spazio fra due colonne: lo spazio vuoto a destra è più stretto.
-        const inColumn = pos >= 0 && pos <= editor.state.doc.content.size && editor.state.doc.resolve(pos).parent.type.name === 'column'
-        box.current?.classList.toggle('drag-handle__box--column', inColumn)
+        // Dalla seconda colonna la maniglia sta nello spazio fra due colonne: lo spazio vuoto a destra è più stretto. Nella
+        // prima colonna sta dove sta per gli altri elementi, fuori dallo sfondo grigio del blocco.
+        const $pos = pos >= 0 && pos <= editor.state.doc.content.size ? editor.state.doc.resolve(pos) : null
+        const betweenColumns = !!$pos && $pos.parent.type.name === 'column' && $pos.index($pos.depth - 1) > 0
+        box.current?.classList.toggle('drag-handle__box--column', betweenColumns)
       }}
     >
       <div ref={box} className="drag-handle__box">

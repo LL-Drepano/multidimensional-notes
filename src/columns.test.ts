@@ -110,6 +110,56 @@ describe('spostamento degli elementi con «⠿»', () => {
   })
 })
 
+describe('immagini nelle colonne', () => {
+  const img = (src: string, align = 'center', width: number | null = null) => ({
+    type: 'image',
+    attrs: { src, align, width, height: width },
+  })
+  /** Allineamento e larghezza delle immagini, nell'ordine del documento. */
+  function images(doc: PmNode): string[] {
+    const found: string[] = []
+    doc.descendants((node) => {
+      if (node.type.name === 'image') found.push(`${node.attrs.src} ${node.attrs.align} ${node.attrs.width}`)
+    })
+    return found
+  }
+  const posOfImage = (state: EditorState, src: string) => {
+    let found = -1
+    state.doc.descendants((node, pos) => {
+      if (node.type.name === 'image' && node.attrs.src === src) found = pos
+    })
+    return found
+  }
+
+  it('due immagini affiancate perdono allineamento e larghezza: occupano le loro colonne', () => {
+    const state = stateOf(img('a.png', 'left', 214), img('b.png', 'right', 224))
+    const tr = moveElement(state, posOfImage(state, 'b.png'), { kind: 'right', pos: posOfImage(state, 'a.png') })
+    expect(images(state.apply(tr!).doc)).toEqual(['a.png center null', 'b.png center null'])
+  })
+
+  it('un\'immagine che entra in una colonna, di lato o sopra un altro elemento, fa lo stesso', () => {
+    const state = stateOf(img('a.png', 'left', 214), img('c.png', 'right', 300), cols(col(p('b')), col(p('x'))))
+    const side = moveElement(state, posOfImage(state, 'a.png'), { kind: 'left', pos: posOf(state, 'b') })
+    expect(images(state.apply(side!).doc)).toEqual(['c.png right 300', 'a.png center null'])
+    const above = moveElement(state, posOfImage(state, 'a.png'), { kind: 'before', pos: posOf(state, 'x') })
+    expect(images(state.apply(above!).doc)).toEqual(['c.png right 300', 'a.png center null'])
+  })
+
+  it('un\'immagine spostata nella sua stessa colonna mantiene la larghezza scelta', () => {
+    const state = stateOf(cols(col(img('a.png', 'center', 150), p('b')), col(p('c'))))
+    const tr = moveElement(state, posOfImage(state, 'a.png'), { kind: 'after', pos: posOf(state, 'b') })
+    expect(images(state.apply(tr!).doc)).toEqual(['a.png center 150'])
+  })
+
+  it('le immagini allineate a sinistra o a destra già nelle colonne si sistemano; le altre restano', () => {
+    const state = stateOf(img('t.png', 'left', 100), cols(col(img('a.png', 'left', 214)), col(img('b.png', 'center', 150))))
+    const tr = state.tr
+    expect(normalizeColumns(tr)).toBe(true)
+    expect(images(tr.doc)).toEqual(['t.png left 100', 'a.png center null', 'b.png center 150'])
+    expect(normalizeColumns(stateOf(cols(col(img('a.png')), col(p('b')))).tr)).toBe(false)
+  })
+})
+
 describe('dove si lascia l\'elemento trascinato', () => {
   const box = (left: number, top: number, right: number, bottom: number): Box => ({ left, top, right, bottom })
   const dragged = (pos: number, extra: Partial<Dragged> = {}): Dragged => ({

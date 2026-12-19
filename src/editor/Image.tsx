@@ -150,7 +150,9 @@ function ImageView({ node, updateAttributes, selected }: NodeViewProps) {
           <span className="image__handle image__handle--right" contentEditable={false} onPointerDown={startResize('right')} />
           {/* I pulsanti non devono togliere la selezione all'immagine. */}
           <div className="image__toolbar" contentEditable={false} onMouseDown={(e) => e.preventDefault()}>
-            {ALIGNS.map((a) => tool(a, <AlignIcon align={a} />, `Align ${a}`, () => updateAttributes({ align: a }), align === a))}
+            {ALIGNS.map((a) =>
+              tool(a, <AlignIcon align={a} />, `Align ${a}`, () => updateAttributes({ align: a }), align === a, 'image__tool--align'),
+            )}
             {tool('caption', 'Caption', 'Add a caption', () => setWritingCaption(true), false, 'image__tool--text')}
             {tool('zoom', <ExpandIcon />, 'View the image full size', () => setZoomed(true))}
           </div>

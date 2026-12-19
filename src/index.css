@@ -1676,8 +1676,8 @@ body.dragging-block * {
   padding-right: 0.9rem;
 }
 
-/* Accanto a un elemento di una colonna la maniglia sta nello spazio fra due colonne: lo spazio vuoto è più stretto,
-   per lasciare libera la linea che cambia la larghezza delle colonne (editor/BlockHandle.tsx). */
+/* Accanto a un elemento della seconda colonna e delle successive la maniglia sta nello spazio fra due colonne: lo spazio
+   vuoto è più stretto, per lasciare libera la linea che cambia la larghezza delle colonne (editor/BlockHandle.tsx). */
 .drag-handle__box--column,
 .block .drag-handle__box--column {
   padding-right: 0.2rem;
@@ -2541,6 +2541,13 @@ body.dragging-element * {
   user-select: none;
 }
 
+/* Cursore fra due elementi in cui non si scrive, per esempio prima di un'immagine all'inizio di una colonna: scrivendo,
+   lì nasce una riga nuova. ProseMirror lo disegna come una breve linea nera, che nel tema scuro sembrava una macchia
+   (segnalazione dell'utente del 19 dicembre 2026): qui ha il colore del testo. */
+.rich-editor .tiptap .ProseMirror-gapcursor:after {
+  border-top-color: var(--text);
+}
+
 /* Immagini, emoji, icona e copertina della pagina (passo 4.7). */
 
 /* Immagine nel testo (editor/Image.tsx, 13 dicembre 2026): allineata al centro, a sinistra o a destra,
@@ -2558,6 +2565,16 @@ body.dragging-element * {
 
 .rich-editor .tiptap .image--right {
   align-items: flex-end;
+}
+
+/* In una colonna l'immagine sta al centro della colonna: l'allineamento non conta e i suoi pulsanti non ci sono
+   (19 dicembre 2026; editor/Columns.ts, fitIntoColumn). */
+.rich-editor .tiptap .column .image {
+  align-items: center;
+}
+
+.rich-editor .tiptap .column .image__tool--align {
+  display: none;
 }
 
 .rich-editor .tiptap .image__figure {

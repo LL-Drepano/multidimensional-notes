@@ -1,7 +1,7 @@
 import type { Node as PmNode } from '@tiptap/pm/model'
 import type { EditorState, Transaction } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
-import { MAX_COLUMNS, normalizeColumns } from './Columns'
+import { MAX_COLUMNS, fitIntoColumn, normalizeColumns } from './Columns'
 
 /**
  * Trascinamento degli elementi del testo con la maniglia «⠿» (19 dicembre
@@ -158,18 +158,21 @@ export function moveElement(state: EditorState, from: number, drop: Pick<Element
     const at = drop.kind === 'before' ? drop.pos : drop.pos + target.nodeSize
     if (at === from || at === from + node.nodeSize) return null
     if (node.type === columnsType && $target.depth > 0) return null
-    tr.insert(at, node)
+    // Un'immagine che entra in un'altra colonna, o in una colonna dal testo, ne prende la larghezza.
+    const sameColumn = $target.parent.type === columnType && $from.parent === $target.parent && $from.before() === $target.before()
+    tr.insert(at, $target.parent.type === columnType && !sameColumn ? fitIntoColumn(node) : node)
   } else if ($target.parent.type === columnType) {
     if (node.type === columnsType) return null
     const columnPos = $target.before($target.depth)
     const at = drop.kind === 'left' ? columnPos : columnPos + $target.parent.nodeSize
     if (fromColumn !== null && (at === fromColumn || at === fromColumn + $from.parent.nodeSize)) return null
-    tr.insert(at, columnType.create(null, node))
+    tr.insert(at, columnType.create(null, fitIntoColumn(node)))
     equalColumns(tr, $target.before($target.depth - 1))
   } else {
     if (node.type === columnsType || target.type === columnsType) return null
     const pair = drop.kind === 'left' ? [node, target] : [target, node]
-    tr.replaceWith(drop.pos, drop.pos + target.nodeSize, columnsType.create(null, pair.map((n) => columnType.create(null, n))))
+    const cells = pair.map((n) => columnType.create(null, fitIntoColumn(n)))
+    tr.replaceWith(drop.pos, drop.pos + target.nodeSize, columnsType.create(null, cells))
   }
 
   // Poi si toglie l'elemento dal posto di prima; con lui la sua colonna, se resta vuota.
