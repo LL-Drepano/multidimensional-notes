@@ -1422,6 +1422,11 @@ body.dragging-block * {
   pointer-events: none;
 }
 
+/* Anche un contorno, perché sopra un'immagine già blu la trasparenza quasi non si vede. */
+.rich-editor .tiptap.ProseMirror-focused .in-selection .image__frame img {
+  outline: 3px solid Highlight;
+}
+
 .rich-editor .tiptap.ProseMirror-focused .tiptap-mathematics-render.in-selection {
   background: color-mix(in srgb, Highlight 45%, transparent);
 }

@@ -38,13 +38,17 @@ export function atomsInSelection({ doc, selection }: EditorState): number[] {
 /**
  * Selezione da `anchor` che comprende l'elemento atomico su una riga propria
  * `node`, in `pos`: arriva al primo punto di testo dopo l'elemento, o prima
- * se l'elemento sta prima di `anchor`. Null se non c'è un punto di testo.
+ * se l'elemento sta prima di `anchor`. Se prima (o dopo) non c'è testo, per
+ * esempio con un'immagine all'inizio del testo, arriva all'inizio (o alla
+ * fine) del testo (segnalazione dell'utente del 20 dicembre 2026: nella pagina
+ * «Test», trascinando dal paragrafo fino all'immagine in cima, l'immagine non
+ * si selezionava).
  */
-export function selectionThrough(doc: PmNode, anchor: number, pos: number, node: PmNode): TextSelection | null {
+export function selectionThrough(doc: PmNode, anchor: number, pos: number, node: PmNode): TextSelection {
   const forward = pos >= anchor
   const edge: ResolvedPos = doc.resolve(forward ? pos + node.nodeSize : pos)
   const near = Selection.findFrom(edge, forward ? 1 : -1, true)
-  return near ? TextSelection.create(doc, anchor, near.head) : null
+  return TextSelection.create(doc, anchor, near ? near.head : forward ? doc.content.size : 0)
 }
 
 /** Puntatore del mouse, mentre il tasto è premuto in un testo. */

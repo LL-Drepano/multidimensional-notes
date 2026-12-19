@@ -85,6 +85,20 @@ describe('selezione trascinata sopra un\'immagine', () => {
     // Dal paragrafo sotto: fino alla fine del paragrafo sopra (posizione 6).
     expect(selectionThrough(doc, 11, 7, image)!.head).toBe(6)
   })
+
+  it('con l\'immagine all\'inizio del testo, verso l\'alto la selezione arriva all\'inizio e comprende l\'immagine', () => {
+    const doc = schema.nodeFromJSON({
+      type: 'doc',
+      content: [
+        { type: 'image', attrs: { src: 'files/a.png' } },
+        { type: 'paragraph', content: [{ type: 'text', text: 'Random text' }] },
+      ],
+    })
+    const selection = selectionThrough(doc, 5, 0, doc.child(0))
+    expect([selection.from, selection.to]).toEqual([0, 5])
+    const state = EditorState.create({ schema, doc, selection })
+    expect(atomsInSelection(state)).toEqual([0])
+  })
 })
 
 describe('immagini copiate negli appunti', () => {
