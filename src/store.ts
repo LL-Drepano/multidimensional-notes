@@ -40,10 +40,6 @@ interface State extends Data {
   dismissNotice: () => void
   /** Chiede una cartella e ne importa i file Markdown (solo nell'app desktop). */
   importMarkdown: () => void
-  /** Dove sono salvati i dati. */
-  location: string
-  /** Cartella di esportazione; vuota se l'esportazione non c'è. */
-  exportLocation: string
   /** Blocco aperto come pagina. */
   currentId: Id | null
   /** Vista mostrata: una pagina o il grafo di tutti i blocchi. */
@@ -145,7 +141,6 @@ interface State extends Data {
   /** Sposta un blocco nella pagina di un altro argomento (per esempio in un gruppo), nella posizione indicata. */
   moveInto: (linkId: Id, topicId: Id, position: number) => void
   deleteBlock: (id: Id) => void
-  resetDemo: () => void
 }
 
 const CURRENT_KEY = 'multidimensional-notes-current'
@@ -226,8 +221,6 @@ export const useStore = create<State>()((set, get) => {
     loaded: false,
     error: null,
     notice: null,
-    location: '',
-    exportLocation: '',
     currentId: null,
     view: 'page',
     focusId: null,
@@ -241,14 +234,10 @@ export const useStore = create<State>()((set, get) => {
 
     init: async () => {
       try {
-        const [d, location, exportLocation] = await Promise.all([
-          backend.load(),
-          backend.location(),
-          backend.exportLocation(),
-        ])
+        const d = await backend.load()
         const saved = readCurrent()
         const currentId = saved && d.blocks[saved] ? saved : (Object.values(d.blocks).find((b) => b.pinned)?.id ?? null)
-        set({ blocks: d.blocks, links: d.links, kinds: d.kinds, location, exportLocation, currentId, loaded: true })
+        set({ blocks: d.blocks, links: d.links, kinds: d.kinds, currentId, loaded: true })
         backend.onExport((error) => {
           if (error) set({ error: `export failed: ${error}` })
         })
@@ -475,13 +464,6 @@ export const useStore = create<State>()((set, get) => {
           set({ blocks: d.blocks, links: d.links, kinds: d.kinds })
           remember({ label, restore: () => backend.restoreBlock(deleted), reopen: wasOpen ? id : undefined })
         })
-        .catch(fail)
-    },
-    resetDemo: () => {
-      writeCurrent(null)
-      backend
-        .resetDemo()
-        .then((d) => set({ blocks: d.blocks, links: d.links, kinds: d.kinds, currentId: 'python' }))
         .catch(fail)
     },
   }

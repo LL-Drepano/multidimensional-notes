@@ -18,7 +18,6 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 struct AppState {
     store: Mutex<Store>,
-    db_path: String,
     export_dir: PathBuf,
     /// Cartella delle immagini e delle copertine, accanto al database.
     files_dir: PathBuf,
@@ -57,16 +56,6 @@ struct Created {
 #[tauri::command]
 fn load(state: State<AppState>) -> CmdResult<Data> {
     with(&state, |s| s.load())
-}
-
-#[tauri::command]
-fn db_path(state: State<AppState>) -> String {
-    state.db_path.clone()
-}
-
-#[tauri::command]
-fn export_dir(state: State<AppState>) -> String {
-    state.export_dir.display().to_string()
 }
 
 #[tauri::command]
@@ -363,11 +352,6 @@ fn set_caret_blink(app: tauri::AppHandle, blink: bool) {
     let _ = (app, blink);
 }
 
-#[tauri::command]
-fn reset_demo(state: State<AppState>) -> CmdResult<Data> {
-    change(&state, |s| s.reset_demo())
-}
-
 /// Lavoro in sottofondo, una volta al secondo:
 /// - se un altro programma (per esempio lo strumento `mdnotes_for_AI` usato da
 ///   un'AI) ha modificato il database, avvisa l'interfaccia con l'evento
@@ -465,7 +449,6 @@ pub fn run() {
             log::info!("database: {}; esportazione: {}", path.display(), export_dir.display());
             app.manage(AppState {
                 store: Mutex::new(store),
-                db_path: path.display().to_string(),
                 export_dir,
                 files_dir,
                 // La prima esportazione avviene all'avvio.
@@ -479,8 +462,6 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             load,
-            db_path,
-            export_dir,
             create_page,
             create_block_in,
             set_content,
@@ -514,7 +495,6 @@ pub fn run() {
             restore_kind,
             restore_block,
             restore_links,
-            reset_demo,
             set_caret_blink,
         ])
         .run(tauri::generate_context!())

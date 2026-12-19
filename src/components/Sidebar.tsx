@@ -1,23 +1,19 @@
 import { useMemo, useState } from 'react'
-import { applyCaretBlink, savedCaretBlink } from '../caretBlink'
-import { askConfirmation } from '../confirm'
 import { blockLabel } from '../model'
 import { useStore } from '../store'
 import { THEMES, type Theme } from '../theme'
 import { BlockIcon } from './BlockIcon'
 import { Search } from './Search'
-import { Switch } from './Switch'
+import { SettingsDialog } from './SettingsDialog'
 
 export function Sidebar() {
   const blocks = useStore((s) => s.blocks)
   const currentId = useStore((s) => s.currentId)
-  const location = useStore((s) => s.location)
-  const exportLocation = useStore((s) => s.exportLocation)
   const view = useStore((s) => s.view)
   const theme = useStore((s) => s.theme)
   const store = useStore.getState()
   const [newTitle, setNewTitle] = useState('')
-  const [caretBlink, setCaretBlink] = useState(savedCaretBlink)
+  const [settingsOpen, setSettingsOpen] = useState(false)
 
   const all = useMemo(
     () => Object.values(blocks).sort((a, b) => blockLabel(a).localeCompare(blockLabel(b))),
@@ -93,42 +89,11 @@ export function Sidebar() {
             ))}
           </select>
         </label>
-        <details className="sidebar__settings">
-          <summary>Settings</summary>
-          <p className="sidebar__group">Autistic settings</p>
-          <Switch
-            label="Blinking cursor"
-            title="The text cursor blinks while it waits for you to write"
-            on={caretBlink}
-            onChange={(on) => {
-              setCaretBlink(on)
-              applyCaretBlink(on)
-            }}
-          />
-        </details>
-        <details className="sidebar__data">
-          <summary>Data</summary>
-          <p className="sidebar__location" title={location}>
-            Notes saved in: {location}
-          </p>
-          {exportLocation && (
-            <p className="sidebar__location" title={exportLocation}>
-              Markdown and JSON copy in: {exportLocation}
-            </p>
-          )}
-          <button
-            type="button"
-            className="sidebar__reset danger"
-            onClick={async () => {
-              const message = 'The current notes will be lost, and this cannot be undone.'
-              if (await askConfirmation('Delete all notes and restore the sample data?', message, 'Delete everything'))
-                store.resetDemo()
-            }}
-          >
-            Restore the sample data
-          </button>
-        </details>
+        <button type="button" className="nav-item sidebar__settings" onClick={() => setSettingsOpen(true)}>
+          ⚙ Settings
+        </button>
       </footer>
+      {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
     </nav>
   )
 }

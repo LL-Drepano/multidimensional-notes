@@ -14,10 +14,6 @@ import type { Condition, Data, DeletedBlock, DeletedKind, Id, Link, SearchHit } 
  * subito da sola, così la scrittura non viene mai interrotta.
  */
 export interface Backend {
-  /** Dove sono salvati i dati, da mostrare all'utente. */
-  location(): Promise<string>
-  /** Cartella in cui l'app esporta le note in Markdown e JSON; vuota se non c'è. */
-  exportLocation(): Promise<string>
   /** Chiama `callback` dopo ogni esportazione, con il messaggio di errore oppure null. */
   onExport(callback: (error: string | null) => void): void
   load(): Promise<Data>
@@ -93,14 +89,11 @@ export interface Backend {
   deleteBlock(id: Id): Promise<{ data: Data; deleted: DeletedBlock }>
   /** Ripristina un blocco eliminato, con i suoi collegamenti. */
   restoreBlock(deleted: DeletedBlock): Promise<Data>
-  resetDemo(): Promise<Data>
   /** Chiama `callback` quando un altro programma modifica i dati. */
   onExternalChange(callback: () => void): void
 }
 
 export const backend: Backend = {
-  location: () => invoke('db_path'),
-  exportLocation: () => invoke('export_dir'),
   onExport: (callback) => void listen<string | null>('export-done', (e) => callback(e.payload)),
   load: () => invoke('load'),
   createPage: (title) => invoke('create_page', { title }),
@@ -155,6 +148,5 @@ export const backend: Backend = {
   moveInto: (linkId, topicId, position) => invoke('move_link_into', { linkId, topicId, position }),
   deleteBlock: (id) => invoke('delete_block', { id }),
   restoreBlock: (deleted) => invoke('restore_block', { deleted }),
-  resetDemo: () => invoke('reset_demo'),
   onExternalChange: (callback) => void listen('data-changed', callback),
 }

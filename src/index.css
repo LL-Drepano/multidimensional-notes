@@ -338,8 +338,7 @@ select:focus {
   background: var(--card);
 }
 
-.sidebar__all summary,
-.sidebar__data summary {
+.sidebar__all summary {
   cursor: pointer;
   color: var(--muted);
   padding: 0.2rem 0.5rem;
@@ -368,24 +367,62 @@ select:focus {
   padding: 0 0.5rem;
 }
 
-.sidebar__data[open],
-.sidebar__settings[open] {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-}
-
-.sidebar__settings summary {
-  cursor: pointer;
+/* Pulsante che apre la finestra delle impostazioni (SettingsDialog). */
+.sidebar__settings {
   color: var(--muted);
-  padding: 0.2rem 0.5rem;
 }
 
-/* Gruppo di impostazioni, come «Autistic settings». */
-.sidebar__group {
-  margin: 0.2rem 0.5rem 0;
-  font-size: 0.75rem;
+/* Finestra delle impostazioni, con l'aspetto della finestra di conferma. */
+.settings {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 14vh;
+  background: rgba(15, 15, 15, 0.35);
+  animation: confirm-in 0.12s ease-out;
+}
+
+.settings__box {
+  width: min(30rem, calc(100vw - 2rem));
+  padding: 1rem 1.1rem 1.1rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+  outline: none;
+}
+
+.settings__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.6rem;
+}
+
+.settings__title {
+  margin: 0;
+  font-size: 1rem;
   font-weight: 600;
+}
+
+.settings__close {
+  border: none;
+  padding: 0.1rem 0.4rem;
+  color: var(--muted);
+}
+
+/* Gruppo di impostazioni che si apre e si chiude, come «Autistic settings». */
+.settings__group summary {
+  cursor: pointer;
+  padding: 0.3rem 0.2rem;
+  font-weight: 600;
+}
+
+.settings__group[open] {
+  padding-bottom: 0.2rem;
 }
 
 /* Cursore che non lampeggia (impostazione «Blinking cursor» spenta, src/caretBlink.ts): anche il cursore fra due
@@ -399,17 +436,6 @@ html.no-caret-blink .ProseMirror-gapcursor:after {
   animation: none;
 }
 
-.sidebar__location {
-  margin: 0;
-  padding: 0 0.5rem;
-  font-size: 0.75rem;
-  overflow-wrap: anywhere;
-}
-
-.sidebar__reset {
-  margin: 0 0.5rem;
-  font-size: 0.8rem;
-}
 
 .search input {
   width: 100%;

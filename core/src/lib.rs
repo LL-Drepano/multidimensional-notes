@@ -2047,12 +2047,6 @@ impl Store {
 
     // ---- Dati di esempio -----------------------------------------------
 
-    /// Cancella tutti i dati e inserisce i dati di esempio.
-    pub fn reset_demo(&mut self) -> Result<()> {
-        self.conn.execute_batch("DELETE FROM links; DELETE FROM blocks;")?;
-        self.insert_demo()
-    }
-
     /// L'esempio del Transformer della pagina Notion del progetto.
     fn insert_demo(&mut self) -> Result<()> {
         let t = now();
@@ -2622,14 +2616,6 @@ mod tests {
         let data = s.load().unwrap();
         assert_eq!(data.blocks["python"].title, "Python 3");
         assert!(data.blocks.values().any(|b| b.title == "Nuova" && b.pinned));
-    }
-
-    #[test]
-    fn il_ripristino_rimette_i_dati_di_esempio() {
-        let mut s = store();
-        s.delete_block("transformer").unwrap();
-        s.reset_demo().unwrap();
-        assert_eq!(s.load().unwrap().links.len(), 4);
     }
 
     #[test]
