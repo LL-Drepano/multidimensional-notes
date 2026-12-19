@@ -1254,12 +1254,25 @@ body.dragging-block * {
   margin: 0.25rem 0;
 }
 
+/*
+ * Suggerimento di una riga vuota: sta sopra la riga, su una riga sola, e se non ci sta finisce con «…». Prima era un
+ * elemento «float» alto zero, che in una colonna stretta andava a capo e usciva sotto la riga, sopra il testo seguente
+ * (segnalazione dell'utente del 19 dicembre 2026).
+ */
+.rich-editor .tiptap p.is-editor-empty:first-child,
+.rich-editor .tiptap p.is-empty {
+  position: relative;
+}
+
 .rich-editor .tiptap p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
-  float: left;
+  position: absolute;
+  inset: 0 0 auto 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--faint);
   pointer-events: none;
-  height: 0;
 }
 
 .rich-editor .tiptap h1,
@@ -1805,7 +1818,17 @@ body.dragging-block * {
   text-decoration: line-through;
 }
 
-.rich-editor .tiptap p.is-empty::before,
+.rich-editor .tiptap p.is-empty::before {
+  content: attr(data-placeholder);
+  position: absolute;
+  inset: 0 0 auto 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--faint);
+  pointer-events: none;
+}
+
 .rich-editor .tiptap summary.is-empty::before {
   content: attr(data-placeholder);
   float: left;
