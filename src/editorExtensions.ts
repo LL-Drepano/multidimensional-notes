@@ -10,7 +10,7 @@ import { Callout } from './editor/Callout'
 import { CodeBlock } from './editor/CodeBlock'
 import { ColumnsKit } from './editor/Columns'
 import { EmojiSuggestion } from './editor/EmojiSuggestion'
-import { ImageFiles, NoteImage } from './editor/Image'
+import { ImageFiles, NoDuplicatePastedImages, NoteImage } from './editor/Image'
 import { MathEditing } from './editor/MathEditing'
 import { PersistImages } from './editor/persistImages'
 import { SelectedAtoms } from './editor/SelectedAtoms'
@@ -65,6 +65,7 @@ export function editorExtensions(placeholder: string) {
     // Immagini incollate, trascinate o scelte dal disco, ed emoji con «:» (passo 4.7).
     NoteImage,
     ImageFiles,
+    NoDuplicatePastedImages,
     // Le immagini con un indirizzo temporaneo (`blob:`, `data:`) si salvano nella cartella dei file (19 dicembre 2026).
     PersistImages,
     // Immagini, formule e linee di separazione dentro una selezione si colorano come il testo selezionato.

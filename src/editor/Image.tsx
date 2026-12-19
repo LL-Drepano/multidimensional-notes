@@ -1,7 +1,8 @@
 import type { Editor } from '@tiptap/core'
+import { Extension } from '@tiptap/core'
 import { FileHandler } from '@tiptap/extension-file-handler'
 import Image from '@tiptap/extension-image'
-import { NodeSelection, type EditorState } from '@tiptap/pm/state'
+import { NodeSelection, Plugin, PluginKey, type EditorState } from '@tiptap/pm/state'
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react'
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -95,6 +96,9 @@ function ImageView({ node, updateAttributes, selected }: NodeViewProps) {
   const [liveWidth, setLiveWidth] = useState<number | null>(null)
   const [writingCaption, setWritingCaption] = useState(false)
   const [zoomed, setZoomed] = useState(false)
+  // Vero se l'immagine non si carica: per esempio un indirizzo `blob:` incollato su Linux, che dopo la chiusura dell'app
+  // non vale più. Al suo posto si vede un riquadro, perché un'immagine rotta era invisibile ma restava nel testo.
+  const [missing, setMissing] = useState(false)
   const figure = useRef<HTMLDivElement>(null)
   const src = fileUrl(attrs.src)
   const width = liveWidth ?? attrs.width
@@ -145,7 +149,15 @@ function ImageView({ node, updateAttributes, selected }: NodeViewProps) {
     <NodeViewWrapper className={`image image--${align}${selected ? ' image--selected' : ''}`}>
       <div className="image__figure" ref={figure} style={width ? { width: `${width}px` } : undefined}>
         <div className="image__frame">
-          <img src={src} alt={attrs.alt ?? ''} draggable={false} />
+          <img
+            src={src}
+            alt={attrs.alt ?? ''}
+            draggable={false}
+            hidden={missing}
+            onError={() => setMissing(true)}
+            onLoad={() => setMissing(false)}
+          />
+          {missing && <div className="image__missing">This image can no longer be loaded</div>}
           <span className="image__handle image__handle--left" contentEditable={false} onPointerDown={startResize('left')} />
           <span className="image__handle image__handle--right" contentEditable={false} onPointerDown={startResize('right')} />
           {/* I pulsanti non devono togliere la selezione all'immagine. */}
@@ -249,6 +261,44 @@ export async function insertImageFromDisk(editor: Editor) {
  * immagini trascinate da Esplora file non arrivano qui, perché la finestra
  * di Tauri le intercetta: le riceve src/fileDrop.ts.
  */
+/** Il testo HTML senza le immagini. */
+export function withoutImages(html: string): string {
+  return html.replace(/<img\b[^>]*>/gi, '')
+}
+
+/**
+ * Immagini incollate due volte (segnalazione dell'utente del 20 dicembre 2026,
+ * su Debian): quando negli appunti c'è un file immagine, gli appunti hanno
+ * spesso anche un testo HTML con la stessa immagine; su Linux WebKitGTK ci
+ * mette un indirizzo `blob:`, da un browser c'è l'indirizzo web. L'estensione
+ * dei file (`ImageFiles`) inserisce l'immagine del file e lascia incollare
+ * anche il testo HTML: l'immagine compariva due volte, e quella `blob:`,
+ * illeggibile, restava invisibile nel testo e finiva negli appunti copiando
+ * («blob:…» in LibreOffice Writer e in Google Docs). Qui, quando negli appunti
+ * c'è un file immagine, il testo HTML si incolla senza le immagini.
+ */
+export const NoDuplicatePastedImages = Extension.create({
+  name: 'noDuplicatePastedImages',
+
+  addProseMirrorPlugins() {
+    let withFiles = false
+    return [
+      new Plugin({
+        key: new PluginKey('noDuplicatePastedImages'),
+        props: {
+          handleDOMEvents: {
+            paste: (_view, event) => {
+              withFiles = [...(event.clipboardData?.files ?? [])].some((file) => IMAGE_TYPES.includes(file.type))
+              return false
+            },
+          },
+          transformPastedHTML: (html) => (withFiles ? withoutImages(html) : html),
+        },
+      }),
+    ]
+  },
+})
+
 export const ImageFiles = FileHandler.configure({
   allowedMimeTypes: IMAGE_TYPES,
   onDrop: (editor, files, pos) => void insertImages(editor, files, pos),

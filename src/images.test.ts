@@ -1,7 +1,7 @@
 import { getSchema } from '@tiptap/core'
 import { EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state'
 import { describe, expect, it } from 'vitest'
-import { MIN_IMAGE_WIDTH, resizedWidth, selectsImage } from './editor/Image'
+import { MIN_IMAGE_WIDTH, resizedWidth, selectsImage, withoutImages } from './editor/Image'
 import { extensionFor, hasTemporarySrc } from './editor/persistImages'
 import { atomsInSelection, selectionThrough } from './editor/SelectedAtoms'
 import { imagesIn, withImageData } from './editor/clipboardImages'
@@ -118,6 +118,13 @@ describe('immagini copiate negli appunti', () => {
     const urls = new Map([['https://esempio.it/a.png', 'data:image/png;base64,AAA']])
     const html = '<p>x</p><img src="https://esempio.it/a.png" alt="a"><img src="https://esempio.it/b.png">'
     expect(withImageData(html, (src) => urls.get(src))).toBe('<p>x</p><img src="data:image/png;base64,AAA" alt="a"><img src="https://esempio.it/b.png">')
+  })
+})
+
+describe('immagini incollate da un file', () => {
+  it('il testo HTML degli appunti si incolla senza le immagini, che arrivano già dal file', () => {
+    const html = '<meta charset="utf-8"><p>prima</p><img src="blob:http://localhost/abc" alt=""><IMG SRC="https://x/y.png"><p>dopo</p>'
+    expect(withoutImages(html)).toBe('<meta charset="utf-8"><p>prima</p><p>dopo</p>')
   })
 })
 

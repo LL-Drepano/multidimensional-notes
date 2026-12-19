@@ -2775,6 +2775,21 @@ body.dragging-element * {
   position: relative;
 }
 
+.rich-editor .tiptap .image__frame img[hidden] {
+  display: none;
+}
+
+/* Immagine che non si carica (Image.tsx): un riquadro al suo posto, perché si veda e si possa togliere. */
+.rich-editor .tiptap .image__missing {
+  min-width: 14rem;
+  padding: 1rem;
+  border: 1px dashed var(--border);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
 .rich-editor .tiptap .image__frame img {
   display: block;
   width: 100%;

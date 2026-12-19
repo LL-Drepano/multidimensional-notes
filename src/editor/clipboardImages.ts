@@ -91,6 +91,8 @@ function clipboardSerializer(schema: Schema): DOMSerializer {
     {
       ...base.nodes,
       image: (node) => {
+        // Un'immagine con un indirizzo `blob:` non si legge fuori dall'app (e spesso nemmeno dentro): non si copia.
+        if (String(node.attrs.src ?? '').startsWith('blob:')) return ['span']
         const spec = image(node)
         const url = cache.get(node.attrs.src as string)
         if (!url || !Array.isArray(spec) || typeof spec[1] !== 'object' || spec[1] === null) return spec

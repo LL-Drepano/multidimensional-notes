@@ -51,6 +51,15 @@ export function selectionThrough(doc: PmNode, anchor: number, pos: number, node:
   return TextSelection.create(doc, anchor, near ? near.head : forward ? doc.content.size : 0)
 }
 
+/**
+ * Vero nei browser basati su Chromium (WebView2 su Windows): lì la selezione
+ * si allunga mentre si trascina. Su Linux, in WebKitGTK, cambiare la
+ * selezione durante il trascinamento faceva sparire il colore del testo già
+ * selezionato (segnalazione dell'utente del 20 dicembre 2026): lì la
+ * selezione si allunga solo quando si rilascia il tasto.
+ */
+const LIVE = typeof navigator !== 'undefined' && /\bChrome\//.test(navigator.userAgent)
+
 /** Puntatore del mouse, mentre il tasto è premuto in un testo. */
 interface Pointer {
   x: number
@@ -89,7 +98,7 @@ export const SelectedAtoms = Extension.create({
             return found.length > 0 ? DecorationSet.create(state.doc, found) : null
           },
           // La selezione letta dal browser durante il trascinamento: con il puntatore sopra un'immagine, comprende l'immagine.
-          createSelectionBetween: (view, $anchor) => through(view, $anchor.pos),
+          createSelectionBetween: (view, $anchor) => (LIVE ? through(view, $anchor.pos) : null),
           handleDOMEvents: {
             mousedown: (_view, event) => {
               // Non dai comandi delle immagini o delle colonne (barrette, menu), che non sono testo.
@@ -108,12 +117,21 @@ export const SelectedAtoms = Extension.create({
             }
             pointer = { x: event.clientX, y: event.clientY }
             const { selection } = view.state
-            if (selection instanceof NodeSelection) return
+            if (!LIVE || selection instanceof NodeSelection) return
             const next = through(view, selection.anchor)
             if (next && !next.eq(selection)) view.dispatch(view.state.tr.setSelection(next))
           }
-          // Il rilascio chiude il trascinamento dopo che l'editor ha letto l'ultima selezione.
-          const up = () => setTimeout(() => (pointer = null), 0)
+          // Il rilascio chiude il trascinamento dopo che l'editor ha letto l'ultima selezione; fuori da Chromium è il
+          // momento in cui la selezione si allunga fino all'elemento sotto il puntatore.
+          const up = () =>
+            setTimeout(() => {
+              const { selection } = view.state
+              if (!LIVE && pointer && !view.isDestroyed && !selection.empty && !(selection instanceof NodeSelection)) {
+                const next = through(view, selection.anchor)
+                if (next && !next.eq(selection)) view.dispatch(view.state.tr.setSelection(next))
+              }
+              pointer = null
+            }, 0)
           window.addEventListener('mousemove', move)
           window.addEventListener('mouseup', up)
           return {
