@@ -102,15 +102,22 @@ const visible = (box: Box) => box.bottom - box.top > 0 && box.right - box.left >
 
 /** Dove va l'elemento trascinato se si rilascia il puntatore in (`x`, `y`). */
 export function chooseDrop(rows: Row[], x: number, y: number, dragged: Dragged): ElementDrop | null {
-  const row = nearest(
-    rows.filter((r) => visible(r.box)),
-    (b) => verticalDistance(b, y),
-  )
+  const shown = rows.filter((r) => visible(r.box))
+  const row = nearest(shown, (b) => verticalDistance(b, y))
   if (!row) return null
-  // Sopra o sotto un elemento: una linea sopra o sotto il suo contorno.
-  const vertical = (pos: number, box: Box, kind: 'before' | 'after' = y < (box.top + box.bottom) / 2 ? 'before' : 'after') => {
-    const at = kind === 'before' ? box.top - 2 : box.bottom
-    return { kind, pos, mark: { left: box.left, right: box.right, top: at, bottom: at + 2 } }
+  /*
+   * Sopra o sotto un elemento: una linea a metà dello spazio fra l'elemento e
+   * quello prima (o dopo), fra i `slots` dello stesso livello. Sotto un
+   * elemento e sopra il seguente l'elemento trascinato va nello stesso posto,
+   * e la linea è una sola (richiesta dell'utente del 19 dicembre 2026: sotto
+   * le colonne e sopra il testo seguente comparivano due linee vicine).
+   */
+  const vertical = <T extends Slot>(slots: T[], slot: T, kind: 'before' | 'after' = y < (slot.box.top + slot.box.bottom) / 2 ? 'before' : 'after'): ElementDrop => {
+    const { box } = slot
+    const i = slots.indexOf(slot)
+    const neighbor = kind === 'before' ? slots[i - 1]?.box : slots[i + 1]?.box
+    const middle = kind === 'before' ? (neighbor ? (neighbor.bottom + box.top) / 2 : box.top - 1) : neighbor ? (box.bottom + neighbor.top) / 2 : box.bottom + 1
+    return { kind, pos: slot.pos, mark: { left: box.left, right: box.right, top: middle - 1, bottom: middle + 1 } }
   }
 
   // Le colonne intere vanno solo sopra o sotto gli elementi del testo.
@@ -121,18 +128,19 @@ export function chooseDrop(rows: Row[], x: number, y: number, dragged: Dragged):
       if (x < row.box.left + zone) return { kind: 'left', pos: row.pos, mark: columnBox(row.box, 2, 0, COLUMN_GAP) }
       if (x > row.box.right - zone) return { kind: 'right', pos: row.pos, mark: columnBox(row.box, 2, 1, COLUMN_GAP) }
     }
-    return vertical(row.pos, row.box)
+    return vertical(shown, row)
   }
 
   // Sopra o sotto le colonne, fuori dal loro contorno: l'elemento va sopra o sotto le colonne intere.
-  if (y < row.box.top) return vertical(row.pos, row.box, 'before')
-  if (y > row.box.bottom) return vertical(row.pos, row.box, 'after')
+  if (y < row.box.top) return vertical(shown, row, 'before')
+  if (y > row.box.bottom) return vertical(shown, row, 'after')
   const column = nearest(
     row.columns.filter((c) => visible(c.box)),
     (b) => horizontalDistance(b, x),
   )
-  const child = column && nearest(column.children.filter((c) => visible(c.box)), (b) => verticalDistance(b, y))
-  if (!column || !child) return vertical(row.pos, row.box)
+  const children = column ? column.children.filter((c) => visible(c.box)) : []
+  const child = nearest(children, (b) => verticalDistance(b, y))
+  if (!column || !child) return vertical(shown, row)
   // Una colonna in più solo se le colonne non sono già MAX_COLUMNS, o se l'elemento lascia vuota una colonna delle stesse colonne.
   const sameColumns = dragged.columnsPos === row.pos && dragged.aloneInColumn
   const canAddColumn = sameColumns || row.columns.length < MAX_COLUMNS
@@ -151,7 +159,7 @@ export function chooseDrop(rows: Row[], x: number, y: number, dragged: Dragged):
       return { kind: side, pos: child.pos, mark: columnBox(row.box, count, index, gap) }
     }
   }
-  return vertical(child.pos, child.box)
+  return vertical(children, child)
 }
 
 /** Toglie la larghezza scelta dalle colonne dell'elemento di colonne in `pos`: tornano tutte uguali. */
@@ -225,6 +233,23 @@ function removeElement(tr: Transaction, pos: number): boolean {
     tr.delete(pos, pos + node.nodeSize)
   }
   return true
+}
+
+/**
+ * Vero se «Delete» cambia qualcosa. Non lo cambia per una riga vuota alla fine
+ * del testo dopo un elemento che non è un paragrafo, o da sola nel testo:
+ * l'editor la rimette subito, perché il testo finisce sempre con un paragrafo
+ * (estensione TrailingNode di Tiptap; segnalazione dell'utente del 19 dicembre
+ * 2026: «Delete» non faceva niente).
+ */
+export function canDeleteElement(state: EditorState, pos: number): boolean {
+  const node = state.doc.nodeAt(pos)
+  if (!node) return false
+  const $pos = state.doc.resolve(pos)
+  const last = $pos.depth === 0 && pos + node.nodeSize === state.doc.content.size
+  if (!last || node.type.name !== 'paragraph' || node.content.size > 0) return true
+  const before = $pos.nodeBefore
+  return !!before && before.type.name === 'paragraph'
 }
 
 /**

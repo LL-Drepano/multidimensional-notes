@@ -1,6 +1,6 @@
 import type { ChainedCommands, Editor } from '@tiptap/core'
 import { createElement, type ReactNode } from 'react'
-import { ImageIcon } from './icons'
+import { ColumnsIcon, ImageIcon, TableIcon } from './icons'
 import { insertImageFromDisk } from './Image'
 
 /**
@@ -8,8 +8,21 @@ import { insertImageFromDisk } from './Image'
  * «Trasforma in» dalla maniglia a sinistra di un paragrafo (passo 4.3).
  * `apply` riceve una catena di comandi già posizionata nel punto giusto.
  */
+/** Sezioni del menu «/», come in Notion (richiesta dell'utente del 19 dicembre 2026). */
+export type BlockGroup = 'basic' | 'media' | 'advanced' | 'inline'
+
+/** Nomi delle sezioni, nell'ordine del menu. */
+export const BLOCK_GROUPS: Record<BlockGroup, string> = {
+  basic: 'Basic blocks',
+  media: 'Media',
+  advanced: 'Advanced blocks',
+  inline: 'Inline',
+}
+
 export interface BlockType {
   id: string
+  /** Sezione del menu «/». BLOCK_TYPES tiene insieme i tipi della stessa sezione, nell'ordine di BLOCK_GROUPS. */
+  group: BlockGroup
   label: string
   /** Simbolo mostrato nel menu: un testo breve o un disegno. */
   icon: ReactNode
@@ -26,6 +39,7 @@ export interface BlockType {
 
 const heading = (level: 1 | 2 | 3 | 4): BlockType => ({
   id: `h${level}`,
+  group: 'basic',
   label: `Heading ${level}`,
   icon: `H${level}`,
   keywords: ['titolo', 'heading', `h${level}`],
@@ -35,13 +49,15 @@ const heading = (level: 1 | 2 | 3 | 4): BlockType => ({
 })
 
 export const BLOCK_TYPES: BlockType[] = [
-  { id: 'text', label: 'Normal text', icon: 'T', keywords: ['text', 'paragraph', 'testo', 'paragrafo'], apply: (c) => c.clearNodes().run(), turnInto: true },
+  // Elementi di base, come «Basic blocks» nel menu «/» di Notion.
+  { id: 'text', group: 'basic', label: 'Normal text', icon: 'T', keywords: ['text', 'paragraph', 'testo', 'paragrafo'], apply: (c) => c.clearNodes().run(), turnInto: true },
   heading(1),
   heading(2),
   heading(3),
   heading(4),
   {
     id: 'bullet',
+    group: 'basic',
     label: 'Bulleted list',
     icon: '•',
     keywords: ['elenco', 'puntato', 'bullet', 'list'],
@@ -51,6 +67,7 @@ export const BLOCK_TYPES: BlockType[] = [
   },
   {
     id: 'ordered',
+    group: 'basic',
     label: 'Numbered list',
     icon: '1.',
     keywords: ['elenco', 'numerato', 'numbered', 'list'],
@@ -60,6 +77,7 @@ export const BLOCK_TYPES: BlockType[] = [
   },
   {
     id: 'task',
+    group: 'basic',
     label: 'To-do list',
     icon: '☐',
     keywords: ['cose da fare', 'caselle', 'todo', 'to-do', 'task'],
@@ -68,25 +86,8 @@ export const BLOCK_TYPES: BlockType[] = [
     active: (e) => e.isActive('taskList'),
   },
   {
-    id: 'quote',
-    label: 'Quote',
-    icon: '❝',
-    keywords: ['citazione', 'quote'],
-    apply: (c) => c.clearNodes().toggleBlockquote().run(),
-    turnInto: true,
-    active: (e) => e.isActive('blockquote'),
-  },
-  {
-    id: 'callout',
-    label: 'Callout',
-    icon: '💡',
-    keywords: ['callout', 'riquadro', 'avviso'],
-    apply: (c) => c.clearNodes().setCallout().run(),
-    turnInto: true,
-    active: (e) => e.isActive('callout'),
-  },
-  {
     id: 'toggle',
+    group: 'basic',
     label: 'Toggle',
     icon: '▸',
     keywords: ['toggle', 'apri', 'chiudi', 'details'],
@@ -96,40 +97,48 @@ export const BLOCK_TYPES: BlockType[] = [
     active: (e) => e.isActive('details'),
   },
   {
-    id: 'code',
-    label: 'Code',
-    icon: '</>',
-    keywords: ['codice', 'code', 'programma', 'script'],
-    apply: (c) => c.clearNodes().setCodeBlock().run(),
+    id: 'quote',
+    group: 'basic',
+    label: 'Quote',
+    icon: '❝',
+    keywords: ['citazione', 'quote'],
+    apply: (c) => c.clearNodes().toggleBlockquote().run(),
     turnInto: true,
-    active: (e) => e.isActive('codeBlock'),
+    active: (e) => e.isActive('blockquote'),
   },
   {
-    id: 'math',
-    label: 'Formula',
-    icon: '∑',
-    keywords: ['formula', 'equazione', 'equation', 'math', 'latex', 'tex'],
-    apply: (c) => c.insertContent({ type: 'blockMath', attrs: { latex: '' } }).editMath().run(),
+    id: 'callout',
+    group: 'basic',
+    label: 'Callout',
+    icon: '💡',
+    keywords: ['callout', 'riquadro', 'avviso'],
+    apply: (c) => c.clearNodes().setCallout().run(),
+    turnInto: true,
+    active: (e) => e.isActive('callout'),
   },
   {
-    id: 'inline-math',
-    label: 'Inline formula',
-    icon: '√x',
-    keywords: ['formula', 'equazione', 'inline', 'math', 'latex', 'tex'],
-    apply: (c) => c.insertContent({ type: 'inlineMath', attrs: { latex: '' } }).editMath().run(),
+    id: 'divider',
+    group: 'basic',
+    label: 'Divider',
+    icon: '—',
+    keywords: ['linea', 'separazione', 'divider', 'separatore'],
+    apply: (c) => c.setHorizontalRule().run(),
   },
   {
     id: 'table',
+    group: 'basic',
     label: 'Table',
-    icon: '▦',
+    icon: createElement(TableIcon),
     keywords: ['tabella', 'table', 'griglia'],
     apply: (c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
     turnInto: true,
     turn: turnIntoTable,
     active: (e) => e.isActive('table'),
   },
+  // Immagini e codice, come «Media» in Notion.
   {
     id: 'image',
+    group: 'media',
     label: 'Image',
     icon: createElement(ImageIcon),
     keywords: ['immagine', 'image', 'foto', 'figura', 'picture'],
@@ -142,22 +151,44 @@ export const BLOCK_TYPES: BlockType[] = [
         .run(),
   },
   {
-    id: 'divider',
-    label: 'Divider',
-    icon: '—',
-    keywords: ['linea', 'separazione', 'divider', 'separatore'],
-    apply: (c) => c.setHorizontalRule().run(),
+    id: 'code',
+    group: 'media',
+    label: 'Code',
+    icon: '</>',
+    keywords: ['codice', 'code', 'programma', 'script'],
+    apply: (c) => c.clearNodes().setCodeBlock().run(),
+    turnInto: true,
+    active: (e) => e.isActive('codeBlock'),
+  },
+  // Formule e colonne, come «Advanced blocks» in Notion.
+  {
+    id: 'math',
+    group: 'advanced',
+    label: 'Formula',
+    icon: '∑',
+    keywords: ['formula', 'equazione', 'equation', 'math', 'latex', 'tex'],
+    apply: (c) => c.insertContent({ type: 'blockMath', attrs: { latex: '' } }).editMath().run(),
   },
   // Colonne, come in Notion (19 dicembre 2026): si possono fare anche trascinando un elemento accanto a un altro.
   ...[2, 3, 4].map(
     (n): BlockType => ({
       id: `columns-${n}`,
+      group: 'advanced',
       label: `${n} columns`,
-      icon: '▥',
+      icon: createElement(ColumnsIcon, { count: n }),
       keywords: ['colonne', 'columns', 'affiancati', 'side by side', `${n}`],
       apply: (c) => c.insertColumns(n).run(),
     }),
   ),
+  // Elementi dentro una riga di testo, come «Inline» in Notion.
+  {
+    id: 'inline-math',
+    group: 'inline',
+    label: 'Inline formula',
+    icon: '√x',
+    keywords: ['formula', 'equazione', 'inline', 'math', 'latex', 'tex'],
+    apply: (c) => c.insertContent({ type: 'inlineMath', attrs: { latex: '' } }).editMath().run(),
+  },
 ]
 
 /**

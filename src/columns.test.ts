@@ -6,6 +6,7 @@ import { columnWeight, emptyColumns, normalizeColumns, resizedWeights } from './
 import {
   addTextBeside,
   canAddTextBeside,
+  canDeleteElement,
   chooseDrop,
   deleteElement,
   duplicateElement,
@@ -130,6 +131,20 @@ describe('menu della maniglia', () => {
     expect(shape(apply(state, deleteElement(state, posOf(state, 'b'))).doc)).toBe('a, c, x, d')
     const alone = stateOf(p('a'))
     expect(apply(alone, deleteElement(alone, posOf(alone, 'a'))).doc.childCount).toBe(1)
+  })
+
+  it('niente «Delete» per la riga vuota finale che l\'editor rimetterebbe subito', () => {
+    const empty = { type: 'paragraph' }
+    const last = (state: EditorState) => state.doc.content.size - state.doc.lastChild!.nodeSize
+    const afterColumns = stateOf(cols(col(p('a')), col(p('b'))), empty)
+    expect(canDeleteElement(afterColumns, last(afterColumns))).toBe(false)
+    const alone = stateOf(empty)
+    expect(canDeleteElement(alone, 0)).toBe(false)
+    const afterText = stateOf(p('a'), empty)
+    expect(canDeleteElement(afterText, last(afterText))).toBe(true)
+    const full = stateOf(cols(col(p('a')), col(p('b'))), p('c'))
+    expect(canDeleteElement(full, last(full))).toBe(true)
+    expect(canDeleteElement(afterColumns, 0)).toBe(true)
   })
 
   it('«Duplicate» mette una copia subito sotto', () => {
@@ -260,6 +275,14 @@ describe('dove si lascia l\'elemento trascinato', () => {
       kind: 'left',
       pos: 32,
     })
+  })
+
+  it('sotto un elemento e sopra il seguente, la stessa linea, a metà dello spazio fra i due', () => {
+    const below = chooseDrop(rows, 400, 30, dragged(20))!
+    const above = chooseDrop(rows, 400, 60, dragged(20))!
+    expect([below.kind, above.kind]).toEqual(['after', 'before'])
+    expect(below.mark).toEqual(above.mark)
+    expect([below.mark.top, below.mark.bottom]).toEqual([44, 46])
   })
 
   it('ai lati il riquadro della colonna nuova, nel posto e con la larghezza che avrà', () => {

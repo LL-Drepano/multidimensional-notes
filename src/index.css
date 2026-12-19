@@ -2504,10 +2504,12 @@ body.dragging-block * {
  * colonna). Dalla seconda colonna in poi, la linea nello spazio a sinistra si
  * trascina per cambiare la larghezza delle due colonne vicine.
  */
+/* Il margine sopra e sotto lascia spazio ai contorni tratteggiati delle colonne (più sotto), anche fra due gruppi di
+   colonne uno sotto l'altro. */
 .rich-editor .tiptap .columns {
   display: flex;
   gap: 2.4rem;
-  margin: 0.4rem 0;
+  margin: 0.6rem 0;
 }
 
 .rich-editor .tiptap .column {
@@ -2612,14 +2614,19 @@ body.dragging-element .rich-editor .tiptap .column__resize {
 /*
  * Contorni delle colonne (richiesta dell'utente del 19 dicembre 2026: senza bordi non si capiva quante colonne c'erano
  * né quali erano vuote): con il puntatore sopra le colonne, con il cursore in una colonna (classe `columns--active`,
- * editor/Columns.ts) e durante il trascinamento di un elemento. Il contorno sta fuori dalla colonna e non la sposta.
+ * editor/Columns.ts) e durante il trascinamento di un elemento. Il contorno sta fuori dalla colonna e non la sposta: 6
+ * pixel ai lati, nello spazio fra le colonne, e solo 3 sopra e sotto, perché i contorni di due gruppi di colonne uno
+ * sotto l'altro non si sovrappongano (con 5 pixel e il margine di prima si sovrapponevano).
  */
-.rich-editor .tiptap .columns:hover > .column,
-.rich-editor .tiptap.ProseMirror-focused .columns--active > .column,
-body.dragging-element .rich-editor .tiptap .column {
-  outline: 1px dashed var(--faint);
-  outline-offset: 5px;
-  border-radius: 3px;
+.rich-editor .tiptap .columns:hover > .column::after,
+.rich-editor .tiptap.ProseMirror-focused .columns--active > .column::after,
+body.dragging-element .rich-editor .tiptap .column::after {
+  content: '';
+  position: absolute;
+  inset: -3px -6px;
+  border: 1px dashed var(--faint);
+  border-radius: 4px;
+  pointer-events: none;
 }
 
 .element--dragging {

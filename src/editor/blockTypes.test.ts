@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BLOCK_TYPES, filterBlockTypes } from './blockTypes'
+import { BLOCK_GROUPS, BLOCK_TYPES, filterBlockTypes } from './blockTypes'
 
 describe('menu «/»', () => {
   it('senza testo mostra tutti i tipi di elemento', () => {
@@ -19,6 +19,15 @@ describe('menu «/»', () => {
     expect(ids('Heading')).toEqual(['h1', 'h2', 'h3', 'h4'])
     expect(ids('latex')).toEqual(['math', 'inline-math'])
     expect(ids('table')).toEqual(['table'])
+  })
+
+  it('le sezioni come in Notion: i tipi della stessa sezione stanno insieme, nell\'ordine delle sezioni', () => {
+    const groups = BLOCK_TYPES.map((t) => t.group).filter((g, i, all) => g !== all[i - 1])
+    expect(groups).toEqual(Object.keys(BLOCK_GROUPS))
+    const of = (id: string) => BLOCK_TYPES.find((t) => t.id === id)?.group
+    expect([of('quote'), of('callout'), of('divider'), of('toggle'), of('table')]).toEqual(['basic', 'basic', 'basic', 'basic', 'basic'])
+    expect([of('image'), of('code')]).toEqual(['media', 'media'])
+    expect([of('math'), of('columns-2')]).toEqual(['advanced', 'advanced'])
   })
 
   it('la linea di separazione non trasforma un paragrafo', () => {

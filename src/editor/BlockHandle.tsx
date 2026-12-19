@@ -5,7 +5,7 @@ import type { EditorView } from '@tiptap/pm/view'
 import type { Editor } from '@tiptap/react'
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { BLOCK_TYPES } from './blockTypes'
-import { addTextBeside, canAddTextBeside, deleteElement, duplicateElement, startElementDrag } from './elementDrag'
+import { addTextBeside, canAddTextBeside, canDeleteElement, deleteElement, duplicateElement, startElementDrag } from './elementDrag'
 import { TextBesideIcon } from './icons'
 
 /**
@@ -74,6 +74,7 @@ export function BlockHandle({ editor }: { editor: Editor }) {
   const turnable = useRef(true)
   // Che cosa offre il menu aperto: si decide all'apertura, per l'elemento della maniglia.
   const [beside, setBeside] = useState(false)
+  const [deletable, setDeletable] = useState(true)
   const [canTurn, setCanTurn] = useState(true)
   // Vero subito dopo un trascinamento: il clic che lo chiude non apre il menu.
   const dragged = useRef(false)
@@ -120,6 +121,7 @@ export function BlockHandle({ editor }: { editor: Editor }) {
 
   const openMenu = () => {
     setBeside(position.current !== null && canAddTextBeside(editor.state, position.current))
+    setDeletable(position.current !== null && canDeleteElement(editor.state, position.current))
     setCanTurn(turnable.current)
     setOpen(true)
   }
@@ -192,10 +194,12 @@ export function BlockHandle({ editor }: { editor: Editor }) {
         </button>
         {open && (
           <div ref={menu} className="turn-into" role="menu">
-            <button type="button" className="slash-menu__item" onClick={() => run(deleteElement)}>
-              <span className="slash-menu__icon">✕</span>
-              Delete
-            </button>
+            {deletable && (
+              <button type="button" className="slash-menu__item" onClick={() => run(deleteElement)}>
+                <span className="slash-menu__icon">✕</span>
+                Delete
+              </button>
+            )}
             <button type="button" className="slash-menu__item" onClick={() => run(duplicateElement)}>
               <span className="slash-menu__icon">⧉</span>
               Duplicate

@@ -3,7 +3,7 @@ import { Extension } from '@tiptap/core'
 import { ReactRenderer } from '@tiptap/react'
 import Suggestion, { type SuggestionKeyDownProps, type SuggestionProps } from '@tiptap/suggestion'
 import { forwardRef, useImperativeHandle, useState } from 'react'
-import { filterBlockTypes, type BlockType } from './blockTypes'
+import { BLOCK_GROUPS, filterBlockTypes, type BlockType } from './blockTypes'
 
 interface ListHandle {
   onKeyDown: (props: SuggestionKeyDownProps) => boolean
@@ -45,8 +45,13 @@ const SlashList = forwardRef<ListHandle, SuggestionProps<BlockType>>(function Sl
   if (!props.items.length) return <div className="slash-menu slash-menu--empty">No elements</div>
   return (
     <div className="slash-menu" role="listbox">
-      <p className="slash-menu__label">Elements</p>
-      {props.items.map((item, i) => (
+      {props.items.map((item, i) => [
+        // Il nome della sezione prima del suo primo elemento (le sezioni sono in BLOCK_GROUPS).
+        item.group !== props.items[i - 1]?.group && (
+          <p key={`group-${item.group}`} className="slash-menu__label">
+            {BLOCK_GROUPS[item.group]}
+          </p>
+        ),
         <button
           key={item.id}
           type="button"
@@ -59,8 +64,8 @@ const SlashList = forwardRef<ListHandle, SuggestionProps<BlockType>>(function Sl
         >
           <span className="slash-menu__icon">{item.icon}</span>
           {item.label}
-        </button>
-      ))}
+        </button>,
+      ])}
     </div>
   )
 })
