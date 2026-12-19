@@ -1,21 +1,28 @@
 import { computePosition, flip, offset, shift } from '@floating-ui/dom'
 import { DragHandle } from '@tiptap/extension-drag-handle-react'
+import type { EditorState, Transaction } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import type { Editor } from '@tiptap/react'
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { BLOCK_TYPES } from './blockTypes'
-import { startElementDrag } from './elementDrag'
+import { addTextBeside, canAddTextBeside, deleteElement, duplicateElement, startElementDrag } from './elementDrag'
+import { TextBesideIcon } from './icons'
 
 /**
  * Maniglia a sinistra dell'elemento sotto il mouse (paragrafo, titolo,
  * elenco, immagine…): trascinandola si sposta l'elemento, anche accanto a un
- * altro elemento per fare delle colonne (editor/elementDrag.ts); con un clic
- * si apre il menu «Trasforma in», come «Turn into» in Notion. Un'immagine e
- * delle colonne non si trasformano in un altro elemento: per loro il clic non
- * apre il menu (l'immagine ha un menu suo, Image.tsx). Fino al 19 dicembre
- * 2026 la maniglia non compariva accanto alle immagini (segnalazione
- * dell'utente del 13 dicembre 2026: il menu non cambiava nulla); ora serve a
- * trascinarle.
+ * altro elemento per fare delle colonne (editor/elementDrag.ts); con un clic,
+ * o con il tasto destro, si apre il menu dell'elemento: «Delete»,
+ * «Duplicate», «Text on the left», «Text on the right» e, per gli elementi
+ * che si trasformano, «Turn into», come in Notion. Un'immagine e delle
+ * colonne non si trasformano in un altro elemento. Fino al 19 dicembre 2026 il
+ * menu aveva solo «Turn into» e non si apriva per immagini e colonne
+ * (segnalazione dell'utente: non si capiva come eliminare un'immagine né come
+ * mettere del testo accanto).
+ *
+ * Lo spazio della maniglia è alto quanto l'elemento: accanto a un'immagine la
+ * maniglia sta in alto, e il puntatore che usciva dal testo a metà altezza
+ * dell'immagine, per andare verso la maniglia, la faceva sparire.
  *
  * La maniglia compare per gli elementi del testo e per quelli delle colonne
  * (`nested`, con la regola `ELEMENTS`), non per le voci degli elenchi o le
@@ -65,6 +72,9 @@ export function BlockHandle({ editor }: { editor: Editor }) {
   const [open, setOpen] = useState(false)
   const position = useRef<number | null>(null)
   const turnable = useRef(true)
+  // Che cosa offre il menu aperto: si decide all'apertura, per l'elemento della maniglia.
+  const [beside, setBeside] = useState(false)
+  const [canTurn, setCanTurn] = useState(true)
   // Vero subito dopo un trascinamento: il clic che lo chiude non apre il menu.
   const dragged = useRef(false)
   const box = useRef<HTMLDivElement>(null)
@@ -98,6 +108,21 @@ export function BlockHandle({ editor }: { editor: Editor }) {
   }, [open, editor])
 
   useEffect(() => (editor.isDestroyed ? undefined : pointBeforeBlockAtoms(editor.view)), [editor])
+
+  // Comando del menu: modifica il testo con la transazione che `make` prepara per l'elemento della maniglia.
+  const run = (make: (state: EditorState, pos: number) => Transaction | null) => {
+    const pos = position.current
+    const tr = pos === null ? null : make(editor.state, pos)
+    if (tr) editor.view.dispatch(tr)
+    editor.view.focus()
+    setOpen(false)
+  }
+
+  const openMenu = () => {
+    setBeside(position.current !== null && canAddTextBeside(editor.state, position.current))
+    setCanTurn(turnable.current)
+    setOpen(true)
+  }
 
   // Pressione sulla maniglia: se il puntatore si muove di almeno DRAG_THRESHOLD pixel comincia il trascinamento.
   const press = (e: ReactPointerEvent) => {
@@ -139,6 +164,9 @@ export function BlockHandle({ editor }: { editor: Editor }) {
         const $pos = pos >= 0 && pos <= editor.state.doc.content.size ? editor.state.doc.resolve(pos) : null
         const betweenColumns = !!$pos && $pos.parent.type.name === 'column' && $pos.index($pos.depth - 1) > 0
         box.current?.classList.toggle('drag-handle__box--column', betweenColumns)
+        // Lo spazio della maniglia è alto quanto l'elemento (vedi sopra).
+        const dom = $pos ? editor.view.nodeDOM(pos) : null
+        if (box.current) box.current.style.height = dom instanceof HTMLElement ? `${dom.getBoundingClientRect().height}px` : ''
       }}
     >
       <div ref={box} className="drag-handle__box">
@@ -146,21 +174,50 @@ export function BlockHandle({ editor }: { editor: Editor }) {
           ref={grip}
           type="button"
           className="drag-handle__grip"
-          title="Drag to move, also next to another element to make columns; click to turn into another element"
+          title="Drag to move, also next to another element to make columns; click to open the menu"
           draggable={false}
           onMouseDown={(e) => e.preventDefault()}
           onPointerDown={press}
           onClick={() => {
             if (dragged.current) dragged.current = false
-            else if (turnable.current) setOpen(!open)
+            else if (open) setOpen(false)
+            else openMenu()
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            if (!open) openMenu()
           }}
         >
           ⠿
         </button>
         {open && (
           <div ref={menu} className="turn-into" role="menu">
-            <p className="slash-menu__label">Turn into</p>
-            {BLOCK_TYPES.filter((t) => t.turnInto).map((t) => (
+            <button type="button" className="slash-menu__item" onClick={() => run(deleteElement)}>
+              <span className="slash-menu__icon">✕</span>
+              Delete
+            </button>
+            <button type="button" className="slash-menu__item" onClick={() => run(duplicateElement)}>
+              <span className="slash-menu__icon">⧉</span>
+              Duplicate
+            </button>
+            {beside && (
+              <>
+                <button type="button" className="slash-menu__item" onClick={() => run((st, pos) => addTextBeside(st, pos, 'left'))}>
+                  <span className="slash-menu__icon">
+                    <TextBesideIcon side="left" />
+                  </span>
+                  Text on the left
+                </button>
+                <button type="button" className="slash-menu__item" onClick={() => run((st, pos) => addTextBeside(st, pos, 'right'))}>
+                  <span className="slash-menu__icon">
+                    <TextBesideIcon side="right" />
+                  </span>
+                  Text on the right
+                </button>
+              </>
+            )}
+            {canTurn && <p className="slash-menu__label">Turn into</p>}
+            {BLOCK_TYPES.filter((t) => canTurn && t.turnInto).map((t) => (
               <button
                 key={t.id}
                 type="button"

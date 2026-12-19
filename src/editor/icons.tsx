@@ -13,3 +13,19 @@ export function ImageIcon() {
     </svg>
   )
 }
+
+/**
+ * Icone di «Text on the left» e «Text on the right» nel menu della maniglia
+ * (19 dicembre 2026): tre righe di testo da una parte e un riquadro, l'elemento,
+ * dall'altra.
+ */
+export function TextBesideIcon({ side }: { side: 'left' | 'right' }) {
+  const lines = side === 'left' ? 1.5 : 9.5
+  const box = side === 'left' ? 9.5 : 1.5
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={`M${lines} 4.5h5M${lines} 8h5M${lines} 11.5h3.5`} />
+      <rect x={box} y="3.5" width="5" height="9" rx="1" />
+    </svg>
+  )
+}

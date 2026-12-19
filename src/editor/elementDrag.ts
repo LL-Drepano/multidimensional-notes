@@ -1,5 +1,5 @@
 import type { Node as PmNode } from '@tiptap/pm/model'
-import type { EditorState, Transaction } from '@tiptap/pm/state'
+import { TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { MAX_COLUMNS, fitIntoColumn, normalizeColumns } from './Columns'
 
@@ -176,21 +176,88 @@ export function moveElement(state: EditorState, from: number, drop: Pick<Element
   }
 
   // Poi si toglie l'elemento dal posto di prima; con lui la sua colonna, se resta vuota.
-  const source = tr.mapping.map(from, 1)
-  const $source = tr.doc.resolve(source)
-  if ($source.parent.type === columnType && $source.parent.childCount === 1) {
-    const columnPos = $source.before($source.depth)
-    const columnsPos = $source.before($source.depth - 1)
-    tr.delete(columnPos, columnPos + $source.parent.nodeSize)
-    equalColumns(tr, columnsPos)
-  } else {
-    const moved = tr.doc.nodeAt(source)
-    if (!moved) return null
-    tr.delete(source, source + moved.nodeSize)
-  }
+  if (!removeElement(tr, tr.mapping.map(from, 1))) return null
   // Colonne rimaste con una colonna sola: il loro contenuto torna nel testo.
   normalizeColumns(tr)
   return tr.scrollIntoView()
+}
+
+/**
+ * Toglie l'elemento in `pos`, e con lui la sua colonna se resta vuota (le
+ * altre colonne tornano larghe uguali). Restituisce falso se in `pos` non c'è
+ * un elemento.
+ */
+function removeElement(tr: Transaction, pos: number): boolean {
+  const node = tr.doc.nodeAt(pos)
+  if (!node) return false
+  const $pos = tr.doc.resolve(pos)
+  if ($pos.parent.type.name === 'column' && $pos.parent.childCount === 1) {
+    const columnPos = $pos.before($pos.depth)
+    const columnsPos = $pos.before($pos.depth - 1)
+    tr.delete(columnPos, columnPos + $pos.parent.nodeSize)
+    equalColumns(tr, columnsPos)
+  } else {
+    tr.delete(pos, pos + node.nodeSize)
+  }
+  return true
+}
+
+/**
+ * «Delete» del menu della maniglia: toglie l'elemento in `pos`. Un testo che
+ * resterebbe vuoto riceve un paragrafo vuoto.
+ */
+export function deleteElement(state: EditorState, pos: number): Transaction | null {
+  const tr = state.tr
+  if (!removeElement(tr, pos)) return null
+  normalizeColumns(tr)
+  if (tr.doc.childCount === 0) tr.insert(0, state.schema.nodes.paragraph.create())
+  return tr
+}
+
+/** «Duplicate» del menu della maniglia: una copia dell'elemento in `pos` subito sotto di lui. */
+export function duplicateElement(state: EditorState, pos: number): Transaction | null {
+  const node = state.doc.nodeAt(pos)
+  if (!node) return null
+  return state.tr.insert(pos + node.nodeSize, node).scrollIntoView()
+}
+
+/** Vero se accanto all'elemento in `pos` si può aggiungere una colonna di testo (`addTextBeside`). */
+export function canAddTextBeside(state: EditorState, pos: number): boolean {
+  const node = state.doc.nodeAt(pos)
+  if (!node || node.type.name === 'columns') return false
+  const $pos = state.doc.resolve(pos)
+  if ($pos.parent.type.name !== 'column') return $pos.depth === 0
+  return $pos.node($pos.depth - 1).childCount < MAX_COLUMNS
+}
+
+/**
+ * «Text on the left» e «Text on the right» del menu della maniglia (richiesta
+ * dell'utente del 19 dicembre 2026: non era chiaro come mettere del testo
+ * accanto a un'immagine): accanto all'elemento nasce una colonna con un
+ * paragrafo vuoto, che riceve il cursore. Un elemento del testo diventa due
+ * colonne; accanto a un elemento di una colonna nasce una colonna nuova.
+ */
+export function addTextBeside(state: EditorState, pos: number, side: 'left' | 'right'): Transaction | null {
+  if (!canAddTextBeside(state, pos)) return null
+  const { schema } = state
+  const node = state.doc.nodeAt(pos)!
+  const $pos = state.doc.resolve(pos)
+  const { columns: columnsType, column: columnType, paragraph } = schema.nodes
+  const text = columnType.create(null, paragraph.create())
+  const tr = state.tr
+  let textPos: number
+  if ($pos.parent.type === columnType) {
+    const columnPos = $pos.before($pos.depth)
+    const at = side === 'left' ? columnPos : columnPos + $pos.parent.nodeSize
+    tr.insert(at, text)
+    equalColumns(tr, $pos.before($pos.depth - 1))
+    textPos = at + 1
+  } else {
+    const element = columnType.create(null, fitIntoColumn(node))
+    tr.replaceWith(pos, pos + node.nodeSize, columnsType.create(null, side === 'left' ? [text, element] : [element, text]))
+    textPos = side === 'left' ? pos + 2 : pos + 1 + element.nodeSize + 1
+  }
+  return tr.setSelection(TextSelection.create(tr.doc, textPos + 1)).scrollIntoView()
 }
 
 /** Contorno di un nodo del testo sullo schermo. */

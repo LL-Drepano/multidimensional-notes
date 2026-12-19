@@ -3,7 +3,17 @@ import { Fragment, type Node as PmNode } from '@tiptap/pm/model'
 import { EditorState } from '@tiptap/pm/state'
 import { describe, expect, it } from 'vitest'
 import { columnWeight, emptyColumns, normalizeColumns, resizedWeights } from './editor/Columns'
-import { chooseDrop, moveElement, type Box, type Dragged, type Row } from './editor/elementDrag'
+import {
+  addTextBeside,
+  canAddTextBeside,
+  chooseDrop,
+  deleteElement,
+  duplicateElement,
+  moveElement,
+  type Box,
+  type Dragged,
+  type Row,
+} from './editor/elementDrag'
 import { editorExtensions } from './editorExtensions'
 
 const schema = getSchema(editorExtensions(''))
@@ -107,6 +117,46 @@ describe('spostamento degli elementi con «⠿»', () => {
     const tr = moveElement(state, columnsPos, { kind: 'before', pos: posOf(state, 'a') })
     expect(shape(state.apply(tr!).doc)).toBe('[b | c], a')
     expect(moveElement(state, columnsPos, { kind: 'right', pos: posOf(state, 'a') })).toBeNull()
+  })
+})
+
+describe('menu della maniglia', () => {
+  const apply = (state: EditorState, tr: ReturnType<typeof deleteElement>) => state.apply(tr!)
+
+  it('«Delete» toglie l\'elemento, e con lui la colonna se resta vuota', () => {
+    const state = stateOf(p('a'), cols(col(p('b')), col(p('c'), p('x'))), p('d'))
+    expect(shape(apply(state, deleteElement(state, posOf(state, 'a'))).doc)).toBe('[b | c, x], d')
+    expect(shape(apply(state, deleteElement(state, posOf(state, 'x'))).doc)).toBe('a, [b | c], d')
+    expect(shape(apply(state, deleteElement(state, posOf(state, 'b'))).doc)).toBe('a, c, x, d')
+    const alone = stateOf(p('a'))
+    expect(apply(alone, deleteElement(alone, posOf(alone, 'a'))).doc.childCount).toBe(1)
+  })
+
+  it('«Duplicate» mette una copia subito sotto', () => {
+    const state = stateOf(p('a'), cols(col(p('b')), col(p('c'))))
+    expect(shape(apply(state, duplicateElement(state, posOf(state, 'a'))).doc)).toBe('a, a, [b | c]')
+    expect(shape(apply(state, duplicateElement(state, posOf(state, 'c'))).doc)).toBe('a, [b | c, c]')
+  })
+
+  it('«Text on the left» e «Text on the right»: una colonna con un paragrafo vuoto, con il cursore', () => {
+    const state = stateOf(p('a'), cols(col(p('b')), col(p('c'))))
+    const left = apply(state, addTextBeside(state, posOf(state, 'a'), 'left'))
+    expect(shape(left.doc)).toBe('[ | a], [b | c]')
+    expect(left.selection.$head.parent.type.name).toBe('paragraph')
+    expect(left.selection.$head.parent.textContent).toBe('')
+    expect(left.selection.$head.node(-1).type.name).toBe('column')
+    expect(left.selection.$head.index(-2)).toBe(0)
+    const right = apply(state, addTextBeside(state, posOf(state, 'b'), 'right'))
+    expect(shape(right.doc)).toBe('a, [b |  | c]')
+    expect(right.selection.$head.index(-2)).toBe(1)
+  })
+
+  it('niente testo accanto alle colonne intere né in colonne che sono già quattro', () => {
+    const state = stateOf(p('a'), cols(col(p('b')), col(p('c')), col(p('d')), col(p('e'))))
+    expect(canAddTextBeside(state, posOf(state, 'a'))).toBe(true)
+    expect(canAddTextBeside(state, state.doc.child(0).nodeSize)).toBe(false)
+    expect(canAddTextBeside(state, posOf(state, 'b'))).toBe(false)
+    expect(addTextBeside(state, posOf(state, 'b'), 'left')).toBeNull()
   })
 })
 
