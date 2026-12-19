@@ -32,7 +32,7 @@ After every change, the app and `mdnotes_for_AI` update the folder `Documents\Mu
 The installers are on the [Releases](https://github.com/LL-Drepano/multidimensional-notes/releases) page.
 
 - Windows: download the file ending in `-setup.exe` and open it. The installer is not signed with a code signing certificate, so Windows may show “Windows protected your PC”: choose “More info”, then “Run anyway”.
-- Linux: download the file ending in `.AppImage`, make it executable (`chmod +x`) and open it; on Debian, Ubuntu and similar distributions you can install the `.deb` package instead, and on Fedora and similar distributions the `.rpm` package (from the first release after 0.3.2).
+- Linux: download the file ending in `.AppImage`, make it executable (`chmod +x`) and open it; on Debian, Ubuntu and similar distributions you can install the `.deb` package instead, and on Fedora and similar distributions the `.rpm` package.
 
 The installed app updates itself (see “Updates” below).
 
