@@ -3,6 +3,7 @@ import { EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state'
 import { describe, expect, it } from 'vitest'
 import { MIN_IMAGE_WIDTH, resizedWidth, selectsImage } from './editor/Image'
 import { extensionFor, hasTemporarySrc } from './editor/persistImages'
+import { atomsInSelection } from './editor/SelectedAtoms'
 import { editorExtensions } from './editorExtensions'
 import { fileTitle, isImagePath } from './files'
 import { imageBlockContent, plainTitleDoc } from './operations'
@@ -44,6 +45,26 @@ describe('immagini nel testo', () => {
     const state = EditorState.create({ schema, doc })
     expect(selectsImage(state.apply(state.tr.setSelection(NodeSelection.create(doc, 7))))).toBe(true)
     expect(selectsImage(state.apply(state.tr.setSelection(TextSelection.create(doc, 1, 6))))).toBe(false)
+  })
+})
+
+describe('immagini e formule dentro una selezione', () => {
+  it('si colorano quando la selezione le contiene tutte, non con un clic né con il cursore', () => {
+    const doc = schema.nodeFromJSON({
+      type: 'doc',
+      content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'testo' }] },
+        { type: 'image', attrs: { src: 'files/a.png' } },
+        { type: 'paragraph', content: [{ type: 'text', text: 'altro' }] },
+      ],
+    })
+    const state = EditorState.create({ schema, doc })
+    const at = (selection: TextSelection | NodeSelection) => atomsInSelection(state.apply(state.tr.setSelection(selection)))
+    // Il paragrafo «testo» occupa le posizioni 0-7, l'immagine la 7, il paragrafo «altro» comincia alla 8.
+    expect(at(TextSelection.create(doc, 3, 11))).toEqual([7])
+    expect(at(TextSelection.create(doc, 3, 5))).toEqual([])
+    expect(at(TextSelection.create(doc, 3))).toEqual([])
+    expect(at(NodeSelection.create(doc, 7))).toEqual([])
   })
 })
 

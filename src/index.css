@@ -1346,6 +1346,30 @@ body.dragging-block * {
   margin: 1rem 0;
 }
 
+/*
+ * Immagini, formule e linee di separazione dentro una selezione (classe `in-selection`, editor/SelectedAtoms.ts): il
+ * browser non le colora, e sembrava che non fossero selezionate. Hanno il colore della selezione del testo (`Highlight`,
+ * il colore di sistema), sopra l'immagine in trasparenza.
+ */
+.rich-editor .tiptap.ProseMirror-focused .in-selection .image__frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 4px;
+  background: Highlight;
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.rich-editor .tiptap.ProseMirror-focused .tiptap-mathematics-render.in-selection {
+  background: color-mix(in srgb, Highlight 45%, transparent);
+}
+
+.rich-editor .tiptap.ProseMirror-focused hr.in-selection {
+  border-top-color: Highlight;
+  box-shadow: 0 0 0 2px color-mix(in srgb, Highlight 45%, transparent);
+}
+
 /* Link nel testo e nei titoli. */
 .tiptap a {
   color: inherit;

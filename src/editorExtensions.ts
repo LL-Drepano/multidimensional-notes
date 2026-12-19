@@ -13,6 +13,7 @@ import { EmojiSuggestion } from './editor/EmojiSuggestion'
 import { ImageFiles, NoteImage } from './editor/Image'
 import { MathEditing } from './editor/MathEditing'
 import { PersistImages } from './editor/persistImages'
+import { SelectedAtoms } from './editor/SelectedAtoms'
 import { Reference } from './editor/Reference'
 import { ReferenceSuggestion } from './editor/ReferenceSuggestion'
 import { SlashCommand } from './editor/SlashCommand'
@@ -65,6 +66,8 @@ export function editorExtensions(placeholder: string) {
     ImageFiles,
     // Le immagini con un indirizzo temporaneo (`blob:`, `data:`) si salvano nella cartella dei file (19 dicembre 2026).
     PersistImages,
+    // Immagini, formule e linee di separazione dentro una selezione si colorano come il testo selezionato.
+    SelectedAtoms,
     EmojiSuggestion,
     // Tabelle (passo 4.6): le colonne si allargano trascinando il bordo destro di una cella.
     TableKit.configure({ table: { resizable: true, cellMinWidth: 60 } }),
