@@ -1676,10 +1676,11 @@ body.dragging-block * {
   padding-right: 0.9rem;
 }
 
-/* Accanto a un'immagine la maniglia non compare (editor/BlockHandle.tsx). */
-.drag-handle__box--none {
-  visibility: hidden;
-  pointer-events: none;
+/* Accanto a un elemento di una colonna la maniglia sta nello spazio fra due colonne: lo spazio vuoto è più stretto,
+   per lasciare libera la linea che cambia la larghezza delle colonne (editor/BlockHandle.tsx). */
+.drag-handle__box--column,
+.block .drag-handle__box--column {
+  padding-right: 0.2rem;
 }
 
 /*
@@ -2459,6 +2460,85 @@ body.dragging-block * {
 
 .table-add--column {
   width: 1.1rem;
+}
+
+/*
+ * Colonne (editor/Columns.ts, 19 dicembre 2026): si dividono la larghezza del
+ * testo in proporzione ai loro pesi (`flex-grow`, scritto dalla vista della
+ * colonna). Dalla seconda colonna in poi, la linea nello spazio a sinistra si
+ * trascina per cambiare la larghezza delle due colonne vicine.
+ */
+.rich-editor .tiptap .columns {
+  display: flex;
+  gap: 2.4rem;
+  margin: 0.4rem 0;
+}
+
+.rich-editor .tiptap .column {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.rich-editor .tiptap .column__content > :first-child {
+  margin-top: 0;
+}
+
+.rich-editor .tiptap .column__content > :last-child {
+  margin-bottom: 0;
+}
+
+.rich-editor .tiptap .column__resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(-2.4rem + 0.1rem);
+  width: 0.6rem;
+  cursor: col-resize;
+  z-index: 2;
+}
+
+.rich-editor .tiptap .column:first-child > .column__resize {
+  display: none;
+}
+
+.rich-editor .tiptap .column__resize::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 1px);
+  width: 2px;
+  border-radius: 1px;
+}
+
+.rich-editor .tiptap .column__resize:hover::after,
+body.resizing-columns .column__resize:hover::after {
+  background: var(--accent);
+}
+
+body.resizing-columns {
+  cursor: col-resize;
+  user-select: none;
+}
+
+/* Trascinamento di un elemento del testo con «⠿» (editor/elementDrag.ts): la linea mostra dove andrà. */
+.element-drop {
+  position: fixed;
+  z-index: 70;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.element--dragging {
+  opacity: 0.4;
+}
+
+body.dragging-element,
+body.dragging-element * {
+  cursor: grabbing !important;
+  user-select: none;
 }
 
 /* Immagini, emoji, icona e copertina della pagina (passo 4.7). */

@@ -8,9 +8,11 @@ import { Placeholder } from '@tiptap/extensions'
 import StarterKit from '@tiptap/starter-kit'
 import { Callout } from './editor/Callout'
 import { CodeBlock } from './editor/CodeBlock'
+import { ColumnsKit } from './editor/Columns'
 import { EmojiSuggestion } from './editor/EmojiSuggestion'
 import { ImageFiles, NoteImage } from './editor/Image'
 import { MathEditing } from './editor/MathEditing'
+import { PersistImages } from './editor/persistImages'
 import { Reference } from './editor/Reference'
 import { ReferenceSuggestion } from './editor/ReferenceSuggestion'
 import { SlashCommand } from './editor/SlashCommand'
@@ -32,7 +34,11 @@ export function editorExtensions(placeholder: string) {
       link: { openOnClick: false, autolink: true, defaultProtocol: 'https' },
       // Il blocco di codice con linguaggio e colori della sintassi è in editor/CodeBlock.tsx (passo 4.4).
       codeBlock: false,
+      // Il documento accetta anche le colonne (editor/Columns.ts).
+      document: false,
     }),
+    // Colonne, come in Notion (19 dicembre 2026).
+    ColumnsKit,
     CodeBlock,
     // Colore del testo e colore di sfondo (passo 4.2): si salvano come attributi del segno «textStyle».
     TextStyle,
@@ -57,6 +63,8 @@ export function editorExtensions(placeholder: string) {
     // Immagini incollate, trascinate o scelte dal disco, ed emoji con «:» (passo 4.7).
     NoteImage,
     ImageFiles,
+    // Le immagini con un indirizzo temporaneo (`blob:`, `data:`) si salvano nella cartella dei file (19 dicembre 2026).
+    PersistImages,
     EmojiSuggestion,
     // Tabelle (passo 4.6): le colonne si allargano trascinando il bordo destro di una cella.
     TableKit.configure({ table: { resizable: true, cellMinWidth: 60 } }),

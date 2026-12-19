@@ -1,0 +1,164 @@
+import { getSchema } from '@tiptap/core'
+import { Fragment, type Node as PmNode } from '@tiptap/pm/model'
+import { EditorState } from '@tiptap/pm/state'
+import { describe, expect, it } from 'vitest'
+import { columnWeight, emptyColumns, normalizeColumns, resizedWeights } from './editor/Columns'
+import { chooseDrop, moveElement, type Box, type Dragged, type Row } from './editor/elementDrag'
+import { editorExtensions } from './editorExtensions'
+
+const schema = getSchema(editorExtensions(''))
+
+const p = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+const col = (...content: object[]) => ({ type: 'column', content })
+const cols = (...columns: object[]) => ({ type: 'columns', content: columns })
+const stateOf = (...content: object[]) => EditorState.create({ schema, doc: schema.nodeFromJSON({ type: 'doc', content }) })
+
+/** Struttura del documento in breve: i testi dei paragrafi, le colonne fra parentesi quadre. */
+function shape(node: PmNode): string {
+  if (node.type.name === 'paragraph') return node.textContent
+  const inner: string[] = []
+  node.forEach((child) => inner.push(shape(child)))
+  if (node.type.name === 'columns') return `[${inner.join(' | ')}]`
+  return inner.join(', ')
+}
+
+/** Posizione del paragrafo con il testo indicato. */
+function posOf(state: EditorState, text: string): number {
+  let found = -1
+  state.doc.descendants((node, pos) => {
+    if (node.type.name === 'paragraph' && node.textContent === text) found = pos
+  })
+  return found
+}
+
+function move(state: EditorState, text: string, kind: 'before' | 'after' | 'left' | 'right', targetText: string) {
+  const tr = moveElement(state, posOf(state, text), { kind, pos: posOf(state, targetText) })
+  return tr ? shape(state.apply(tr).doc) : null
+}
+
+describe('colonne', () => {
+  it('stanno solo fra gli elementi del testo, non dentro una colonna o un elenco', () => {
+    const columns = emptyColumns(schema, 2)
+    expect(schema.topNodeType.validContent(Fragment.from(columns))).toBe(true)
+    expect(schema.nodes.column.validContent(Fragment.from(columns))).toBe(false)
+    expect(schema.nodes.listItem.validContent(Fragment.from([schema.nodes.paragraph.create(), columns]))).toBe(false)
+  })
+
+  it('nuove colonne: da due a quattro, ognuna con un paragrafo vuoto', () => {
+    expect(emptyColumns(schema, 3).childCount).toBe(3)
+    expect(emptyColumns(schema, 1).childCount).toBe(2)
+    expect(emptyColumns(schema, 9).childCount).toBe(4)
+    expect(emptyColumns(schema, 2).firstChild?.firstChild?.type.name).toBe('paragraph')
+  })
+
+  it('colonne rimaste con una colonna sola diventano il contenuto di quella colonna', () => {
+    const state = stateOf(p('a'), cols(col(p('b'), p('c'))), p('d'))
+    const tr = state.tr
+    expect(normalizeColumns(tr)).toBe(true)
+    expect(shape(tr.doc)).toBe('a, b, c, d')
+    expect(normalizeColumns(stateOf(cols(col(p('a')), col(p('b')))).tr)).toBe(false)
+  })
+
+  it('la linea fra due colonne cambia i loro pesi, senza farle più strette del minimo', () => {
+    expect(resizedWeights(300, 300, 1, 1, 60)).toEqual([1.2, 0.8])
+    expect(resizedWeights(300, 300, 1, 1, -1000)).toEqual([0.267, 1.733])
+    expect(columnWeight(schema.nodes.column.create(null, schema.nodes.paragraph.create()))).toBe(1)
+    expect(columnWeight(schema.nodes.column.create({ width: 1.5 }, schema.nodes.paragraph.create()))).toBe(1.5)
+  })
+})
+
+describe('spostamento degli elementi con «⠿»', () => {
+  it('sopra o sotto un altro elemento', () => {
+    const state = stateOf(p('a'), p('b'), p('c'))
+    expect(move(state, 'a', 'after', 'c')).toBe('b, c, a')
+    expect(move(state, 'c', 'before', 'a')).toBe('c, a, b')
+    // Lasciato dov'era: nessuna modifica.
+    expect(move(state, 'a', 'before', 'b')).toBeNull()
+    expect(move(state, 'b', 'after', 'a')).toBeNull()
+  })
+
+  it('accanto a un elemento del testo: nascono due colonne', () => {
+    const state = stateOf(p('a'), p('b'), p('c'))
+    expect(move(state, 'c', 'right', 'a')).toBe('[a | c], b')
+    expect(move(state, 'c', 'left', 'a')).toBe('[c | a], b')
+  })
+
+  it('accanto a un elemento di una colonna: nasce una colonna, e le colonne tornano larghe uguali', () => {
+    const state = stateOf(cols({ ...col(p('a')), attrs: { width: 2 } }, col(p('b'))), p('c'))
+    const tr = moveElement(state, posOf(state, 'c'), { kind: 'left', pos: posOf(state, 'b') })
+    const doc = state.apply(tr!).doc
+    expect(shape(doc)).toBe('[a | c | b]')
+    doc.firstChild?.forEach((column) => expect(column.attrs.width).toBeNull())
+  })
+
+  it('una colonna che resta vuota si toglie, e due colonne diventano testo normale', () => {
+    const state = stateOf(cols(col(p('a')), col(p('b'))), p('c'))
+    expect(move(state, 'a', 'after', 'c')).toBe('b, c, a')
+    expect(move(state, 'b', 'left', 'a')).toBe('[b | a], c')
+    // L'unico elemento di una colonna lasciato accanto alla sua colonna: nessuna modifica.
+    expect(move(state, 'a', 'left', 'b')).toBeNull()
+    const three = stateOf(cols(col(p('a'), p('x')), col(p('b')), col(p('c'))))
+    expect(move(three, 'b', 'after', 'x')).toBe('[a, x, b | c]')
+  })
+
+  it('le colonne intere vanno solo sopra o sotto gli elementi del testo', () => {
+    const state = stateOf(p('a'), cols(col(p('b')), col(p('c'))))
+    const columnsPos = state.doc.child(0).nodeSize
+    const tr = moveElement(state, columnsPos, { kind: 'before', pos: posOf(state, 'a') })
+    expect(shape(state.apply(tr!).doc)).toBe('[b | c], a')
+    expect(moveElement(state, columnsPos, { kind: 'right', pos: posOf(state, 'a') })).toBeNull()
+  })
+})
+
+describe('dove si lascia l\'elemento trascinato', () => {
+  const box = (left: number, top: number, right: number, bottom: number): Box => ({ left, top, right, bottom })
+  const dragged = (pos: number, extra: Partial<Dragged> = {}): Dragged => ({
+    pos,
+    isColumns: false,
+    columnsPos: null,
+    aloneInColumn: false,
+    ...extra,
+  })
+  // Tre elementi del testo, larghi 600 pixel, alti 40, uno sotto l'altro.
+  const rows: Row[] = [
+    { pos: 0, box: box(100, 0, 700, 40) },
+    { pos: 10, box: box(100, 50, 700, 90) },
+    { pos: 20, box: box(100, 100, 700, 140) },
+  ]
+
+  it('sopra o sotto l\'elemento più vicino, secondo la metà in cui sta il puntatore', () => {
+    expect(chooseDrop(rows, 400, 60, dragged(0))).toMatchObject({ kind: 'before', pos: 10 })
+    expect(chooseDrop(rows, 400, 80, dragged(0))).toMatchObject({ kind: 'after', pos: 10 })
+    expect(chooseDrop(rows, 400, 500, dragged(0))).toMatchObject({ kind: 'after', pos: 20 })
+  })
+
+  it('ai lati di un elemento: a sinistra o a destra, ma non accanto all\'elemento trascinato', () => {
+    expect(chooseDrop(rows, 120, 60, dragged(0))).toMatchObject({ kind: 'left', pos: 10 })
+    expect(chooseDrop(rows, 690, 60, dragged(0))).toMatchObject({ kind: 'right', pos: 10 })
+    expect(chooseDrop(rows, 750, 60, dragged(0))).toMatchObject({ kind: 'right', pos: 10 })
+    expect(chooseDrop(rows, 690, 60, dragged(10))).toMatchObject({ kind: 'before', pos: 10 })
+    expect(chooseDrop(rows, 690, 80, dragged(0, { isColumns: true }))).toMatchObject({ kind: 'after', pos: 10 })
+  })
+
+  it('nelle colonne: l\'elemento più vicino della colonna sotto il puntatore, e al massimo quattro colonne', () => {
+    const columnRow = (count: number): Row => ({
+      pos: 30,
+      box: box(100, 0, 700, 100),
+      columns: Array.from({ length: count }, (_, i) => {
+        const left = 100 + (600 / count) * i
+        const right = left + 600 / count - 20
+        return { pos: 31 + i * 10, box: box(left, 0, right, 100), children: [{ pos: 32 + i * 10, box: box(left, 0, right, 40) }] }
+      }),
+    })
+    expect(chooseDrop([columnRow(2)], 500, 30, dragged(0))).toMatchObject({ kind: 'after', pos: 42 })
+    // Sotto il contorno delle colonne: sotto le colonne intere.
+    expect(chooseDrop([columnRow(2)], 500, 130, dragged(42))).toMatchObject({ kind: 'after', pos: 30 })
+    expect(chooseDrop([columnRow(2)], 405, 30, dragged(0))).toMatchObject({ kind: 'left', pos: 42 })
+    expect(chooseDrop([columnRow(4)], 105, 10, dragged(0))).toMatchObject({ kind: 'before', pos: 32 })
+    // Con quattro colonne si può ancora spostare l'unico elemento di una colonna accanto a un'altra.
+    expect(chooseDrop([columnRow(4)], 105, 30, dragged(42, { columnsPos: 30, aloneInColumn: true }))).toMatchObject({
+      kind: 'left',
+      pos: 32,
+    })
+  })
+})

@@ -148,12 +148,22 @@ export const BLOCK_TYPES: BlockType[] = [
     keywords: ['linea', 'separazione', 'divider', 'separatore'],
     apply: (c) => c.setHorizontalRule().run(),
   },
+  // Colonne, come in Notion (19 dicembre 2026): si possono fare anche trascinando un elemento accanto a un altro.
+  ...[2, 3, 4].map(
+    (n): BlockType => ({
+      id: `columns-${n}`,
+      label: `${n} columns`,
+      icon: '▥',
+      keywords: ['colonne', 'columns', 'affiancati', 'side by side', `${n}`],
+      apply: (c) => c.insertColumns(n).run(),
+    }),
+  ),
 ]
 
 /**
- * Trasforma l'elemento con il cursore (il figlio diretto del documento) in una
- * tabella di 3 righe e 3 colonne, con la prima riga come intestazione: il
- * contenuto dell'elemento va nella prima cella.
+ * Trasforma l'elemento con il cursore (il figlio diretto del documento o di
+ * una colonna) in una tabella di 3 righe e 3 colonne, con la prima riga come
+ * intestazione: il contenuto dell'elemento va nella prima cella.
  */
 function turnIntoTable(c: ChainedCommands): boolean {
   return c
@@ -161,13 +171,16 @@ function turnIntoTable(c: ChainedCommands): boolean {
       const { $from } = state.selection
       const { table, tableRow, tableHeader, tableCell, paragraph } = state.schema.nodes
       if ($from.depth < 1 || !table || !tableRow || !tableHeader || !tableCell || !paragraph) return false
-      const node = $from.node(1)
-      if (node.type === table) return false
+      // L'elemento del testo o di una colonna che contiene il cursore.
+      let depth = 1
+      while (depth < $from.depth && $from.node(depth).type.name === 'columns') depth += 2
+      const node = $from.node(depth)
+      if (node.type === table || node.type.name === 'columns') return false
       const first = node.isTextblock ? node.content : node.textContent ? state.schema.text(node.textContent) : undefined
       const cell = (type: typeof tableCell, content?: typeof first) => type.create(null, paragraph.create(null, content))
       const header = tableRow.create(null, [cell(tableHeader, first), cell(tableHeader), cell(tableHeader)])
       const row = () => tableRow.create(null, [cell(tableCell), cell(tableCell), cell(tableCell)])
-      if (dispatch) tr.replaceWith($from.before(1), $from.after(1), table.create(null, [header, row(), row()]))
+      if (dispatch) tr.replaceWith($from.before(depth), $from.after(depth), table.create(null, [header, row(), row()]))
       return true
     })
     .run()

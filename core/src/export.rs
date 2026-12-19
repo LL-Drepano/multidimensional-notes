@@ -224,6 +224,12 @@ fn node_to_markdown(node: &Value, indent: &str) -> String {
             format!("{indent}![{alt}{width}]({src}){}", caption.unwrap_or_default())
         }
         "table" => table_to_markdown(node, indent),
+        // Il Markdown non ha colonne (19 dicembre 2026): il contenuto delle colonne va una colonna dopo l'altra.
+        "columns" => children(node)
+            .map(|column| children(column).map(|c| node_to_markdown(c, indent)).filter(|b| !b.is_empty()).collect::<Vec<_>>().join("\n\n"))
+            .filter(|b| !b.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n"),
         _ => format!("{indent}{}", inline(node)),
     }
 }
@@ -709,6 +715,26 @@ mod tests {
             doc_to_markdown(&doc),
             "- [x] fatto\n- [ ] da fare\n\n> [!note] ⚠️\n> Attenzione\n>\n> seconda riga\n\n> [!summary]- Interprete\n> contenuto\n\n> citazione"
         );
+    }
+
+    #[test]
+    fn esporta_le_colonne_una_dopo_l_altra() {
+        let p = |t: &str| json!({ "type": "paragraph", "content": [{ "type": "text", "text": t }] });
+        let doc = json!({ "type": "doc", "content": [
+            p("prima"),
+            { "type": "columns", "content": [
+                { "type": "column", "attrs": { "width": 2 }, "content": [{ "type": "image", "attrs": { "src": "files/a.png", "alt": "a" } }, p("sotto a")] },
+                { "type": "column", "content": [{ "type": "image", "attrs": { "src": "files/b.png", "alt": "b" } }] },
+                { "type": "column", "content": [{ "type": "paragraph" }] },
+            ] },
+            p("dopo"),
+        ] });
+        assert_eq!(doc_to_markdown(&doc), "prima\n\n![a](files/a.png)\n\nsotto a\n\n![b](files/b.png)\n\ndopo");
+        // La ricerca trova il testo delle colonne, e l'esportazione copia le loro immagini.
+        assert_eq!(crate::doc_to_plain_text(&doc), "prima\n\nsotto a\n\n\ndopo");
+        let mut names = std::collections::BTreeSet::new();
+        files::referenced(&doc, &mut names);
+        assert_eq!(names.into_iter().collect::<Vec<_>>(), ["a.png", "b.png"]);
     }
 
     #[test]

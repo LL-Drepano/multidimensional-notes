@@ -2,6 +2,7 @@ import { getSchema } from '@tiptap/core'
 import { EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state'
 import { describe, expect, it } from 'vitest'
 import { MIN_IMAGE_WIDTH, resizedWidth, selectsImage } from './editor/Image'
+import { extensionFor, hasTemporarySrc } from './editor/persistImages'
 import { editorExtensions } from './editorExtensions'
 import { fileTitle, isImagePath } from './files'
 import { imageBlockContent, plainTitleDoc } from './operations'
@@ -67,5 +68,24 @@ describe('immagini trascinate da Esplora file', () => {
     expect(text.firstChild?.type.name).toBe('image')
     expect(text.firstChild?.attrs.src).toBe('files/schema.png')
     expect(text.textContent).toBe('')
+  })
+})
+
+describe('immagini con un indirizzo temporaneo', () => {
+  it('si salvano nei file le immagini «blob:» e «data:», non quelle dei file delle note o del web', () => {
+    const image = (src: string) => schema.nodes.image.create({ src })
+    expect(hasTemporarySrc(image('blob:http://tauri.localhost/1b2c'))).toBe(true)
+    expect(hasTemporarySrc(image('data:image/png;base64,iVBORw0KGgo='))).toBe(true)
+    expect(hasTemporarySrc(image('files/a.png'))).toBe(false)
+    expect(hasTemporarySrc(image('https://example.com/a.png'))).toBe(false)
+    expect(hasTemporarySrc(schema.nodes.paragraph.create())).toBe(false)
+  })
+
+  it('l\'estensione del file viene dal tipo dell\'immagine', () => {
+    expect(extensionFor('image/png')).toBe('png')
+    expect(extensionFor('image/jpeg')).toBe('jpg')
+    expect(extensionFor('image/svg+xml')).toBe('svg')
+    expect(extensionFor('image/webp')).toBe('webp')
+    expect(extensionFor('image/x-weird type')).toBe('png')
   })
 })
