@@ -10,6 +10,7 @@ import { UpdateNotice } from './components/UpdateNotice'
 import { useStore } from './store'
 import { ESCAPE_MENUS, escapeAction } from './escapeKey'
 import { listenFileDrops } from './fileDrop'
+import { clearSelectionAcrossTexts, listenPageSelection } from './pageSelection'
 import { isUndoDeletionKey } from './undoKey'
 
 export default function App() {
@@ -41,6 +42,9 @@ function NotesApp() {
     return () => void stop.then((unlisten) => unlisten())
   }, [])
 
+  // Ctrl+A fuori dai testi seleziona la pagina aperta, e la sua copia passa testo per testo (src/pageSelection.ts).
+  useEffect(() => listenPageSelection(), [])
+
   // Ctrl+Z fuori dagli editor e dalle caselle di testo annulla l'ultima eliminazione.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -54,7 +58,8 @@ function NotesApp() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  // Esc nel testo fa uscire il cursore dal testo; fuori dal testo torna alla schermata precedente.
+  // Esc nel testo fa uscire il cursore dal testo; fuori dal testo toglie la selezione della pagina, se c'è, o torna
+  // alla schermata precedente.
   // Se Esc chiude un menu, non fa altro: i menu aperti si guardano prima che il tasto arrivi agli editor, che li chiudono.
   useEffect(() => {
     let menuOpen = false
@@ -64,6 +69,8 @@ function NotesApp() {
     const onKey = (e: KeyboardEvent) => {
       const action = escapeAction(e, menuOpen)
       if (action === 'blur') (document.activeElement as HTMLElement | null)?.blur()
+      // Con la pagina selezionata (per esempio con Ctrl+A), Esc toglie prima la selezione.
+      else if (action === 'back' && clearSelectionAcrossTexts()) e.preventDefault()
       else if (action === 'back' && useStore.getState().history.length > 0) {
         e.preventDefault()
         useStore.getState().back()

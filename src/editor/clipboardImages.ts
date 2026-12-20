@@ -82,6 +82,26 @@ export function withImageData(html: string, dataUrl: (src: string) => string | u
   })
 }
 
+/**
+ * Se nel testo copiato `html` è rimasto l'indirizzo `mdfile` di qualche immagine, perché non era ancora stata
+ * letta, riscrive gli appunti appena le immagini sono lette.
+ */
+export function rewriteWhenImagesReady(html: string, text: string) {
+  if (!html.includes(fileUrl(FILE_PREFIX))) return
+  const missing = [...html.matchAll(/<img\b[^>]*\bsrc="([^"]*)"/g)]
+    .map((m) => fileRef(m[1]))
+    .filter((src): src is string => !!src && src.startsWith(FILE_PREFIX))
+  void Promise.all(missing.map(dataUrlOf)).then(() => {
+    const fixed = withImageData(html, (src) => cache.get(fileRef(src) ?? ''))
+    if (fixed === html || typeof ClipboardItem === 'undefined') return
+    const item = new ClipboardItem({
+      'text/html': new Blob([fixed], { type: 'text/html' }),
+      'text/plain': new Blob([text], { type: 'text/plain' }),
+    })
+    void navigator.clipboard.write([item]).catch(() => undefined)
+  })
+}
+
 /** Come lo schema scrive il testo negli appunti, ma con le immagini già lette come indirizzi `data:`. */
 function clipboardSerializer(schema: Schema): DOMSerializer {
   const base = DOMSerializer.fromSchema(schema)
@@ -124,20 +144,7 @@ export const ClipboardImages = Extension.create({
           // l'indirizzo `mdfile` di qualche immagine, perché non era ancora stata letta, gli appunti si riscrivono.
           const copied = (event: ClipboardEvent) => {
             const html = event.clipboardData?.getData('text/html')
-            const text = event.clipboardData?.getData('text/plain') ?? ''
-            if (!html || !html.includes(fileUrl(FILE_PREFIX))) return
-            const missing = [...html.matchAll(/<img\b[^>]*\bsrc="([^"]*)"/g)]
-              .map((m) => fileRef(m[1]))
-              .filter((src): src is string => !!src && src.startsWith(FILE_PREFIX))
-            void Promise.all(missing.map(dataUrlOf)).then(() => {
-              const fixed = withImageData(html, (src) => cache.get(fileRef(src) ?? ''))
-              if (fixed === html || typeof ClipboardItem === 'undefined') return
-              const item = new ClipboardItem({
-                'text/html': new Blob([fixed], { type: 'text/html' }),
-                'text/plain': new Blob([text], { type: 'text/plain' }),
-              })
-              void navigator.clipboard.write([item]).catch(() => undefined)
-            })
+            if (html) rewriteWhenImagesReady(html, event.clipboardData?.getData('text/plain') ?? '')
           }
           view.dom.addEventListener('copy', copied)
           view.dom.addEventListener('cut', copied)

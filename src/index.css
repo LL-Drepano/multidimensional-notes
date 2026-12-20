@@ -1423,9 +1423,11 @@ body.dragging-block * {
 /*
  * Immagini, formule e linee di separazione dentro una selezione (classe `in-selection`, editor/SelectedAtoms.ts): il
  * browser non le colora, e sembrava che non fossero selezionate. Hanno il colore della selezione del testo (`Highlight`,
- * il colore di sistema), sopra l'immagine in trasparenza.
+ * il colore di sistema), sopra l'immagine in trasparenza. Lo stesso nella pagina selezionata con Ctrl+A (classe
+ * `page--selected`, src/pageSelection.ts).
  */
-.rich-editor .tiptap.ProseMirror-focused .in-selection .image__frame::after {
+.rich-editor .tiptap.ProseMirror-focused .in-selection .image__frame::after,
+.page--selected .rich-editor .image__frame::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -1436,17 +1438,47 @@ body.dragging-block * {
 }
 
 /* Anche un contorno, perché sopra un'immagine già blu la trasparenza quasi non si vede. */
-.rich-editor .tiptap.ProseMirror-focused .in-selection .image__frame img {
+.rich-editor .tiptap.ProseMirror-focused .in-selection .image__frame img,
+.page--selected .rich-editor .image__frame img {
   outline: 3px solid Highlight;
 }
 
-.rich-editor .tiptap.ProseMirror-focused .tiptap-mathematics-render.in-selection {
+.rich-editor .tiptap.ProseMirror-focused .tiptap-mathematics-render.in-selection,
+.page--selected .rich-editor .tiptap-mathematics-render {
   background: color-mix(in srgb, Highlight 45%, transparent);
 }
 
-.rich-editor .tiptap.ProseMirror-focused hr.in-selection {
+.rich-editor .tiptap.ProseMirror-focused hr.in-selection,
+.page--selected .rich-editor hr {
   border-top-color: Highlight;
   box-shadow: 0 0 0 2px color-mix(in srgb, Highlight 45%, transparent);
+}
+
+/*
+ * Comandi della pagina, che una selezione della pagina (per esempio con Ctrl+A, src/pageSelection.ts) non colora: solo
+ * titoli e testi si vedono selezionati. Le caselle di testo dentro questi comandi restano selezionabili.
+ */
+.page__add-button,
+.page__icon,
+.page__title-row .menu,
+.page__parents,
+.page__blocks-head,
+.page__blocks > .empty,
+.page__blocks > .graph-view__help,
+.page__new,
+.block__gutter,
+.block__icon,
+.block__links,
+.perspective__tabs,
+.block-list__empty,
+.code-block__bar {
+  user-select: none;
+}
+
+.page__parents input,
+.page__new input,
+.perspective__tabs input {
+  user-select: text;
 }
 
 /* Link nel testo e nei titoli. */
