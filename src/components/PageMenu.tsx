@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { askConfirmation } from '../confirm'
-import { EMPTY_RULE, type Block } from '../model'
+import { blockLabel, EMPTY_RULE, type Block } from '../model'
+import { linksOfTopic } from '../operations'
 import { useStore } from '../store'
 import { FONTS } from '../theme'
 import { Switch } from './Switch'
@@ -8,11 +9,18 @@ import { Switch } from './Switch'
 /**
  * Menu «⋯» di una pagina: carattere, testo e grafo della pagina (richiesta
  * dell'utente del 10 dicembre 2026), barra laterale e pagina dinamica.
+ * «Delete» (richiesta dell'utente del 20 dicembre 2026: prima una pagina si
+ * eliminava solo dal menu di «⠿» in un'altra pagina, e una pagina che non
+ * compariva in nessun'altra pagina non si eliminava) funziona come quello del
+ * menu del blocco: conferma, Ctrl+Z, e non si può premere se la pagina
+ * contiene altri blocchi. Lo store apre poi un'altra pagina fissata.
  */
 export function PageMenu({ page }: { page: Block }) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const store = useStore.getState()
+  // Una pagina che contiene altri blocchi non si elimina (come in BlockMenu.tsx).
+  const hasBlocks = linksOfTopic({ blocks: store.blocks, links: store.links, kinds: store.kinds }, page.id).length > 0
 
   // Un clic fuori dal menu lo chiude.
   useEffect(() => {
@@ -96,6 +104,21 @@ export function PageMenu({ page }: { page: Block }) {
               Make dynamic
             </button>
           )}
+          <div className="block-menu__line" role="separator" />
+          <button
+            type="button"
+            className="menu__item menu__delete block-menu__danger"
+            title={hasBlocks ? 'A page that contains other blocks cannot be deleted' : 'Delete the page and remove it from every page'}
+            disabled={hasBlocks}
+            onClick={async () => {
+              setOpen(false)
+              const message = `Delete “${blockLabel(page)}” from every page? You can undo with Ctrl+Z.`
+              if (await askConfirmation('Delete the page?', message, 'Delete')) store.deleteBlock(page.id)
+            }}
+          >
+            Delete
+            {hasBlocks && <span className="block-menu__note">Remove the blocks it contains first</span>}
+          </button>
         </div>
       )}
     </div>
