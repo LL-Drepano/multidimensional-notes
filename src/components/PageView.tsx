@@ -84,10 +84,11 @@ export function PageView({ id }: { id: Id }) {
   const parents = useMemo(() => linksOfBlock({ blocks, links, kinds }, id), [blocks, links, kinds, id])
   const graph = useMemo(() => localGraph({ blocks, links, kinds }, id), [blocks, links, kinds, id])
   const mentions = useMemo(() => mentionsOf({ blocks, links, kinds }, id), [blocks, links, kinds, id])
-  // Blocchi che «Add an existing block» può proporre: la ricerca li ordina per pertinenza.
+  // Blocchi che «Add an existing block» può proporre: la ricerca li ordina per pertinenza. Comprende i blocchi che la
+  // pagina mostra solo dentro un altro blocco: scelti, si vedono anche direttamente nella pagina (`Link.direct`).
   const addable = useMemo(
-    () => Object.values(blocks).filter((b) => b.id !== id && !children.some((l) => l.blockId === b.id)),
-    [blocks, children, id],
+    () => Object.values(blocks).filter((b) => b.id !== id && !childIds.includes(b.id)),
+    [blocks, childIds, id],
   )
 
   if (!page) return <p className="empty">This page no longer exists.</p>

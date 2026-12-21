@@ -406,7 +406,26 @@ export const useStore = create<State>()((set, get) => {
     linkToNewPage: (blockId, title) => structural(backend.linkToNewPage(blockId, title).then((r) => r.data)),
     removeFromPage: (blockId, topicIds) => {
       if (topicIds.length === 0) return
-      const label = `Removed “${named(blockId)}” from the page “${named(topicIds[0])}”`
+      const page = topicIds[0]
+      const label = `Removed “${named(blockId)}” from the page “${named(page)}”`
+      // Un blocco che si vede direttamente nella pagina e anche dentro un altro blocco (`direct`, 21 dicembre 2026).
+      const current = data(get())
+      const pageLink = Object.values(current.links).find((l) => l.blockId === blockId && l.topicId === page)
+      if (pageLink?.direct && ops.insideOf(current, page).has(blockId)) {
+        if (topicIds.length === 1) {
+          // La scheda diretta: il blocco resta solo dentro l'altro blocco.
+          backend
+            .setDirect(pageLink.id, false)
+            .then((d) => {
+              set({ blocks: d.blocks, links: d.links, kinds: d.kinds })
+              remember({ label, restore: () => backend.setDirect(pageLink.id, true) })
+            })
+            .catch(fail)
+          return
+        }
+        // La scheda dentro un altro blocco: il blocco resta direttamente nella pagina.
+        topicIds = topicIds.filter((t) => t !== page)
+      }
       backend
         .removeFromPage(blockId, topicIds)
         .then(({ data: d, removed }) => {

@@ -38,7 +38,7 @@ export function withBlock(data: Data, fields: Partial<Block> & { id: Id }): Data
  */
 export function withLink(data: Data, blockId: Id, topicId: Id, kind = '', showBlocks = false): Data {
   const order = Object.values(data.links).filter((l) => l.topicId === topicId).length
-  const link: Link = { id: `${blockId}-${topicId}`, blockId, topicId, perspective: '', order, kind, highlight: '', showBlocks }
+  const link: Link = { id: `${blockId}-${topicId}`, blockId, topicId, perspective: '', order, kind, highlight: '', showBlocks, direct: false }
   return { ...data, links: { ...data.links, [link.id]: link } }
 }
 

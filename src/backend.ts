@@ -33,6 +33,8 @@ export interface Backend {
    * restoreLinks.
    */
   setShowBlocks(linkId: Id, show: boolean): Promise<{ data: Data; removed: Link[] }>
+  /** Vero se il blocco si vede direttamente nella pagina anche quando la pagina lo mostra dentro un altro blocco. */
+  setDirect(linkId: Id, direct: boolean): Promise<Data>
   setPinned(id: Id, pinned: boolean): Promise<Data>
   setShowText(id: Id, show: boolean): Promise<Data>
   setShowGraph(id: Id, show: boolean): Promise<Data>
@@ -101,6 +103,7 @@ export const backend: Backend = {
   setContent: (id, content) => invoke('set_content', { id, content }),
   setTitleDoc: (id, doc) => invoke('set_title_doc', { id, doc }),
   setShowBlocks: (linkId, show) => invoke('set_show_blocks', { linkId, show }),
+  setDirect: (linkId, direct) => invoke('set_direct', { linkId, direct }),
   setPinned: (id, pinned) => invoke('set_pinned', { id, pinned }),
   setShowText: (id, show) => invoke('set_show_text', { id, show }),
   setShowGraph: (id, show) => invoke('set_show_graph', { id, show }),

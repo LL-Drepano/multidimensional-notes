@@ -107,6 +107,13 @@ fn set_show_blocks(state: State<AppState>, link_id: String, show: bool) -> CmdRe
     })
 }
 
+/// Vero se il blocco si vede direttamente nella pagina anche quando la pagina
+/// lo mostra dentro un altro blocco (vedi `Link::direct`).
+#[tauri::command]
+fn set_direct(state: State<AppState>, link_id: String, direct: bool) -> CmdResult<Data> {
+    change(&state, |s| s.set_direct(&link_id, direct))
+}
+
 #[tauri::command]
 fn set_font(state: State<AppState>, id: String, font: String) -> CmdResult<Data> {
     change(&state, |s| s.set_font(&id, &font))
@@ -467,6 +474,7 @@ pub fn run() {
             set_content,
             set_title_doc,
             set_show_blocks,
+            set_direct,
             set_pinned,
             set_show_text,
             set_show_title,

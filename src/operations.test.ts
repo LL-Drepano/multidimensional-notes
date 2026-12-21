@@ -43,6 +43,23 @@ describe('dati mostrati dall\'interfaccia', () => {
     ])
   })
 
+  it('un blocco dentro un altro si vede anche direttamente nella pagina, se il suo collegamento è «direct»', () => {
+    // «Limite di una funzione» è dentro «Limite» nella pagina Matematica.
+    let data = withBlock(withBlock(demoData(), { id: 'mat' }), { id: 'limite' })
+    data = withLink(data, 'limite', 'mat', '', true)
+    data = withLink(withLink(withBlock(data, { id: 'ldf' }), 'ldf', 'limite'), 'ldf', 'mat')
+    expect(ops.visibleLinksOfTopic(data, 'mat').map((l) => l.blockId)).toEqual(['limite'])
+    // «Add an existing block» in fondo alla pagina accende `direct`: il blocco si vede in tutti e due i posti.
+    data = { ...data, links: { ...data.links, 'ldf-mat': { ...data.links['ldf-mat'], direct: true } } }
+    expect(ops.visibleLinksOfTopic(data, 'mat').map((l) => l.blockId)).toEqual(['limite', 'ldf'])
+    expect(ops.insideOf(data, 'mat').has('ldf')).toBe(true)
+    expect(ops.cardsOf(data, 'mat', ['limite', 'ldf'], ['mat'])).toEqual([
+      ['mat', 'limite'],
+      ['limite', 'ldf'],
+      ['mat', 'ldf'],
+    ])
+  })
+
   it("l'interruttore «Show its blocks here» vale solo nella sua pagina", () => {
     // RAM mostra i suoi blocchi in Hardware e solo titolo e testo in Informatica.
     let data = withBlock(withBlock(demoData(), { id: 'hardware' }), { id: 'informatica' })

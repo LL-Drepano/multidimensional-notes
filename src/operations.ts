@@ -96,7 +96,7 @@ function insideWith(layout: Layout, page: Id, stack: Id[], cut: { value: boolean
       for (const child of layout.byTopic.get(container) ?? []) {
         const id = child.blockId
         // Un blocco che si contiene (con collegamenti fatti a mano) non nasconde sé stesso.
-        if (hidden.has(id) || id === root || id === page) continue
+        if ((hidden.has(id) && !child.direct) || id === root || id === page) continue
         inside.add(id)
         if (shows(id) && !seen.has(id)) {
           seen.add(id)
@@ -119,7 +119,8 @@ function insideWith(layout: Layout, page: Id, stack: Id[], cut: { value: boolean
  */
 export function visibleLinksOfTopic(data: Data, topicId: Id): Link[] {
   const inside = insideOf(data, topicId)
-  return (layoutOf(data).byTopic.get(topicId) ?? []).filter((l) => !inside.has(l.blockId))
+  // Un blocco che si vede anche direttamente nella pagina (`direct`) resta anche fuori dall'altro blocco.
+  return (layoutOf(data).byTopic.get(topicId) ?? []).filter((l) => l.direct || !inside.has(l.blockId))
 }
 
 /**

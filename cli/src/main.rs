@@ -12,7 +12,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand, ValueEnum};
 use mdnotes_core::export::{default_export_dir, export};
 use mdnotes_core::{
-    Block, Condition, Error, MARK_END, MARK_START, Mode, Rule, Store, Test, default_db_path, doc_to_plain_text,
+    Block, Condition, Error, Layout, MARK_END, MARK_START, Mode, Rule, Store, Test, default_db_path, doc_to_plain_text,
     doc_to_text, text_to_doc, visible_links,
 };
 use serde_json::{Value, json};
@@ -128,7 +128,9 @@ enum Command {
     SetText { block: String, text: String },
     /// Changes the title of a block (its heading level stays, bold and colors are removed).
     SetTitle { block: String, title: String },
-    /// Links a block to a topic (at the end of its page).
+    /// Links a block to a topic (at the end of its page). If the block is
+    /// already linked and the page shows it only inside another block, it is
+    /// shown directly on the page too.
     Link {
         block: String,
         topic: String,
@@ -141,6 +143,8 @@ enum Command {
     /// Removes a block from the page of a topic. The blocks that, after this,
     /// are no longer shown inside another block of a page leave that page too:
     /// for example the blocks that BLOCK showed inside itself in that page.
+    /// A block shown directly on the page and also inside another block there
+    /// stays only inside the other block.
     Unlink { block: String, topic: String },
     /// Replaces the additional text of the perspective of a topic.
     Perspective { block: String, topic: String, text: String },
@@ -373,6 +377,7 @@ fn run(cli: Cli) -> AnyResult<()> {
             // I blocchi che la pagina mostra dentro un altro blocco sono collegati anche alla pagina.
             let data = store.load()?;
             let visible: HashSet<&str> = visible_links(&data, &b.id).iter().map(|l| l.block_id.as_str()).collect();
+            let inside = Layout::new(&data).inside(&b.id);
             let children: Vec<Value> = store
                 .links_of_topic(&b.id)?
                 .iter()
@@ -380,6 +385,7 @@ fn run(cli: Cli) -> AnyResult<()> {
                     json!({
                         "blockId": l.block_id, "block": title_of(&l.block_id), "perspective": l.perspective,
                         "shownInside": !visible.contains(l.block_id.as_str()), "showsBlocks": l.show_blocks,
+                        "alsoInside": visible.contains(l.block_id.as_str()) && inside.set.contains(&l.block_id),
                     })
                 })
                 .collect();
@@ -453,7 +459,13 @@ fn run(cli: Cli) -> AnyResult<()> {
                     s += "  none\n";
                 }
                 for (i, c) in children.iter().enumerate() {
-                    let inside = if c["shownInside"].as_bool() == Some(true) { "  (shown inside another block)" } else { "" };
+                    let inside = if c["shownInside"].as_bool() == Some(true) {
+                        "  (shown inside another block)"
+                    } else if c["alsoInside"].as_bool() == Some(true) {
+                        "  (shown here and also inside another block)"
+                    } else {
+                        ""
+                    };
                     let shows = if c["showsBlocks"].as_bool() == Some(true) { "  (shows its blocks here)" } else { "" };
                     s += &format!(
                         "  {}. {} [{}]{inside}{shows}\n",
@@ -615,6 +627,11 @@ fn run(cli: Cli) -> AnyResult<()> {
                     }
                     out.done(&format!("“{}” linked to “{}”.", label(&b), label(&t)), json!({ "linkId": id }))
                 }
+                // Un blocco che la pagina mostrava solo dentro un altro blocco ora si vede anche direttamente.
+                None if store.link_between(&b.id, &t.id)?.direct => out.done(
+                    &format!("“{}” was already linked to “{}”: it is shown directly on that page too.", label(&b), label(&t)),
+                    Value::Null,
+                ),
                 None => out.done(&format!("“{}” was already linked to “{}”.", label(&b), label(&t)), Value::Null),
             }
         }
@@ -623,6 +640,13 @@ fn run(cli: Cli) -> AnyResult<()> {
             let t = store.resolve(&topic)?;
             let link = linked(&store, &b, &t)?;
             let removed = store.unlink(&link.id)?;
+            if removed.is_empty() {
+                out.done(
+                    &format!("“{}” is no longer shown directly on the page “{}”: it stays inside another block there.", label(&b), label(&t)),
+                    json!({ "removedLinks": 0 }),
+                );
+                return Ok(());
+            }
             let others = removed.len().saturating_sub(1);
             let also = match others {
                 0 => String::new(),

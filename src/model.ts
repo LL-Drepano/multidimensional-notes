@@ -139,6 +139,13 @@ export interface Link {
    * blocco (come `Link::show_blocks` in Rust).
    */
   showBlocks: boolean
+  /**
+   * Vero se il blocco si vede direttamente nella pagina dell'argomento anche
+   * quando la pagina lo mostra già dentro un altro blocco (richiesta
+   * dell'utente del 21 dicembre 2026; come `Link::direct` in Rust). Si
+   * accende con «Add an existing block» in fondo alla pagina.
+   */
+  direct: boolean
 }
 
 /** Blocco eliminato, con i collegamenti in cui compariva: serve per ripristinarlo. */

@@ -270,6 +270,16 @@ pub struct Link {
     /// quella pagina (vedi [`Store::link_contents`]).
     #[serde(default)]
     pub show_blocks: bool,
+    /// Vero se il blocco si vede direttamente nella pagina dell'argomento
+    /// anche quando la pagina lo mostra già dentro un altro blocco (richiesta
+    /// dell'utente del 21 dicembre 2026: «Limite di una funzione», dentro
+    /// «Limite», anche direttamente nella pagina Matematica). Falso per i
+    /// collegamenti che [`Store::link_contents`] aggiunge da sé: quei blocchi si
+    /// vedono solo dentro l'altro blocco. Lo accende [`Store::link`] per un
+    /// blocco già collegato alla pagina che vi si vede solo dentro un altro
+    /// blocco, cioè «Add an existing block» in fondo alla pagina.
+    #[serde(default)]
+    pub direct: bool,
 }
 
 impl Link {
@@ -468,7 +478,8 @@ impl<'a> Layout<'a> {
     }
 
     /// Collegamenti dei blocchi che si vedono nella pagina dell'argomento:
-    /// tutti tranne quelli dei blocchi che la pagina mostra dentro un altro blocco.
+    /// tutti tranne quelli dei blocchi che la pagina mostra dentro un altro
+    /// blocco, se non si vedono anche direttamente (vedi [`Link::direct`]).
     pub fn visible(&self, topic: &str) -> Vec<&'a Link> {
         self.visible_with(topic, &mut Vec::new())
     }
@@ -483,7 +494,7 @@ impl<'a> Layout<'a> {
 
     fn visible_with(&self, topic: &str, stack: &mut Vec<String>) -> Vec<&'a Link> {
         let inside = self.inside_with(topic, stack);
-        self.links(topic).iter().copied().filter(|l| !inside.set.contains(&l.block_id)).collect()
+        self.links(topic).iter().copied().filter(|l| l.direct || !inside.set.contains(&l.block_id)).collect()
     }
 
     fn inside_with(&self, page: &str, stack: &mut Vec<String>) -> Rc<Inside> {
@@ -749,7 +760,7 @@ CREATE VIRTUAL TABLE search_index USING fts5(
 );
 ";
 
-const LINK_COLUMNS: &str = "id, block_id, topic_id, perspective, ord, kind, highlight, show_blocks";
+const LINK_COLUMNS: &str = "id, block_id, topic_id, perspective, ord, kind, highlight, show_blocks, direct";
 const BLOCK_COLUMNS: &str = "id, title, content, pinned, created_at, updated_at, condition, font, icon, cover, \
                              title_doc, show_text, show_graph, show_title";
 
@@ -883,6 +894,12 @@ impl Store {
                 self.conn.execute_batch(groups_show_blocks)?;
             }
         }
+        // Versione 15: blocchi che si vedono direttamente nella pagina anche se la pagina li mostra già dentro
+        // un altro blocco (21 dicembre 2026, vedi `Link::direct`). Anche questa colonna si aggiunge prima
+        // della versione 11, che legge i collegamenti con tutte le colonne.
+        if version < 15 && !self.has_column("links", "direct")? {
+            self.conn.execute_batch("ALTER TABLE links ADD COLUMN direct INTEGER NOT NULL DEFAULT 0;")?;
+        }
         if version < 11 {
             // I blocchi dei gruppi si collegano anche alle pagine dei gruppi (11 dicembre 2026). I gruppi
             // collegati così a una pagina mostrano anche lì i loro blocchi, che a loro volta vanno collegati.
@@ -918,6 +935,9 @@ impl Store {
                 self.conn.execute_batch("ALTER TABLE blocks DROP COLUMN is_group;")?;
             }
             self.conn.execute_batch("PRAGMA user_version = 14;")?;
+        }
+        if version < 15 {
+            self.conn.execute_batch("PRAGMA user_version = 15;")?;
         }
         // L'indice si costruisce quando lo schema è completo. Dalla versione 6 il
         // testo indicizzato separa gli elementi con un a capo: l'indice va rifatto.
@@ -976,7 +996,7 @@ impl Store {
     /// Collegamenti di un blocco verso gli argomenti, in ordine di titolo dell'argomento.
     pub fn links_of_block(&self, block_id: &str) -> Result<Vec<Link>> {
         self.query_links(
-            "SELECT l.id, l.block_id, l.topic_id, l.perspective, l.ord, l.kind, l.highlight, l.show_blocks
+            "SELECT l.id, l.block_id, l.topic_id, l.perspective, l.ord, l.kind, l.highlight, l.show_blocks, l.direct
              FROM links l JOIN blocks t ON t.id = l.topic_id
              WHERE l.block_id = ?1 ORDER BY t.title, l.id",
             [block_id],
@@ -1197,6 +1217,7 @@ impl Store {
                 kind: r.get(5)?,
                 highlight: r.get(6)?,
                 show_blocks: r.get(7)?,
+                direct: r.get(8)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -1460,6 +1481,9 @@ impl Store {
     pub fn link(&mut self, block_id: &str, topic_id: &str, perspective: &str) -> Result<Option<Id>> {
         self.atomically(|s| {
             let id = s.insert_link(block_id, topic_id, perspective)?;
+            if id.is_none() {
+                s.show_directly(block_id, topic_id)?;
+            }
             if s.is_container(topic_id)? {
                 s.link_contents()?;
             }
@@ -1513,8 +1537,46 @@ impl Store {
         Ok(Some(id))
     }
 
+    /// Se il blocco, già collegato all'argomento, nella pagina dell'argomento
+    /// si vede solo dentro un altro blocco, lo fa vedere anche direttamente
+    /// nella pagina (vedi [`Link::direct`]). Restituisce vero se è cambiato
+    /// qualcosa.
+    fn show_directly(&self, block_id: &str, topic_id: &str) -> Result<bool> {
+        let data = self.structure()?;
+        if !Layout::new(&data).inside(topic_id).set.contains(block_id) {
+            return Ok(false);
+        }
+        let changed = self.conn.execute(
+            "UPDATE links SET direct = 1 WHERE block_id = ?1 AND topic_id = ?2 AND direct = 0",
+            [block_id, topic_id],
+        )?;
+        Ok(changed > 0)
+    }
+
+    /// Accende o spegne [`Link::direct`]: spento, un blocco che la pagina
+    /// mostra dentro un altro blocco si vede solo lì. È «Remove from this
+    /// page» per il blocco che si vede direttamente nella pagina e anche dentro
+    /// un altro blocco, e il suo Ctrl+Z.
+    pub fn set_direct(&self, link_id: &str, direct: bool) -> Result<()> {
+        if self.conn.execute("UPDATE links SET direct = ?1 WHERE id = ?2", params![direct, link_id])? == 0 {
+            return Err(Error::LinkNotFound(link_id.to_string()));
+        }
+        Ok(())
+    }
+
     /// Toglie un blocco dalla pagina di un argomento (vedi [`remove_links`](Store::remove_links)).
+    /// Un blocco che si vede direttamente nella pagina e anche dentro un altro
+    /// blocco della pagina resta solo dentro l'altro blocco: il collegamento
+    /// resta, con [`Link::direct`] spento, e non si toglie nulla.
     pub fn unlink(&self, link_id: &str) -> Result<Vec<Link>> {
+        let link = self.link_by_id(link_id)?;
+        if link.direct {
+            let data = self.structure()?;
+            if Layout::new(&data).inside(&link.topic_id).set.contains(&link.block_id) {
+                self.set_direct(link_id, false)?;
+                return Ok(Vec::new());
+            }
+        }
         self.remove_links(&[link_id])
     }
 
@@ -1559,8 +1621,8 @@ impl Store {
             return Ok(false);
         }
         let inserted = self.conn.execute(
-            "INSERT OR IGNORE INTO links (id, block_id, topic_id, perspective, ord, kind, highlight, show_blocks)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            "INSERT OR IGNORE INTO links (id, block_id, topic_id, perspective, ord, kind, highlight, show_blocks, direct)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 link.id,
                 link.block_id,
@@ -1569,7 +1631,8 @@ impl Store {
                 link.order,
                 link.kind,
                 link.highlight,
-                link.show_blocks
+                link.show_blocks,
+                link.direct
             ],
         )?;
         if inserted == 0 {
@@ -1881,7 +1944,8 @@ impl Store {
                 let now = layout.inside(page);
                 for link in layout.links(page) {
                     let id = link.block_id.as_str();
-                    if was_inside.contains(id) && !now.set.contains(id) && keep != Some((id, page.as_str())) {
+                    // Un blocco che si vede anche direttamente nella pagina vi resta (vedi `Link::direct`).
+                    if was_inside.contains(id) && !now.set.contains(id) && !link.direct && keep != Some((id, page.as_str())) {
                         gone.push((*link).clone());
                     }
                 }
@@ -2251,6 +2315,40 @@ mod tests {
     }
 
     #[test]
+    fn un_blocco_dentro_un_altro_si_vede_anche_direttamente_nella_pagina() {
+        let mut s = store();
+        let group = s.create_block_in("python").unwrap();
+        s.set_show_blocks_in(&group, "python", true).unwrap();
+        let x = s.create_block_in(&group).unwrap();
+        // Dentro il blocco: collegato anche alla pagina, dove si vede solo dentro il blocco.
+        assert!(!s.link_between(&x, "python").unwrap().direct);
+        assert!(!visible_in(&s, "python").contains(&x));
+
+        // «Add an existing block» in fondo alla pagina: ora si vede anche direttamente nella pagina.
+        assert_eq!(s.link(&x, "python", "").unwrap(), None);
+        let page_link = s.link_between(&x, "python").unwrap();
+        assert!(page_link.direct);
+        assert!(visible_in(&s, "python").contains(&x));
+        assert_eq!(blocks_in(&s, &group), [x.clone()]);
+
+        // «Remove from this page» della copia diretta: resta solo dentro il blocco.
+        assert!(s.unlink(&page_link.id).unwrap().is_empty());
+        assert!(!s.link_between(&x, "python").unwrap().direct);
+        assert!(!visible_in(&s, "python").contains(&x));
+
+        // Tolto dal blocco, il blocco che si vede anche direttamente resta nella pagina.
+        s.link(&x, "python", "").unwrap();
+        let in_group = s.link_between(&x, &group).unwrap();
+        let removed = s.unlink(&in_group.id).unwrap();
+        assert_eq!(removed.len(), 1);
+        assert!(visible_in(&s, "python").contains(&x));
+
+        // Un blocco che si vede già nella pagina non cambia.
+        assert_eq!(s.link("transformer", "python", "").unwrap(), None);
+        assert!(!s.link_between("transformer", "python").unwrap().direct);
+    }
+
+    #[test]
     fn un_blocco_si_sposta_in_un_gruppo_e_ne_esce() {
         let mut s = store();
         let group = s.create_block_in("python").unwrap();
@@ -2438,7 +2536,7 @@ mod tests {
         };
         let s = Store::open(&path).unwrap();
         let version: i64 = s.conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 14);
+        assert_eq!(version, 15);
         assert!(!s.has_column("blocks", "is_group").unwrap());
         // I gruppi mostrano i loro blocchi in tutte le pagine in cui compaiono.
         assert!(s.link_between(&group, "python").unwrap().show_blocks);
@@ -2725,7 +2823,7 @@ mod tests {
         assert_eq!(found(&s, "prospettiva"), ["b"]);
         assert_eq!(s.kinds().unwrap(), DEFAULT_KINDS);
         let version: i64 = s.conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 14);
+        assert_eq!(version, 15);
         // Le pagine dei database vecchi mostrano il testo e non il grafo, come prima.
         assert!(s.block("a").unwrap().show_text);
         assert!(!s.block("a").unwrap().show_graph);
@@ -2949,7 +3047,7 @@ mod tests {
         };
         let s = Store::open(&path).unwrap();
         let version: i64 = s.conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 14);
+        assert_eq!(version, 15);
         let table: Option<String> =
             s.conn.query_row("SELECT name FROM sqlite_master WHERE name = 'block_tags'", [], |r| r.get(0)).optional().unwrap();
         assert_eq!(table, None);
