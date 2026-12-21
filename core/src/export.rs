@@ -97,28 +97,29 @@ fn inline_node(node: &Value) -> String {
                     .filter(|v| !v.is_empty())
                     .map(str::to_string)
             };
+            // Il codice si unisce agli altri segni (dal 21 dicembre 2026, `src/editor/InlineCode.ts`): gli altri segni
+            // stanno fuori dagli apici inversi, altrimenti nel codice si leggerebbero come caratteri.
             if marks.contains(&"code") {
                 text = format!("`{text}`");
-            } else {
-                if marks.contains(&"bold") {
-                    text = format!("**{text}**");
-                }
-                if marks.contains(&"italic") {
-                    text = format!("*{text}*");
-                }
-                if marks.contains(&"strike") {
-                    text = format!("~~{text}~~");
-                }
-                if marks.contains(&"underline") {
-                    text = format!("<u>{text}</u>");
-                }
-                // Colore di sfondo: è l'evidenziazione di Obsidian, «==testo==».
-                if attr("textStyle", "backgroundColor").is_some() {
-                    text = format!("=={text}==");
-                }
-                if let Some(color) = attr("textStyle", "color") {
-                    text = format!("<span style=\"color: {}\">{text}</span>", css_color(&color));
-                }
+            }
+            if marks.contains(&"bold") {
+                text = format!("**{text}**");
+            }
+            if marks.contains(&"italic") {
+                text = format!("*{text}*");
+            }
+            if marks.contains(&"strike") {
+                text = format!("~~{text}~~");
+            }
+            if marks.contains(&"underline") {
+                text = format!("<u>{text}</u>");
+            }
+            // Colore di sfondo: è l'evidenziazione di Obsidian, «==testo==».
+            if attr("textStyle", "backgroundColor").is_some() {
+                text = format!("=={text}==");
+            }
+            if let Some(color) = attr("textStyle", "color") {
+                text = format!("<span style=\"color: {}\">{text}</span>", css_color(&color));
             }
             if let Some(href) = attr("link", "href") {
                 text = format!("[{text}]({href})");
@@ -191,8 +192,10 @@ fn node_to_markdown(node: &Value, indent: &str) -> String {
         "blockquote" => quoted(&blocks_to_markdown(node), indent),
         // Callout e toggle diventano callout di Obsidian («> [!tipo] titolo»); il toggle si può chiudere («-»).
         "callout" => {
+            // Un callout può non avere l'icona (dal 21 dicembre 2026): allora dopo «[!note]» non c'è niente.
             let icon = node.pointer("/attrs/icon").and_then(Value::as_str).unwrap_or("💡");
-            quoted(&format!("[!note] {icon}\n{}", blocks_to_markdown(node)), indent)
+            let head = if icon.is_empty() { "[!note]".to_string() } else { format!("[!note] {icon}") };
+            quoted(&format!("{head}\n{}", blocks_to_markdown(node)), indent)
         }
         "details" => {
             let open = node.pointer("/attrs/open").and_then(Value::as_bool).unwrap_or(false);
@@ -697,6 +700,14 @@ mod tests {
     }
 
     #[test]
+    fn il_codice_con_altri_segni_li_tiene_fuori_dagli_apici() {
+        let doc = json!({ "type": "doc", "content": [{ "type": "paragraph", "content": [
+            { "type": "text", "text": "f(x)", "marks": [{ "type": "bold" }, { "type": "code" }, { "type": "textStyle", "attrs": { "color": "var(--c-red)" } }] }
+        ] }] });
+        assert_eq!(doc_to_markdown(&doc), "<span style=\"color: #d44c47\">**`f(x)`**</span>");
+    }
+
+    #[test]
     fn esporta_cose_da_fare_callout_e_toggle() {
         let p = |t: &str| json!({ "type": "paragraph", "content": [{ "type": "text", "text": t }] });
         let doc = json!({ "type": "doc", "content": [
@@ -715,6 +726,9 @@ mod tests {
             doc_to_markdown(&doc),
             "- [x] fatto\n- [ ] da fare\n\n> [!note] ⚠️\n> Attenzione\n>\n> seconda riga\n\n> [!summary]- Interprete\n> contenuto\n\n> citazione"
         );
+        // Un callout senza icona.
+        let doc = json!({ "type": "doc", "content": [{ "type": "callout", "attrs": { "icon": "", "color": "gray" }, "content": [p("Nota")] }] });
+        assert_eq!(doc_to_markdown(&doc), "> [!note]\n> Nota");
     }
 
     #[test]

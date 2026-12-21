@@ -6,6 +6,7 @@ import { BackgroundColor, Color, TextStyle } from '@tiptap/extension-text-style'
 import { Extension } from '@tiptap/core'
 import { Placeholder } from '@tiptap/extensions'
 import StarterKit from '@tiptap/starter-kit'
+import { InlineCode } from './editor/InlineCode'
 import { Callout } from './editor/Callout'
 import { CodeBlock } from './editor/CodeBlock'
 import { ColumnsKit } from './editor/Columns'
@@ -38,7 +39,10 @@ export function editorExtensions(placeholder: string) {
       codeBlock: false,
       // Il documento accetta anche le colonne (editor/Columns.ts).
       document: false,
+      // Il codice nel testo si unisce agli altri segni (editor/InlineCode.ts).
+      code: false,
     }),
+    InlineCode,
     // Colonne, come in Notion (19 dicembre 2026).
     ColumnsKit,
     CodeBlock,

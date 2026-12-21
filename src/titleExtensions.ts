@@ -4,6 +4,7 @@ import { Placeholder } from '@tiptap/extensions'
 import { Fragment, Slice, type Node as PmNode } from '@tiptap/pm/model'
 import type { EditorView } from '@tiptap/pm/view'
 import StarterKit from '@tiptap/starter-kit'
+import { InlineCode } from './editor/InlineCode'
 import { Reference } from './editor/Reference'
 import { ReferenceSuggestion } from './editor/ReferenceSuggestion'
 import { PastedColors } from './pastedColors'
@@ -37,7 +38,10 @@ export function titleExtensions(placeholder: string) {
       trailingNode: false,
       heading: { levels: [1, 2, 3] },
       link: { openOnClick: false, autolink: true, defaultProtocol: 'https' },
+      // Il codice si unisce agli altri segni, come nel testo (editor/InlineCode.ts).
+      code: false,
     }),
+    InlineCode,
     TitleDocument,
     TextStyle,
     Color,

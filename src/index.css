@@ -1873,6 +1873,7 @@ body.dragging-block * {
 /* Callout, toggle e cose da fare (passo 4.3) */
 
 .callout {
+  position: relative;
   display: flex;
   gap: 0.6rem;
   margin: 0.4rem 0;
@@ -1881,12 +1882,44 @@ body.dragging-block * {
   background: var(--bg-gray);
 }
 
+/* L'icona e, sotto, la scelta delle emoji (EmojiPicker), che si apre con un clic sull'icona. */
+.callout__icon-box {
+  position: relative;
+  flex: none;
+  height: fit-content;
+}
+
 .callout__icon {
   border: none;
   font-size: 1.15rem;
   line-height: 1.3;
   padding: 0 0.2rem;
   height: fit-content;
+}
+
+/* Callout senza icona: il testo comincia a sinistra e «Add icon» compare sul bordo in alto al passaggio del mouse. */
+.callout--no-icon .callout__icon-box {
+  position: absolute;
+  top: -0.65rem;
+  left: 0.6rem;
+  z-index: 1;
+}
+
+.callout__add-icon {
+  opacity: 0;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  padding: 0 0.4rem;
+  color: var(--muted);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  transition: opacity 0.1s;
+}
+
+.callout:hover .callout__add-icon,
+.callout__add-icon:focus-visible {
+  opacity: 1;
 }
 
 .callout__content {

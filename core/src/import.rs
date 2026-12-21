@@ -355,6 +355,11 @@ impl<'a> Builder<'a> {
     }
 
     fn text(&mut self, text: &str) {
+        self.marked_text(text, None);
+    }
+
+    /// Testo con i segni aperti intorno e, se c'è, il segno `extra` (per il codice).
+    fn marked_text(&mut self, text: &str, extra: Option<Value>) {
         if text.is_empty() || self.capture(text) {
             return;
         }
@@ -362,6 +367,7 @@ impl<'a> Builder<'a> {
         if self.underline > 0 {
             marks.push(json!({ "type": "underline" }));
         }
+        marks.extend(extra);
         let mut node = json!({ "type": "text", "text": text });
         if !marks.is_empty() {
             node["marks"] = Value::Array(marks);
@@ -374,11 +380,8 @@ impl<'a> Builder<'a> {
             Event::Start(tag) => self.start(tag),
             Event::End(tag) => self.end(tag),
             Event::Text(t) => self.text(&t),
-            Event::Code(t) => {
-                if !t.is_empty() && !self.capture(&t) {
-                    self.inline(json!({ "type": "text", "text": t.to_string(), "marks": [{ "type": "code" }] }));
-                }
-            }
+            // Il codice prende anche i segni intorno, per esempio il grassetto di «**`codice`**».
+            Event::Code(t) => self.marked_text(&t, Some(json!({ "type": "code" }))),
             Event::Html(t) => {
                 if !self.capture(&t) {
                     self.close_implicit();
@@ -1502,6 +1505,13 @@ mod tests {
         assert_eq!(n[8]["type"], "callout");
         assert_eq!(plain_text(&n[8]), "Nota con codice");
         assert_eq!(n[8]["content"][0]["content"][1]["marks"][0]["type"], "code");
+    }
+
+    #[test]
+    fn il_codice_prende_anche_i_segni_intorno() {
+        let file = parse_file(Path::new("Prova.md"), "Il **`codice`** in grassetto.\n").unwrap();
+        let marks: Vec<&str> = file.text[0]["content"][1]["marks"].as_array().unwrap().iter().map(|m| m["type"].as_str().unwrap()).collect();
+        assert_eq!(marks, ["bold", "code"]);
     }
 
     #[test]

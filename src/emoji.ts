@@ -8,8 +8,13 @@ export interface EmojiItem {
   tags: string[]
 }
 
+/*
+ * Senza le 26 lettere «regional indicator» (🇦, 🇧…), che servono a comporre le bandiere e su Windows si vedono come
+ * lettere normali: erano le prime emoji della scelta senza ricerca (21 dicembre 2026, con la scelta dell'icona dei
+ * callout).
+ */
 const ALL: EmojiItem[] = emojis
-  .filter((e) => typeof e.emoji === 'string' && e.emoji)
+  .filter((e) => typeof e.emoji === 'string' && e.emoji && !e.name.startsWith('regional_indicator_'))
   .map((e) => ({ emoji: e.emoji as string, name: e.name, shortcodes: e.shortcodes ?? [], tags: e.tags ?? [] }))
 
 /**

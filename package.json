@@ -20,6 +20,7 @@
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-opener": "^2.7.3",
     "@tauri-apps/plugin-updater": "^2.14.1",
+    "@tiptap/extension-code": "3.35.1",
     "@tiptap/extension-code-block-lowlight": "3.35.1",
     "@tiptap/extension-collaboration": "^3.35.1",
     "@tiptap/extension-details": "^3.35.1",
