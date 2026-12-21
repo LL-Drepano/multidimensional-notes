@@ -13,6 +13,7 @@ import { pressBlockHandle } from './blockDrag'
 import { BlockIcon } from './BlockIcon'
 import { BlockMenu } from './BlockMenu'
 import { ContextMenu } from './ContextMenu'
+import { ExistingBlockPicker } from './ExistingBlockPicker'
 import { IconPicker } from './IconPicker'
 import { TitleEditor } from './TitleEditor'
 
@@ -393,15 +394,9 @@ export function BlockCard({
                 <BlockList
                   topicId={block.id}
                   outer={[...outer, block.id]}
-                  empty={
-                    <p className="block-list__empty">
-                      No blocks inside: drag a block here with “⠿”, or{' '}
-                      <button type="button" className="block-list__new" onClick={() => store.createBlockIn(block.id)}>
-                        + create a block inside
-                      </button>
-                    </p>
-                  }
+                  empty={<p className="block-list__empty">No blocks inside: drag a block here with “⠿”, or add one below.</p>}
                 />
+                <InnerNew containerId={block.id} />
               </div>
             )}
             {preview}
@@ -414,6 +409,36 @@ export function BlockCard({
           </>
         ))}
     </article>
+  )
+}
+
+/**
+ * «+ New block» e «Add an existing block» in fondo ai blocchi che un blocco
+ * mostra nella pagina, come in fondo alla pagina (richiesta dell'utente del
+ * 21 dicembre 2026: per mettere «Limite di una funzione», già dentro
+ * «Limite», anche dentro «Funzione» bisognava aprire «Funzione» come pagina,
+ * o usare «+ Add link» del blocco). La ricerca propone anche i blocchi che
+ * sono già nella pagina dentro altri blocchi, non quelli già dentro questo
+ * blocco né quelli che lo contengono.
+ */
+function InnerNew({ containerId }: { containerId: Id }) {
+  const blocks = useStore((s) => s.blocks)
+  const links = useStore((s) => s.links)
+  const kinds = useStore((s) => s.kinds)
+  const candidates = useMemo(() => {
+    const data = { blocks, links, kinds }
+    const inside = new Set(linksOfTopic(data, containerId).map((l) => l.blockId))
+    return Object.values(blocks).filter(
+      (b) => b.id !== containerId && !inside.has(b.id) && !showsInside(data, b.id, containerId),
+    )
+  }, [blocks, links, kinds, containerId])
+  return (
+    <div className="block__new">
+      <button type="button" className="page__new-block" onClick={() => useStore.getState().createBlockIn(containerId)}>
+        + New block
+      </button>
+      {candidates.length > 0 && <ExistingBlockPicker topicId={containerId} candidates={candidates} />}
+    </div>
   )
 }
 

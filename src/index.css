@@ -1130,14 +1130,30 @@ body.dragging-block * {
   font-size: 0.85rem;
 }
 
-.block-list__new {
-  border: none;
-  padding: 0;
-  color: var(--muted);
-  font-size: inherit;
-  text-decoration: underline;
-  text-decoration-color: var(--border);
-  text-underline-offset: 3px;
+/*
+ * «+ New block» e «Add an existing block» in fondo ai blocchi che un blocco mostra nella pagina (InnerNew in
+ * BlockCard.tsx): si vedono al passaggio del mouse sul blocco, con il cursore nella ricerca e sempre se il blocco non
+ * ne mostra nessuno. Restano al loro posto anche quando non si vedono, così la pagina non si sposta.
+ */
+.block__new {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+
+.block:hover > .block__children > .block__new,
+.block__new:focus-within,
+.block__children:has(> .block-list > .block-list__empty) > .block__new {
+  opacity: 1;
+}
+
+.block__new .page__new-block,
+.block__new .existing__input {
+  font-size: 0.85rem;
+  padding: 0.2rem 0.5rem;
 }
 
 
@@ -1477,6 +1493,7 @@ body.dragging-block * {
 .page__blocks > .empty,
 .page__blocks > .graph-view__help,
 .page__new,
+.block__new,
 .block__gutter,
 .block__icon,
 .block__links,
@@ -1489,6 +1506,7 @@ body.dragging-block * {
 
 .page__parents input,
 .page__new input,
+.block__new input,
 .perspective__tabs input {
   user-select: text;
 }
