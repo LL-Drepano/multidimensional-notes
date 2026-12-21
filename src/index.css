@@ -338,10 +338,12 @@ select:focus {
   background: var(--card);
 }
 
+/* Come il nome dei gruppi di impostazioni, «All blocks» non si seleziona con il doppio e il triplo clic. */
 .sidebar__all summary {
   cursor: pointer;
   color: var(--muted);
   padding: 0.2rem 0.5rem;
+  user-select: none;
 }
 
 .sidebar__count {
@@ -414,11 +416,16 @@ select:focus {
   color: var(--muted);
 }
 
-/* Gruppo di impostazioni che si apre e si chiude, come «Autistic settings». */
+/*
+ * Gruppo di impostazioni che si apre e si chiude, come «Autistic settings». Il nome non si seleziona: aprendo e
+ * chiudendo il gruppo con clic rapidi, il doppio e il triplo clic selezionavano «Autistic» e poi tutto il nome
+ * (segnalazione dell'utente del 21 dicembre 2026).
+ */
 .settings__group summary {
   cursor: pointer;
   padding: 0.3rem 0.2rem;
   font-weight: 600;
+  user-select: none;
 }
 
 .settings__group[open] {
