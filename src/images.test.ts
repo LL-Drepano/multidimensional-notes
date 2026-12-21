@@ -3,7 +3,7 @@ import { EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state'
 import { describe, expect, it } from 'vitest'
 import { MIN_IMAGE_WIDTH, resizedWidth, selectsImage, withoutImages } from './editor/Image'
 import { extensionFor, hasTemporarySrc } from './editor/persistImages'
-import { atomsInSelection, selectionThrough } from './editor/SelectedAtoms'
+import { atomsInSelection, paintedEnds, selectionThrough } from './editor/SelectedAtoms'
 import { imagesIn, withImageData } from './editor/clipboardImages'
 import { editorExtensions } from './editorExtensions'
 import { fileTitle, isImagePath } from './files'
@@ -98,6 +98,26 @@ describe('selezione trascinata sopra un\'immagine', () => {
     expect([selection.from, selection.to]).toEqual([0, 5])
     const state = EditorState.create({ schema, doc, selection })
     expect(atomsInSelection(state)).toEqual([0])
+  })
+
+  it('in WebKit il capo fuori dal testo si mostra nel punto di testo più vicino verso l\'altro capo', () => {
+    const doc = schema.nodeFromJSON({
+      type: 'doc',
+      content: [
+        { type: 'image', attrs: { src: 'files/a.png' } },
+        { type: 'paragraph', content: [{ type: 'text', text: 'Random text' }] },
+        { type: 'image', attrs: { src: 'files/b.png' } },
+      ],
+    })
+    // Immagine all'inizio: dal paragrafo verso l'alto, e nell'altra direzione.
+    expect(paintedEnds(doc, 5, 0)).toEqual([5, 2])
+    expect(paintedEnds(doc, 0, 5)).toEqual([2, 5])
+    // Tutto il testo, dall'inizio alla fine (15, dopo la seconda immagine).
+    expect(paintedEnds(doc, 0, 15)).toEqual([2, 13])
+    // Capi già nel testo: nulla da cambiare.
+    expect(paintedEnds(doc, 3, 8)).toBeNull()
+    // Fra i due capi non c'è testo.
+    expect(paintedEnds(doc, 0, 1)).toBeNull()
   })
 })
 

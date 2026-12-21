@@ -1456,7 +1456,8 @@ body.dragging-block * {
 
 /*
  * Comandi della pagina, che una selezione della pagina (per esempio con Ctrl+A, src/pageSelection.ts) non colora: solo
- * titoli e testi si vedono selezionati. Le caselle di testo dentro questi comandi restano selezionabili.
+ * titoli e testi si vedono selezionati. Le caselle di testo dentro questi comandi restano selezionabili. La scelta
+ * del linguaggio del codice ha bisogno di una regola sua: Chromium colorava «Plain text» anche dentro `.code-block__bar`.
  */
 .page__add-button,
 .page__icon,
@@ -1471,7 +1472,8 @@ body.dragging-block * {
 .block__links,
 .perspective__tabs,
 .block-list__empty,
-.code-block__bar {
+.code-block__bar,
+.code-block__language {
   user-select: none;
 }
 

@@ -126,8 +126,25 @@ function selectionAcrossTexts(): Range | null {
   return range
 }
 
-/** La pagina selezionata con Ctrl+A e la sua selezione, finché la selezione non cambia. */
-let selected: { main: Element; range: Range } | null = null
+/**
+ * Vero fuori dai browser basati su Chromium, cioè in WebKit (WebKitGTK, su Linux). Lì una selezione che comprende
+ * testi modificabili spesso non si colora affatto (provato in WebKitGTK 2.52 il 21 dicembre 2026: bastava il testo
+ * di un blocco che comincia con un'immagine), mentre si colora se i testi non sono modificabili. Per questo, mentre
+ * la pagina è selezionata, i testi diventano non modificabili; tornano modificabili quando la selezione cambia o
+ * quando si preme il mouse, prima che l'editor riceva il clic.
+ */
+const LOCK_TEXTS = typeof navigator !== 'undefined' && !/\bChrome\//.test(navigator.userAgent)
+
+/** La pagina selezionata con Ctrl+A, la sua selezione e i testi resi non modificabili, finché la selezione non cambia. */
+let selected: { main: Element; range: Range; locked: HTMLElement[] } | null = null
+
+/** Rende di nuovo modificabili i testi della pagina selezionata e toglie la classe `page--selected`. */
+function release() {
+  if (!selected) return
+  for (const element of selected.locked) element.setAttribute('contenteditable', 'true')
+  selected.main.classList.remove('page--selected')
+  selected = null
+}
 
 /**
  * Toglie la classe `page--selected`, con cui index.css colora le immagini e le formule della pagina selezionata,
@@ -142,8 +159,7 @@ function forgetChangedSelection() {
     range.compareBoundaryPoints(Range.START_TO_START, selected.range) === 0 &&
     range.compareBoundaryPoints(Range.END_TO_END, selected.range) === 0
   if (same && selected.main.isConnected) return
-  selected.main.classList.remove('page--selected')
-  selected = null
+  release()
 }
 
 /** Seleziona la pagina aperta; falso se non c'è una pagina aperta o se è aperto un menu. */
@@ -152,12 +168,20 @@ function selectPage(): boolean {
   const range = pageRange()
   const selection = document.getSelection()
   if (!range || !selection) return false
+  release()
+  const main = document.querySelector('main.page')!
+  // Prima della selezione: WebKit decide come colorarla quando la riceve.
+  const locked = LOCK_TEXTS
+    ? [...main.querySelectorAll<HTMLElement>('.ProseMirror[contenteditable="true"]')].map((element) => {
+        element.setAttribute('contenteditable', 'false')
+        return element
+      })
+    : []
   ;(document.activeElement as HTMLElement | null)?.blur()
   selection.removeAllRanges()
   selection.addRange(range)
-  forgetChangedSelection()
-  selected = { main: document.querySelector('main.page')!, range: range.cloneRange() }
-  selected.main.classList.add('page--selected')
+  selected = { main, range: range.cloneRange(), locked }
+  main.classList.add('page--selected')
   for (const { element, view } of editorsIn(range)) {
     // Un editor con un elemento selezionato da solo (per esempio l'immagine con cui comincia il testo, che l'editor
     // seleziona all'apertura) nasconde il colore della selezione: qui deve vedersi.
@@ -197,11 +221,16 @@ export function listenPageSelection(): () => void {
     e.stopPropagation()
     rewriteWhenImagesReady(html, text)
   }
+  // Prima che un editor riceva il clic (fase di cattura): deve trovare il suo testo già modificabile.
+  const onPointerDown = () => release()
   window.addEventListener('keydown', onKey)
+  window.addEventListener('pointerdown', onPointerDown, true)
   document.addEventListener('copy', onCopy, true)
   document.addEventListener('selectionchange', forgetChangedSelection)
   return () => {
+    release()
     window.removeEventListener('keydown', onKey)
+    window.removeEventListener('pointerdown', onPointerDown, true)
     document.removeEventListener('copy', onCopy, true)
     document.removeEventListener('selectionchange', forgetChangedSelection)
   }

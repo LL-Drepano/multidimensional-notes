@@ -60,6 +60,51 @@ export function selectionThrough(doc: PmNode, anchor: number, pos: number, node:
  */
 const LIVE = typeof navigator !== 'undefined' && /\bChrome\//.test(navigator.userAgent)
 
+/**
+ * Capi della selezione da mostrare nella pagina, quando uno dei capi della
+ * selezione `anchor`-`head` non sta nel testo (per esempio prima di
+ * un'immagine all'inizio del testo, o alla fine di tutto il testo): quel capo
+ * va al punto di testo più vicino verso l'altro capo. Null se i due capi
+ * stanno già nel testo, o se fra loro non c'è testo.
+ */
+export function paintedEnds(doc: PmNode, anchor: number, head: number): [number, number] | null {
+  const inText = (pos: number) => doc.resolve(pos).parent.inlineContent
+  if (inText(anchor) && inText(head)) return null
+  const toward = (pos: number, other: number): number | null => {
+    if (inText(pos)) return pos
+    const found = Selection.findFrom(doc.resolve(pos), pos < other ? 1 : -1, true)
+    if (!found || (pos < other ? found.head > other : found.head < other)) return null
+    return found.head
+  }
+  const a = toward(anchor, head)
+  const h = toward(head, anchor)
+  return a === null || h === null || a === h ? null : [a, h]
+}
+
+/**
+ * In WebKit (WebKitGTK, su Linux) una selezione con un capo fuori dal testo
+ * non si colora: si vede solo il cursore all'altro capo, anche se la
+ * selezione c'è (segnalazione dell'utente del 21 dicembre 2026, riprodotta in
+ * WebKitGTK 2.52: trascinando dal testo fino a un'immagine all'inizio del
+ * testo, al rilascio il testo selezionato perdeva il colore). Lì quel capo,
+ * nella pagina, va al punto di testo più vicino (`paintedEnds`); la selezione
+ * dell'editor non cambia, quindi comprende ancora l'immagine, che la classe
+ * `in-selection` colora, e la copia la contiene. `domSel.ignore` (interno di
+ * ProseMirror, che lo usa allo stesso modo) segna la selezione della pagina
+ * come allineata a quella dell'editor, che altrimenti la rimetterebbe com'era.
+ */
+function paintSelection(view: EditorView) {
+  const { selection, doc } = view.state
+  if (LIVE || selection.empty || selection instanceof NodeSelection || !view.hasFocus()) return
+  const ends = paintedEnds(doc, selection.anchor, selection.head)
+  const domSelection = view.dom.ownerDocument.getSelection()
+  if (!ends || !domSelection) return
+  const anchor = view.domAtPos(ends[0])
+  const head = view.domAtPos(ends[1])
+  domSelection.setBaseAndExtent(anchor.node, anchor.offset, head.node, head.offset)
+  ;(view as unknown as { domSel?: { ignore(): void } }).domSel?.ignore()
+}
+
 /** Puntatore del mouse, mentre il tasto è premuto in un testo. */
 interface Pointer {
   x: number
@@ -135,6 +180,8 @@ export const SelectedAtoms = Extension.create({
           window.addEventListener('mousemove', move)
           window.addEventListener('mouseup', up)
           return {
+            // Dopo che l'editor ha scritto la selezione nella pagina (vedi paintSelection).
+            update: paintSelection,
             destroy: () => {
               window.removeEventListener('mousemove', move)
               window.removeEventListener('mouseup', up)
