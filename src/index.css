@@ -374,7 +374,10 @@ select:focus {
   color: var(--muted);
 }
 
-/* Finestra delle impostazioni, con l'aspetto della finestra di conferma. */
+/*
+ * Finestra delle impostazioni, con l'aspetto della finestra di conferma. Lo sfondo intorno è più scuro di quello della
+ * conferma, perché l'attenzione vada alla finestra (richiesta dell'utente del 21 dicembre 2026; prima 0.35).
+ */
 .settings {
   position: fixed;
   inset: 0;
@@ -383,7 +386,7 @@ select:focus {
   align-items: flex-start;
   justify-content: center;
   padding-top: 14vh;
-  background: rgba(15, 15, 15, 0.35);
+  background: rgba(15, 15, 15, 0.6);
   animation: confirm-in 0.12s ease-out;
 }
 
