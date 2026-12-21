@@ -1469,12 +1469,19 @@ body.dragging-block * {
   outline: 3px solid Highlight;
 }
 
+/*
+ * Anche una formula o una linea selezionata da sola (`ProseMirror-selectednode`): trascinando il mouse solo sopra una
+ * formula, l'editor seleziona la formula come elemento, e si vedeva solo lo sfondo grigio del passaggio del mouse
+ * (segnalazione dell'utente del 21 dicembre 2026: una formula da sola in una riga non sembrava mai selezionata).
+ */
 .rich-editor .tiptap.ProseMirror-focused .tiptap-mathematics-render.in-selection,
+.rich-editor .tiptap.ProseMirror-focused .tiptap-mathematics-render.ProseMirror-selectednode,
 .page--selected .rich-editor .tiptap-mathematics-render {
   background: color-mix(in srgb, Highlight 45%, transparent);
 }
 
 .rich-editor .tiptap.ProseMirror-focused hr.in-selection,
+.rich-editor .tiptap.ProseMirror-focused hr.ProseMirror-selectednode,
 .page--selected .rich-editor hr {
   border-top-color: Highlight;
   box-shadow: 0 0 0 2px color-mix(in srgb, Highlight 45%, transparent);
